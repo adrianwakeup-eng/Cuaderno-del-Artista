@@ -36,10 +36,17 @@ jobs:
         shell: pwsh
         run: Get-ChildItem -Path release -Filter *.exe
 
-      - name: Subir ejecutables como Artifact
+      - name: Subir instalador de Windows
         uses: actions/upload-artifact@v4
         with:
-          name: Cuaderno-del-Artista-Windows-EXE
-          path: release/*.exe
+          name: Cuaderno-del-Artista-Instalador
+          path: release/*Instalador-*.exe
+          if-no-files-found: error
+
+      - name: Subir ejecutable portable de Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cuaderno-del-Artista-Portable
+          path: release/*Portable-*.exe
           if-no-files-found: error
 
