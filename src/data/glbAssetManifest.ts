@@ -96,6 +96,45 @@ export const YARN_BALL_COLORS: YarnBallColorOption[] = [
   { id: 'arena', name: 'Arena Lino', hex: '#D8BC94', trimHex: '#634124', accentHex: '#F6EBD8' },
 ];
 
+export interface ModelSkinToneOption {
+  id: string;
+  name: string;
+  swatchHex: string;
+  targetHex: string;
+  lightScale: number;
+  satScale: number;
+}
+
+export const MODEL_SKIN_TONES: ModelSkinToneOption[] = [
+  { id: 'natural', name: 'Natural', swatchHex: '#D8A276', targetHex: '#D8A276', lightScale: 1.0, satScale: 1.0 },
+  { id: 'porcelana', name: 'Porcelana', swatchHex: '#F4DACB', targetHex: '#F2D5C5', lightScale: 1.28, satScale: 0.72 },
+  { id: 'durazno', name: 'Marfil Cálido', swatchHex: '#EBC4A8', targetHex: '#E9C0A3', lightScale: 1.15, satScale: 0.86 },
+  { id: 'miel', name: 'Miel Dorada', swatchHex: '#DDA576', targetHex: '#DBA272', lightScale: 1.04, satScale: 1.02 },
+  { id: 'trigueno', name: 'Trigueño', swatchHex: '#C78D5E', targetHex: '#C58A5B', lightScale: 0.92, satScale: 1.04 },
+  { id: 'bronceado', name: 'Bronceado', swatchHex: '#AE6F43', targetHex: '#AB6C40', lightScale: 0.80, satScale: 1.06 },
+  { id: 'canela', name: 'Canela', swatchHex: '#884F2D', targetHex: '#864C2A', lightScale: 0.64, satScale: 1.00 },
+  { id: 'ebano', name: 'Ébano', swatchHex: '#57321E', targetHex: '#55301C', lightScale: 0.46, satScale: 0.88 },
+];
+
+export interface AtelierCurtainDesign {
+  id: string;
+  name: string;
+  subtitle: string;
+  src: string;
+  swatchHex: string;
+  accentHex: string;
+  showDreamcatcher?: boolean;
+}
+
+export const ATELIER_CURTAIN_DESIGNS: AtelierCurtainDesign[] = [
+  { id: 'macrame-dorado', name: 'Macramé Dorado', subtitle: 'Macramé artesanal en hilos de oro y cuentas', src: '/vestidor/cortinas/macrame-dorado.webp', swatchHex: '#DFBE78', accentHex: '#9E7428', showDreamcatcher: true },
+  { id: 'encaje-marfil', name: 'Encaje Marfil', subtitle: 'Encaje francés de alta costura calado', src: '/vestidor/cortinas/encaje-marfil-alta-costura.webp', swatchHex: '#F8F0DF', accentHex: '#CBB183' },
+  { id: 'puntilla-oro', name: 'Puntilla Oro 24k', subtitle: 'Puntilla veneciana real con flecos dorados', src: '/vestidor/cortinas/puntilla-veneciana-oro.webp', swatchHex: '#E5B958', accentHex: '#A6721A' },
+  { id: 'encaje-rosa', name: 'Encaje Rosa Antiguo', subtitle: 'Puntilla romántica rosa empolvado de taller', src: '/vestidor/cortinas/encaje-rosa-romantico.webp', swatchHex: '#EBC2C8', accentHex: '#B66F7D' },
+  { id: 'crochet-esmeralda', name: 'Crochet Esmeralda', subtitle: 'Crochet irlandés verde bosque con borlas oro', src: '/vestidor/cortinas/crochet-esmeralda-real.webp', swatchHex: '#3A7B5A', accentHex: '#D8AF52' },
+  { id: 'lino-macrame', name: 'Lino Artesanal', subtitle: 'Macramé bohemio en algodón y lino crudo', src: '/vestidor/cortinas/lino-macrame-artesanal.webp', swatchHex: '#DEC7A4', accentHex: '#9C7A52', showDreamcatcher: true },
+];
+
 /**
  * Exact checklist of external .GLB 3D production assets prepared for drop-in loading
  * via GLTFLoader. Currently no binary .glb files exist in /public/models/, so the

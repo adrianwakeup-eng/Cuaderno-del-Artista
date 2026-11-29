@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowDown,
@@ -6,10 +6,13 @@ import {
   ArrowUp,
   BookMarked,
   BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
   Circle,
   Cloud,
+  ClipboardPaste,
+  Copy,
   DoorOpen,
   Download,
   Eraser,
@@ -18,6 +21,7 @@ import {
   FilePlus2,
   Flower2,
   FolderOpen,
+  Frame,
   Grid3X3,
   Heart,
   HelpCircle,
@@ -33,6 +37,7 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  Search,
   Settings,
   Shapes,
   Sparkles,
@@ -57,6 +62,21 @@ import type {
   StudioSection,
 } from '../types/crochet';
 import { audioEngine } from '../utils/audioEngine';
+import { COPIC_SEARCH_ENTRIES, RainbowColorWheel } from './RainbowColorWheel';
+import {
+  CATALOG_BRUSHES_BY_FAMILY,
+  CATALOG_TEXTURE_BRUSHES,
+  DIFUMINADO_PRESETS,
+  HYPERREAL_PINCEL_PRESETS,
+  LUZ_MAGICA_PRESETS,
+  MAGIC_LIGHT_COLORS,
+  TEXTURE_FAMILIES,
+  TOTAL_TEXTURE_BRUSH_COUNT,
+  getBrushPresetMeta,
+  type BrushPresetMeta,
+  type TextureFamilyId,
+} from '../utils/hyperrealBrushEngine';
+import { LiveTexturePreview, useFavoriteBrushes } from './TextureBrushSwatch';
 import { YarnBall3D } from './CrochetDecorations';
 import { MandalaNavIcon } from './CrochetMandalaSvg';
 
@@ -162,6 +182,7 @@ export interface RightStudioDockProps {
   notebookMode?: 'book' | 'mandalas';
   onOpenMandalasSection?: () => void;
   onOpenBookSection?: () => void;
+  onOpenVestidor?: () => void;
   onToggleLayerVisibility: (layer: keyof LayerVisibility) => void;
   onCyclePaperStyle: () => void;
   onLayerAction: (action: LayerAction) => void;
@@ -171,6 +192,9 @@ export interface RightStudioDockProps {
   onImportBackup: (file: File) => void;
   onSaveNow: () => void;
   onExportBackup: () => void;
+  onExportImage8K?: () => void;
+  onExportVectorSvg?: () => void;
+  onPaste: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onOpenImageUpload: () => void;
@@ -196,32 +220,6 @@ const BASIC_COLORS = [
   '#4AE040', '#2ED18E', '#3ABAF0', '#2B6EE8', '#4A36D1', '#C4C9D4',
   '#8C44F5', '#D63CE8', '#EB38A0', '#E85E79', '#253978', '#3B4254',
   '#F4DFB6', '#F2C0D0', '#CBE8B4', '#BFE3F7', '#D6C8F2', '#1C130E',
-];
-
-const TIZA_PRESETS: Array<{
-  id: BrushPresetId;
-  label: string;
-  tint: string;
-}> = [
-  { id: 'tiza-suave', label: 'Brocha facial suave', tint: '#EBC299' },
-  { id: 'tiza-pastel', label: 'Rubor pastel', tint: '#E88DA1' },
-  { id: 'difuminador', label: 'Velo difuminador', tint: '#D8C2E6' },
-  { id: 'tiza-gruesa', label: 'Brocha kabuki', tint: '#B7CE8F' },
-  { id: 'tiza-velo', label: 'Polvo seda', tint: '#F5E8CF' },
-  { id: 'carboncillo', label: 'Sombra ahumada', tint: '#A6A4A0' },
-];
-
-const PINCEL_PRESETS: Array<{
-  id: BrushPresetId;
-  label: string;
-  tint: string;
-}> = [
-  { id: 'acrilico-fino', label: 'Acrílico fino', tint: '#4E2712' },
-  { id: 'pluma-fina', label: 'Acrílico ultrafino 000', tint: '#2B160C' },
-  { id: 'acrilico-detalle', label: 'Pincel detalle', tint: '#9D3B44' },
-  { id: 'acrilico-satinado', label: 'Acrílico satinado', tint: '#5B88A8' },
-  { id: 'acuarela', label: 'Veladura acrílica', tint: '#D49B50' },
-  { id: 'hilo-crochet', label: 'Puntada fina', tint: '#D8746A' },
 ];
 
 /* ---------- Color Conversion Helpers ---------- */
@@ -452,64 +450,433 @@ const ColorWheelPicker: React.FC<{
 };
 
 /* ---------- Tactile Textured Chalk/Brush Stroke Swatch ---------- */
-const ChalkBrushSwatch: React.FC<{
+const HyperrealBrushSwatch: React.FC<{
+  presetId: BrushPresetId;
   color: string;
-  isDashed?: boolean;
-  mode?: 'chalk' | 'acrylic';
-}> = ({ color, isDashed, mode = 'chalk' }) => (
-  <svg viewBox="0 0 80 28" className="w-full h-full" fill="none">
-    {isDashed ? (
-      <path
-        d="M8 16 Q26 10, 42 15 T72 13"
-        stroke={color}
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeDasharray="4.5 4.5"
-      />
-    ) : mode === 'acrylic' ? (
-      <>
-        <path
-          d="M8 18 C22 12, 36 19, 54 11 C64 8, 70 10, 74 11.5"
-          stroke={color}
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeOpacity="0.22"
-        />
-        <path
-          d="M9 17.5 C23 11.8, 36 18.2, 54 11 C64 8, 70 9.8, 74 11.5"
-          stroke={color}
-          strokeWidth="1.65"
-          strokeLinecap="round"
-          strokeOpacity="0.96"
-        />
-      </>
-    ) : (
-      <>
-        <path
-          d="M7 18 C20 11, 34 21, 52 12 C62 8, 70 11, 74 14"
-          stroke={color}
-          strokeWidth="13"
-          strokeLinecap="round"
-          strokeOpacity="0.18"
-        />
-        <path
-          d="M9 17 C21 11, 35 19, 53 12 C63 8, 69 10, 73 13"
-          stroke={color}
-          strokeWidth="8.5"
-          strokeLinecap="round"
-          strokeOpacity="0.32"
-        />
-        <path
-          d="M11 16 C22 11, 36 18, 54 11.5 C64 8.5, 69 10.2, 72 12.2"
-          stroke={color}
-          strokeWidth="4.5"
-          strokeLinecap="round"
-          strokeOpacity="0.56"
-        />
-      </>
-    )}
-  </svg>
-);
+}> = ({ presetId, color }) => {
+  const uid = `sw-${presetId}`;
+  return (
+    <svg viewBox="0 0 80 24" className="w-full h-[18px]" fill="none">
+      {presetId === 'pelo-animal' ? (
+        <g strokeLinecap="round">
+          <path d="M10 17 Q26 10 42 13 T70 10" stroke={color} strokeWidth="2.8" strokeOpacity="0.22" />
+          {[
+            'M9 17 Q17 12 24 11', 'M14 19 Q23 13 31 12', 'M20 16 Q29 9 38 11',
+            'M26 18 Q35 12 45 12', 'M33 15 Q42 9 52 11', 'M40 17 Q50 11 60 10',
+            'M48 15 Q58 9 68 9', 'M54 17 Q63 12 72 11',
+          ].map((d, i) => (
+            <path
+              key={i}
+              d={d}
+              stroke={i % 3 === 0 ? '#FFF3DE' : color}
+              strokeWidth={i % 3 === 0 ? '0.9' : '1.3'}
+              strokeOpacity={i % 3 === 0 ? '0.85' : '0.92'}
+            />
+          ))}
+        </g>
+      ) : presetId === 'cabello-seda' ? (
+        <g strokeLinecap="round">
+          {[-4, -2.2, -0.6, 1, 2.6, 4.2].map((dy, i) => (
+            <path
+              key={i}
+              d={`M8 ${15 + dy} C24 ${8 + dy}, 42 ${18 + dy}, 72 ${10 + dy}`}
+              stroke={i === 2 ? '#FFF5E4' : color}
+              strokeWidth={i === 2 ? '1.05' : '1.25'}
+              strokeOpacity={i === 2 ? '0.88' : '0.82'}
+            />
+          ))}
+        </g>
+      ) : presetId === 'arena-fina' ? (
+        <g>
+          <path d="M12 13 Q40 10 68 13" stroke={color} strokeWidth="9" strokeLinecap="round" strokeOpacity="0.16" />
+          {[
+            [14,13,1.2],[19,10,0.9],[23,15,1.3],[27,11,1.0],[31,14,1.4],[35,9,0.9],
+            [39,13,1.2],[43,16,1.1],[47,11,1.3],[51,14,1.0],[55,10,1.2],[59,15,1.3],
+            [63,11,0.9],[67,13,1.1],[21,12,0.8],[37,15,0.9],[49,13,1.1],[61,13,0.9],
+          ].map(([cx, cy, r], i) => (
+            <circle
+              key={i}
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill={i % 4 === 0 ? '#FFF6E0' : i % 3 === 0 ? '#6E4A25' : color}
+              fillOpacity={0.9}
+            />
+          ))}
+        </g>
+      ) : presetId === 'piel-poros' ? (
+        <g>
+          <ellipse cx="40" cy="12" rx="30" ry="7.5" fill={color} fillOpacity="0.28" />
+          {[
+            [18,12],[24,10],[29,14],[35,11],[41,13],[47,10],[53,14],[59,11],[64,13],[32,9],[45,15],[56,12],
+          ].map(([cx, cy], i) => (
+            <g key={i}>
+              <circle cx={cx} cy={cy} r="1.0" fill="#5D331E" fillOpacity="0.55" />
+              <circle cx={cx - 0.8} cy={cy - 0.7} r="0.65" fill="#FFF2E6" fillOpacity="0.65" />
+            </g>
+          ))}
+        </g>
+      ) : presetId === 'plumas-finas' ? (
+        <g strokeLinecap="round">
+          <path d="M10 15 Q40 10 70 11" stroke="#FFF6E6" strokeWidth="1.2" strokeOpacity="0.88" />
+          {[16, 22, 28, 34, 40, 46, 52, 58, 64].map((x, i) => (
+            <g key={i} stroke={color} strokeWidth="1.05" strokeOpacity="0.86">
+              <line x1={x} y1={13 - i * 0.22} x2={x - 5} y2={6} />
+              <line x1={x} y1={13 - i * 0.22} x2={x - 4} y2={20} />
+            </g>
+          ))}
+        </g>
+      ) : presetId === 'hierba-follaje' ? (
+        <g strokeLinecap="round">
+          {[14, 21, 28, 35, 42, 49, 56, 63].map((x, i) => (
+            <path
+              key={i}
+              d={`M${x} 20 Q${x + (i % 2 === 0 ? -3 : 4)} 12 ${x + (i % 2 === 0 ? -5 : 6)} ${5 + (i % 3)}`}
+              stroke={i % 3 === 0 ? '#B7E292' : color}
+              strokeWidth="1.45"
+            />
+          ))}
+        </g>
+      ) : presetId === 'roca-piedra' ? (
+        <g>
+          <polygon points="11,17 18,7 31,9 26,18" fill={color} fillOpacity="0.78" />
+          <polygon points="29,18 35,6 50,8 46,19" fill="#6B625A" fillOpacity="0.72" />
+          <polygon points="48,17 56,7 70,11 64,19" fill={color} fillOpacity="0.86" />
+          <path d="M16 14 L27 11 L39 15 L54 10 L65 14" stroke="#2D241E" strokeWidth="1.1" strokeOpacity="0.7" />
+          <path d="M17 13 L27 10 L39 14" stroke="#F4ECE2" strokeWidth="0.8" strokeOpacity="0.55" />
+        </g>
+      ) : presetId === 'tela-tejido' ? (
+        <g strokeLinecap="round">
+          {[6, 10, 14, 18].map((y) => (
+            <line key={`h-${y}`} x1="12" y1={y} x2="68" y2={y} stroke={color} strokeWidth="1.4" strokeOpacity="0.78" />
+          ))}
+          {[16, 23, 30, 37, 44, 51, 58, 65].map((x) => (
+            <line key={`v-${x}`} x1={x} y1="5" x2={x} y2="19" stroke="#F4DEC0" strokeWidth="1.2" strokeOpacity="0.58" />
+          ))}
+        </g>
+      ) : presetId === 'agua-destellos' ? (
+        <g>
+          <path d="M10 14 Q28 8 44 14 T70 11" stroke={color} strokeWidth="5.5" strokeLinecap="round" strokeOpacity="0.28" />
+          {[
+            [20, 13, 3.6], [36, 11, 4.4], [52, 14, 3.8], [64, 10, 2.8],
+          ].map(([cx, cy, r], i) => (
+            <g key={i}>
+              <circle cx={cx} cy={cy} r={r} fill={color} fillOpacity="0.45" stroke="#E0F7FF" strokeWidth="0.8" />
+              <circle cx={cx - r * 0.32} cy={cy - r * 0.34} r={r * 0.28} fill="#FFFFFF" fillOpacity="0.92" />
+            </g>
+          ))}
+        </g>
+      ) : presetId === 'oleo-cerdas' ? (
+        <g strokeLinecap="round">
+          <path d="M10 14 C24 8, 44 18, 70 10" stroke={color} strokeWidth="8.5" strokeOpacity="0.42" />
+          {[-2.8, -1.2, 0.4, 2.0].map((dy, i) => (
+            <path
+              key={i}
+              d={`M10 ${14 + dy} C24 ${8 + dy}, 44 ${18 + dy}, 70 ${10 + dy}`}
+              stroke={i === 1 ? '#FFE4D0' : color}
+              strokeWidth="1.5"
+              strokeOpacity={i === 1 ? '0.62' : '0.92'}
+            />
+          ))}
+        </g>
+      ) : presetId === 'grafito-hiper' ? (
+        <g strokeLinecap="round">
+          <path d="M10 16 C25 10, 44 17, 70 9" stroke={color} strokeWidth="2.6" strokeOpacity="0.35" strokeDasharray="1.5 1.2" />
+          <path d="M10 16 C25 10, 44 17, 70 9" stroke="#E8DFD2" strokeWidth="1.35" strokeOpacity="0.92" />
+        </g>
+      ) : presetId === 'brillo-estelar' ? (
+        <g>
+          {[
+            [18, 13, 4.2], [35, 9, 5.2], [50, 14, 4.6], [64, 10, 3.6],
+          ].map(([cx, cy, r], i) => (
+            <g key={i}>
+              <circle cx={cx} cy={cy} r={r * 0.7} fill={color} fillOpacity="0.35" />
+              <line x1={cx - r} y1={cy} x2={cx + r} y2={cy} stroke="#FFFFFF" strokeWidth="1.0" />
+              <line x1={cx} y1={cy - r} x2={cx} y2={cy + r} stroke="#FFFFFF" strokeWidth="1.0" />
+              <circle cx={cx} cy={cy} r="1.2" fill="#FFFFFF" />
+            </g>
+          ))}
+        </g>
+      ) : presetId.startsWith('luz-') ? (
+        /* Radiant Luminescent Magic Light & Fairy-Dust Swatches */
+        <g>
+          <defs>
+            <linearGradient id={`${uid}-beam`} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor={color} stopOpacity="0.08" />
+              <stop offset="50%" stopColor="#FFFDF2" stopOpacity="0.96" />
+              <stop offset="100%" stopColor={color} stopOpacity="0.12" />
+            </linearGradient>
+            <radialGradient id={`${uid}-glow`} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+              <stop offset="38%" stopColor={color} stopOpacity="0.72" />
+              <stop offset="100%" stopColor={color} stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          {presetId === 'luz-halo-etereo' ? (
+            <>
+              <ellipse cx="40" cy="12" rx="31" ry="8.5" fill={`url(#${uid}-glow)`} />
+              <ellipse cx="40" cy="12" rx="18" ry="4.2" fill="#FFFDF4" fillOpacity="0.55" />
+            </>
+          ) : presetId === 'luz-rayo-solar' ? (
+            <>
+              <path
+                d="M7 16 Q40 8 73 11"
+                stroke={color}
+                strokeWidth="12"
+                strokeLinecap="round"
+                strokeOpacity="0.28"
+              />
+              <path
+                d="M9 15 Q40 8.5 71 11.5"
+                stroke={`url(#${uid}-beam)`}
+                strokeWidth="5.2"
+                strokeLinecap="round"
+                strokeOpacity="0.88"
+              />
+              {[
+                [20, 12, 1.3],
+                [35, 9, 1.1],
+                [52, 13, 1.4],
+                [63, 10, 1.0],
+              ].map(([cx, cy, r], i) => (
+                <circle key={i} cx={cx} cy={cy} r={r} fill="#FFFFFF" fillOpacity="0.92" />
+              ))}
+            </>
+          ) : presetId === 'luz-estela-magica' ? (
+            <>
+              <path
+                d="M8 15 C22 7, 42 18, 72 9"
+                stroke={color}
+                strokeWidth="8.5"
+                strokeLinecap="round"
+                strokeOpacity="0.34"
+              />
+              <path
+                d="M8 15 C22 7, 42 18, 72 9"
+                stroke={color}
+                strokeWidth="3.8"
+                strokeLinecap="round"
+                strokeOpacity="0.82"
+              />
+              <path
+                d="M9 15 C22 7.2, 42 17.8, 71 9.2"
+                stroke="#FFFFFF"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeOpacity="0.98"
+              />
+              {[
+                [18, 9, 3.2],
+                [46, 15, 3.6],
+                [64, 8, 3.0],
+              ].map(([cx, cy, r], i) => (
+                <g key={i}>
+                  <line x1={cx - r} y1={cy} x2={cx + r} y2={cy} stroke="#FFFFFF" strokeWidth="0.9" />
+                  <line x1={cx} y1={cy - r} x2={cx} y2={cy + r} stroke="#FFFFFF" strokeWidth="0.9" />
+                  <circle cx={cx} cy={cy} r="1.1" fill="#FFFFFF" />
+                </g>
+              ))}
+            </>
+          ) : presetId === 'luz-lluvia-estrellas' ? (
+            <>
+              <ellipse cx="40" cy="12" rx="28" ry="6.5" fill={color} fillOpacity="0.16" />
+              {[
+                [14, 14, 3.6],
+                [27, 8, 4.8],
+                [41, 14, 4.2],
+                [54, 8, 5.0],
+                [67, 13, 3.4],
+              ].map(([cx, cy, r], i) => (
+                <g key={i}>
+                  <circle cx={cx} cy={cy} r={r * 0.65} fill={color} fillOpacity="0.4" />
+                  <line x1={cx - r} y1={cy} x2={cx + r} y2={cy} stroke="#FFFDF4" strokeWidth="0.95" />
+                  <line x1={cx} y1={cy - r} x2={cx} y2={cy + r} stroke="#FFFDF4" strokeWidth="0.95" />
+                  <circle cx={cx} cy={cy} r="1.15" fill="#FFFFFF" />
+                </g>
+              ))}
+            </>
+          ) : (
+            /* Polvo de Hada Solar (Principal) & Polvo Prisma Solar */
+            <>
+              <path
+                d="M8 15 C22 8, 40 17, 72 9"
+                stroke={color}
+                strokeWidth="10"
+                strokeLinecap="round"
+                strokeOpacity="0.28"
+              />
+              <path
+                d="M10 14.5 C23 8.5, 40 16.5, 70 9.5"
+                stroke={`url(#${uid}-beam)`}
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeOpacity="0.92"
+              />
+              {[
+                [16, 11, 3.4, color],
+                [32, 14, 4.4, presetId === 'luz-prisma-iris' ? '#FF8AD4' : color],
+                [48, 9, 4.8, presetId === 'luz-prisma-iris' ? '#6BE0FF' : color],
+                [64, 13, 3.6, presetId === 'luz-prisma-iris' ? '#64FFB0' : color],
+              ].map(([cx, cy, r, c], i) => (
+                <g key={i}>
+                  <circle cx={cx as number} cy={cy as number} r={(r as number) * 0.72} fill={c as string} fillOpacity="0.45" />
+                  <line
+                    x1={(cx as number) - (r as number)}
+                    y1={cy as number}
+                    x2={(cx as number) + (r as number)}
+                    y2={cy as number}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.95"
+                  />
+                  <line
+                    x1={cx as number}
+                    y1={(cy as number) - (r as number)}
+                    x2={cx as number}
+                    y2={(cy as number) + (r as number)}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.95"
+                  />
+                  <circle cx={cx as number} cy={cy as number} r="1.15" fill="#FFFFFF" />
+                </g>
+              ))}
+              {[
+                [23, 8, 1.0],
+                [39, 17, 1.1],
+                [56, 15, 0.95],
+                [25, 16, 0.85],
+                [58, 7, 1.05],
+              ].map(([cx, cy, r], i) => (
+                <circle key={`m-${i}`} cx={cx} cy={cy} r={r} fill="#FFFDF4" fillOpacity="0.95" />
+              ))}
+            </>
+          )}
+        </g>
+      ) : (
+        /* Silky Difuminados Smooth Gradient Swatch */
+        <>
+          <defs>
+            <linearGradient id={uid} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor={color} stopOpacity="0.15" />
+              <stop offset="48%" stopColor={color} stopOpacity="0.92" />
+              <stop offset="100%" stopColor="#FFF7E8" stopOpacity="0.25" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M8 15 C22 8, 36 18, 54 10 C64 6, 70 9, 74 12"
+            stroke={`url(#${uid})`}
+            strokeWidth={presetId === 'difuminado-esfumino' ? '5.5' : '11.5'}
+            strokeLinecap="round"
+            strokeOpacity="0.28"
+          />
+          <path
+            d="M9 15 C22 8.5, 36 17.5, 54 10.5 C64 6.8, 69 9.5, 73 12"
+            stroke={`url(#${uid})`}
+            strokeWidth={presetId === 'difuminado-esfumino' ? '2.8' : '6.2'}
+            strokeLinecap="round"
+            strokeOpacity="0.58"
+          />
+          <path
+            d="M11 14.5 C23 9, 36 17, 54 10.5 C64 7.5, 69 10, 72 11.8"
+            stroke={color}
+            strokeWidth={presetId === 'difuminado-esfumino' ? '1.5' : '2.8'}
+            strokeLinecap="round"
+            strokeOpacity="0.88"
+          />
+        </>
+      )}
+    </svg>
+  );
+};
+
+const COLOR_CODE_CATALOG: Array<{ name: string; hex: string; tags: string }> = [
+  // Oros, Metales & Luz
+  { name: 'Oro Solar 24k', hex: '#FFD84D', tags: 'dorado oro luz sol amarillo' },
+  { name: 'Oro Antiguo', hex: '#C89B3C', tags: 'dorado bronce museo marco' },
+  { name: 'Oro Champán', hex: '#F3DFB1', tags: 'champan crema dorado claro' },
+  { name: 'Bronce Imperial', hex: '#8C6239', tags: 'bronce cobre cafe madera' },
+  { name: 'Cobre Bruñido', hex: '#B86B43', tags: 'cobre terracota naranja' },
+  { name: 'Plata Lunar', hex: '#D8DEE6', tags: 'plata gris metalico luz' },
+  // Pieles & Retrato Hiperrealista
+  { name: 'Piel Porcelana', hex: '#FCE6D8', tags: 'piel rostro retrato claro' },
+  { name: 'Piel Marfil Cálido', hex: '#F3CFAF', tags: 'piel rostro durazno retrato' },
+  { name: 'Piel Miel Dorada', hex: '#DFA579', tags: 'piel bronceado retrato calido' },
+  { name: 'Piel Canela', hex: '#B9784F', tags: 'piel morena retrato sombra' },
+  { name: 'Piel Cacao Profundo', hex: '#6E3F26', tags: 'piel oscura sombra retrato' },
+  { name: 'Rubor Rosado', hex: '#E5989B', tags: 'piel mejilla labio rosa' },
+  { name: 'Labio Carmín', hex: '#A4303F', tags: 'labios rojo carmin vino' },
+  { name: 'Sombra Ocular Sepia', hex: '#4E2712', tags: 'sombra piel ojo sepia cafe' },
+  // Verdes Botánicos & Bosque
+  { name: 'Verde Hoja Atelier', hex: '#1F4E3D', tags: 'verde bosque hoja cuaderno' },
+  { name: 'Verde Esmeralda', hex: '#1E824C', tags: 'esmeralda hada joya verde' },
+  { name: 'Verde Salvia', hex: '#8DA47E', tags: 'salvia pastel crochet hoja' },
+  { name: 'Verde Oliva Antiguo', hex: '#6B7B3F', tags: 'oliva musgo naturaleza' },
+  { name: 'Menta Luminosa', hex: '#8CE2B2', tags: 'menta verde claro pastel' },
+  { name: 'Verde Ciprés', hex: '#26432F', tags: 'bosque pino oscuro sombra' },
+  // Rojos, Rosas & Flores
+  { name: 'Rojo Burdeos', hex: '#6E1423', tags: 'vino burdeos rojo oscuro' },
+  { name: 'Rojo Carmesí', hex: '#C1121F', tags: 'rojo intenso sangre flor' },
+  { name: 'Terracota Artesanal', hex: '#C95B3C', tags: 'terracota arcilla barro naranja' },
+  { name: 'Coral Atardecer', hex: '#F2846B', tags: 'coral salmon rosa naranja' },
+  { name: 'Rosa Antiguo', hex: '#C87D87', tags: 'rosa viejo vintage crochet' },
+  { name: 'Rosa Pétalo', hex: '#F6C6CF', tags: 'rosa pastel flor suave' },
+  { name: 'Magenta Real', hex: '#B8336A', tags: 'fucsia magenta flor' },
+  // Azules, Cielos & Aguas
+  { name: 'Azul Medianoche', hex: '#14213D', tags: 'azul oscuro noche marino' },
+  { name: 'Azul Marino Clásico', hex: '#1D3557', tags: 'marino jean denim crochet' },
+  { name: 'Azul Cobalto', hex: '#2B59C3', tags: 'azul rey cobalto intenso' },
+  { name: 'Azul Cerúleo', hex: '#4A90D9', tags: 'cielo agua azul brillante' },
+  { name: 'Azul Hielo', hex: '#CBE4F9', tags: 'celeste hielo invierno claro' },
+  { name: 'Turquesa Egeo', hex: '#2A9D8F', tags: 'turquesa mar grecia agua' },
+  // Violetas & Lavandas
+  { name: 'Púrpura Imperial', hex: '#5A189A', tags: 'morado violeta realeza' },
+  { name: 'Amatista', hex: '#8E54B5', tags: 'violeta amatista lila' },
+  { name: 'Lavanda Suave', hex: '#C8B6E2', tags: 'lavanda lila pastel' },
+  // Tierras, Maderas & Neutros
+  { name: 'Blanco Puro', hex: '#FFFFFF', tags: 'blanco brillo ojo luz' },
+  { name: 'Marfil Pergamino', hex: '#F7EFE0', tags: 'marfil crema papel hilo' },
+  { name: 'Arena Natural', hex: '#DFC7A7', tags: 'arena beige lino crochet' },
+  { name: 'Ocre Dorado', hex: '#CC8B3C', tags: 'ocre mostaza tierra' },
+  { name: 'Siena Tostada', hex: '#8F4324', tags: 'siena madera ladrillo' },
+  { name: 'Nogal Oscuro', hex: '#3E2516', tags: 'nogal madera chocolate cafe' },
+  { name: 'Gris Grafito', hex: '#4A4E54', tags: 'gris lapiz sombra grafito' },
+  { name: 'Gris Perla', hex: '#B8BDC4', tags: 'gris claro nube plata' },
+  { name: 'Negro Azabache', hex: '#0B0B0D', tags: 'negro pupila carbon sombra' },
+];
+
+function parseColorQueryToHex(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const hexFull = s.match(/^#?([0-9a-fA-F]{6})$/);
+  if (hexFull) {
+    return `#${hexFull[1].toUpperCase()}`;
+  }
+  const hexShort = s.match(/^#?([0-9a-fA-F]{3})$/);
+  if (hexShort) {
+    const [r, g, b] = hexShort[1].split('');
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  const rgbMatch = s.match(
+    /^(?:rgba?\s*\(\s*)?(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})(?:\s*(?:,\s*[\d.]+\s*)?\))?$/i
+  );
+  if (rgbMatch) {
+    const r = Math.min(255, Math.max(0, Number(rgbMatch[1])));
+    const g = Math.min(255, Math.max(0, Number(rgbMatch[2])));
+    const b = Math.min(255, Math.max(0, Number(rgbMatch[3])));
+    const toHex = (n: number) => n.toString(16).padStart(2, '0').toUpperCase();
+    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+  }
+  return null;
+}
+
+function hexToRgbLabel(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return '';
+  return `rgb(${r}, ${g}, ${b})`;
+}
 
 /* ---------- Complete Animated Right Studio Command Dock ---------- */
 export const RightStudioDock: React.FC<RightStudioDockProps> = ({
@@ -547,6 +914,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
   notebookMode = 'book',
   onOpenMandalasSection,
   onOpenBookSection,
+  onOpenVestidor,
   onToggleLayerVisibility,
   onCyclePaperStyle,
   onLayerAction,
@@ -556,6 +924,9 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
   onImportBackup,
   onSaveNow,
   onExportBackup,
+  onExportImage8K,
+  onExportVectorSvg,
+  onPaste,
   onUndo,
   onRedo,
   onOpenImageUpload,
@@ -575,18 +946,87 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
   onClearPageStrokes,
   onCloseMobileDrawer,
 }) => {
-  const [chalkMode, setChalkMode] = useState<'tizas' | 'pinceles' | 'goma'>(
-    activeTool === 'eraser' ? 'goma' : brush.category === 'pinceles' ? 'pinceles' : 'tizas'
+  const [chalkMode, setChalkMode] = useState<'difuminados' | 'luz' | 'pinceles' | 'goma'>(
+    activeTool === 'eraser'
+      ? 'goma'
+      : brush.category === 'luz'
+        ? 'luz'
+        : brush.category === 'pinceles'
+          ? 'pinceles'
+          : 'difuminados'
   );
-  const [openDrawer, setOpenDrawer] = useState<'abrir' | 'figuras' | 'imagen' | 'rotar' | null>(null);
-  const [paletteFocus, setPaletteFocus] = useState<'todo' | 'color' | 'tizas' | 'capas'>('todo');
+  const [openDrawer, setOpenDrawer] = useState<'abrir' | 'exportar' | 'figuras' | 'imagen' | 'rotar' | null>(null);
+  const [paletteFocus, setPaletteFocus] = useState<'todo' | 'color' | 'difuminados' | 'capas'>('todo');
+  const [textureFamilyFilter, setTextureFamilyFilter] = useState<
+    'destacados' | 'favoritos' | TextureFamilyId
+  >('destacados');
+  const [textureSearch, setTextureSearch] = useState('');
+  const [visibleTextureCount, setVisibleTextureCount] = useState(24);
+  const [colorQuery, setColorQuery] = useState('');
+  const [copiedColorCode, setCopiedColorCode] = useState(false);
+  const { favoriteSet, toggleFavorite } = useFavoriteBrushes();
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  const parsedDirectHex = useMemo(() => parseColorQueryToHex(colorQuery), [colorQuery]);
+  const matchedColorSwatches = useMemo(() => {
+    const q = colorQuery.trim().toLowerCase();
+    if (!q) return [];
+    const qNoHash = q.replace(/^#/, '');
+    const fromCatalog = COLOR_CODE_CATALOG.filter(
+      (c) =>
+        c.hex.toLowerCase().includes(qNoHash) ||
+        c.name.toLowerCase().includes(q) ||
+        c.tags.toLowerCase().includes(q)
+    );
+    const fromCopic = COPIC_SEARCH_ENTRIES.filter(
+      (c) =>
+        c.hex.toLowerCase().includes(qNoHash) ||
+        c.name.toLowerCase().includes(q)
+    ).map((c) => ({ ...c, tags: c.name }));
+    const seen = new Set<string>();
+    return [...fromCopic, ...fromCatalog]
+      .filter((c) => {
+        const k = `${c.hex.toUpperCase()}-${c.name}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .slice(0, 12);
+  }, [colorQuery]);
+
+  const handleCopyActiveColor = async () => {
+    const code = brush.color.toUpperCase();
+    audioEngine.playSaveChime();
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        // ignore
+      }
+    }
+    setCopiedColorCode(true);
+    window.setTimeout(() => setCopiedColorCode(false), 1800);
+  };
 
   useEffect(() => {
     if (activeTool === 'eraser') setChalkMode('goma');
+    else if (brush.category === 'luz') setChalkMode('luz');
     else if (brush.category === 'pinceles') setChalkMode('pinceles');
-    else setChalkMode('tizas');
+    else setChalkMode('difuminados');
   }, [activeTool, brush.category]);
+
+  useEffect(() => {
+    setVisibleTextureCount(24);
+  }, [textureFamilyFilter, textureSearch]);
 
   const handleElectronAction = (action: 'minimize' | 'maximize' | 'close') => {
     audioEngine.playStitchClick();
@@ -615,7 +1055,51 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
     setOpenDrawer((prev) => (prev === drawer ? null : drawer));
   };
 
-  const swatchList = chalkMode === 'pinceles' ? PINCEL_PRESETS : TIZA_PRESETS;
+  const filteredPincelPresets: BrushPresetMeta[] = useMemo(() => {
+    const q = textureSearch.trim().toLowerCase();
+    if (q) {
+      const matches: BrushPresetMeta[] = [];
+      for (const p of HYPERREAL_PINCEL_PRESETS) {
+        if (
+          p.label.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q)
+        ) {
+          matches.push(p);
+        }
+      }
+      for (const c of CATALOG_TEXTURE_BRUSHES) {
+        if (
+          c.label.toLowerCase().includes(q) ||
+          c.familyLabel.toLowerCase().includes(q) ||
+          c.description.toLowerCase().includes(q)
+        ) {
+          matches.push(c);
+        }
+      }
+      return matches;
+    }
+    if (textureFamilyFilter === 'destacados') return HYPERREAL_PINCEL_PRESETS;
+    if (textureFamilyFilter === 'favoritos') {
+      const favs: BrushPresetMeta[] = [];
+      for (const p of HYPERREAL_PINCEL_PRESETS) {
+        if (favoriteSet.has(p.id)) favs.push(p);
+      }
+      for (const c of CATALOG_TEXTURE_BRUSHES) {
+        if (favoriteSet.has(c.id)) favs.push(c);
+      }
+      return favs;
+    }
+    return CATALOG_BRUSHES_BY_FAMILY[textureFamilyFilter] || [];
+  }, [textureFamilyFilter, textureSearch, favoriteSet]);
+
+  const swatchList =
+    chalkMode === 'pinceles'
+      ? filteredPincelPresets.slice(0, visibleTextureCount)
+      : chalkMode === 'luz'
+        ? LUZ_MAGICA_PRESETS
+        : DIFUMINADO_PRESETS;
+  const totalPincelCatalogCount = TOTAL_TEXTURE_BRUSH_COUNT + HYPERREAL_PINCEL_PRESETS.length;
+  const activeBrushMeta = getBrushPresetMeta(brush.preset);
   const canPrev = currentSpreadIndex > 0;
   const canNext = currentSpreadIndex < totalBookSpreads - 1;
 
@@ -755,8 +1239,8 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
           </div>
         </div>
 
-        {/* Merged Navigation Strip (formerly on far-right rail) */}
-        <div className="grid grid-cols-5 gap-1 pt-0.5 border-t border-[#b98241]/25">
+        {/* Merged Navigation Strip (Libro + Vestidor Real + Patrones + Fuentes + Mandala + Ajustes) */}
+        <div className="grid grid-cols-6 gap-0.5 pt-0.5 border-t border-[#b98241]/25">
           <StudioToolTile
             pillId="studio-nav-pill"
             icon={<BookOpen className="w-3.5 h-3.5" />}
@@ -766,6 +1250,20 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
               audioEngine.playStitchClick();
               onOpenBookSection?.();
               onGoToSection('cuaderno');
+            }}
+          />
+          <StudioToolTile
+            pillId="studio-nav-pill"
+            icon={<DoorOpen className="w-3.5 h-3.5 text-[#ffd878]" />}
+            label="Vestidor"
+            active={activeSection === 'armario' || activeSection === 'vestidor'}
+            onClick={() => {
+              if (onOpenVestidor) {
+                onOpenVestidor();
+              } else {
+                audioEngine.playWardrobeDoor(true);
+                onGoToSection('armario');
+              }
             }}
           />
           <StudioToolTile
@@ -829,7 +1327,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
 
       {/* 2. ARCHIVO & HISTORIAL CARVED STRIP */}
       <div className="carved-bar-3d rounded-xl p-1 shrink-0">
-        <div className="grid grid-cols-6 gap-1">
+        <div className="grid grid-cols-7 gap-1">
           <StudioActionTile
             icon={<FilePlus2 className="w-3 h-3" />}
             label="Nuevo"
@@ -854,6 +1352,12 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
             }}
           />
           <StudioActionTile
+            icon={<ClipboardPaste className="w-3 h-3" />}
+            label="Pegar"
+            disabled={activeSection !== 'cuaderno'}
+            onClick={onPaste}
+          />
+          <StudioActionTile
             icon={<Undo2 className="w-3 h-3" />}
             label="Atrás"
             disabled={!canUndo}
@@ -868,13 +1372,72 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
           <StudioActionTile
             icon={<Download className="w-3 h-3" />}
             label="Export."
-            onClick={() => {
-              setOpenDrawer(null);
-              audioEngine.playSaveChime();
-              onExportBackup();
-            }}
+            active={openDrawer === 'exportar'}
+            onClick={() => toggleDrawer('exportar')}
           />
         </div>
+
+        {/* Inline Animated Drawer: Exportar 8K PNG / Vector SVG / Respaldo .json */}
+        <AnimatePresence initial={false}>
+          {openDrawer === 'exportar' && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="mt-1.5 pt-1.5 border-t border-[#b98241]/30 space-y-1">
+                {onExportImage8K && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playSaveChime();
+                      onExportImage8K();
+                      setOpenDrawer(null);
+                    }}
+                    title="Guardar la hoja actual super-renderizada en 8K PNG (7680×5008 px) sin pixelación"
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-gradient-to-b from-[#d89b38] to-[#9b5f12] hover:brightness-110 border border-[#ffe18c]/55 text-[11px] font-semibold text-[#fff9e8] cursor-pointer shadow"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#fff2b8]" />
+                    <span>Guardar Imagen 8K PNG</span>
+                  </button>
+                )}
+                <div className="grid grid-cols-2 gap-1">
+                  {onExportVectorSvg && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playSaveChime();
+                        onExportVectorSvg();
+                        setOpenDrawer(null);
+                      }}
+                      title="Exportar hoja en formato vectorial SVG de nitidez infinita"
+                      className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-[#234334] hover:bg-[#2d5844] border border-[#8ce0b8]/45 text-[10.5px] font-medium text-[#e6fff2] cursor-pointer"
+                    >
+                      <Download className="w-3 h-3 text-[#9cf0c8]" />
+                      <span>Vector SVG</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playSaveChime();
+                      onExportBackup();
+                      setOpenDrawer(null);
+                    }}
+                    className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-[#2b160a] hover:bg-[#4e2a14] border border-[#c99552]/40 text-[10.5px] text-[#f5dfba] cursor-pointer ${
+                      onExportVectorSvg ? '' : 'col-span-2'
+                    }`}
+                  >
+                    <Download className="w-3 h-3 text-[#f0c77c]" />
+                    <span>Respaldo .json</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Inline Animated Drawer: Abrir respaldo / Drive */}
         <AnimatePresence initial={false}>
@@ -921,7 +1484,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
 
       {/* 3. HERRAMIENTAS DE CREACIÓN (GRID ANIMADA) */}
       <div className="carved-bar-3d rounded-xl p-1.5 shrink-0">
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-3 gap-1">
           <StudioToolTile
             icon={<MousePointer className="w-3.5 h-3.5" />}
             label="Mover"
@@ -946,6 +1509,18 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
             }}
           />
           <StudioToolTile
+            icon={<Volume2 className="w-3.5 h-3.5" />}
+            label="Leer"
+            active={activeSection === 'cuaderno' && activeTool === 'read'}
+            onClick={() => {
+              audioEngine.playToggleChime(activeTool !== 'read');
+              onGoToSection('cuaderno');
+              onSelectTool(activeTool === 'read' ? 'select' : 'read');
+              setOpenDrawer(null);
+              onCloseMobileDrawer?.();
+            }}
+          />
+          <StudioToolTile
             icon={<PenTool className="w-3.5 h-3.5" />}
             label="Dibujo"
             active={activeSection === 'cuaderno' && activeTool === 'draw'}
@@ -953,16 +1528,6 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
               audioEngine.playYarnPluck(1);
               onGoToSection('cuaderno');
               onSelectTool('draw');
-              setOpenDrawer(null);
-            }}
-          />
-          <StudioToolTile
-            icon={<CrochetGifIcon className="w-3.5 h-3.5" />}
-            label="GIFs"
-            active={activeSection === 'gifs'}
-            onClick={() => {
-              audioEngine.playRetroPop(2);
-              onGoToSection('gifs');
               setOpenDrawer(null);
             }}
           />
@@ -992,13 +1557,34 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
           <StudioToolTile
             icon={<Flower2 className="w-3.5 h-3.5" />}
             label="Stickers"
-            active={activeSection === 'stickers'}
+            active={activeSection === 'stickers' || activeSection === 'gifs'}
+            className="col-span-2"
             onClick={() => {
               audioEngine.playYarnPluck(5);
               onGoToSection('stickers');
               setOpenDrawer(null);
             }}
           />
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playToggleChime(true);
+              onGoToSection('marcos');
+              setOpenDrawer(null);
+              onCloseMobileDrawer?.();
+            }}
+            title="Galería de Marcos de Museo: Oro, Madera, Naturaleza y Puntillas Tejidas"
+            className={`col-span-3 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border transition-all cursor-pointer ${
+              activeSection === 'marcos'
+                ? 'bg-gradient-to-b from-[#d99d45] to-[#985c1d] border-[#ffe3a3] text-white font-semibold shadow-[0_0_12px_rgba(243,191,85,0.45)]'
+                : 'bg-[#211107]/90 hover:bg-[#361c0c] border-[#b98241]/45 hover:border-[#e6b868] text-[#f5dfb8]'
+            }`}
+          >
+            <Frame className="w-3.5 h-3.5 text-[#f6cc74]" />
+            <span className="text-[11px] font-medium tracking-wide">
+              Marcos · Oro, Madera y Puntillas
+            </span>
+          </button>
         </div>
 
         {/* Inline Animated Drawer: Figuras */}
@@ -1093,7 +1679,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                   className="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-[#381d0e] hover:bg-[#592f17] border border-[#d69f56]/45 text-[11px] text-[#f7e2bc] cursor-pointer"
                 >
                   <User className="w-3.5 h-3.5 text-[#f3cf8a]" />
-                  <span>Maniquí Frente</span>
+                  <span>Maniquí Hombre</span>
                 </button>
                 <button
                   type="button"
@@ -1105,7 +1691,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                   className="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-[#381d0e] hover:bg-[#592f17] border border-[#d69f56]/45 text-[11px] text-[#f7e2bc] cursor-pointer"
                 >
                   <User className="w-3.5 h-3.5 text-[#f3cf8a]" />
-                  <span>Maniquí Espalda</span>
+                  <span>Maniquí Mujer</span>
                 </button>
                 {onInsertWardrobe && (
                   <button
@@ -1406,13 +1992,13 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
         </div>
       )}
 
-      {/* 5. ANIMATED PALETTE SECTION SWITCHER (Todo | Color | Tizas | Capas) */}
+      {/* 5. ANIMATED PALETTE SECTION SWITCHER (Todo | Color | Difuminados | Capas) */}
       <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#160a04]/90 border border-[#b98241]/40 text-[10px] shrink-0">
         {(
           [
             { id: 'todo', label: 'Todo' },
             { id: 'color', label: 'Color' },
-            { id: 'tizas', label: 'Tizas' },
+            { id: 'difuminados', label: 'Difum.' },
             { id: 'capas', label: 'Capas' },
           ] as const
         ).map((tab) => {
@@ -1450,43 +2036,121 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
               key="dock-color"
               title="Color"
               headerRight={
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-mono-tab text-[#e4c698]">{brush.color}</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyActiveColor()}
+                    title={`Copiar código ${brush.color.toUpperCase()} (${hexToRgbLabel(brush.color)})`}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#180c05]/90 hover:bg-[#3a1f0e] border border-[#c8964f]/45 text-[10px] font-mono-tab text-[#f5ddb2] transition-colors cursor-pointer"
+                  >
+                    <span>{copiedColorCode ? '¡Copiado!' : brush.color.toUpperCase()}</span>
+                    {copiedColorCode ? (
+                      <Check className="w-2.5 h-2.5 text-[#9ef08c]" />
+                    ) : (
+                      <Copy className="w-2.5 h-2.5 text-[#e4b86a]" />
+                    )}
+                  </button>
                   <span
-                    className="w-4 h-4 rounded border border-[#f5d599]/80 shadow-inner"
+                    className="w-4 h-4 rounded border border-[#f5d599]/80 shadow-inner shrink-0"
                     style={{ backgroundColor: brush.color }}
-                    title={`Color activo: ${brush.color}`}
+                    title={`Color activo: ${brush.color.toUpperCase()} · ${hexToRgbLabel(brush.color)}`}
                   />
                 </div>
               }
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="grid grid-cols-6 gap-1 flex-1">
-                  {BASIC_COLORS.map((c, idx) => {
-                    const selected = brush.color.toUpperCase() === c.toUpperCase();
-                    return (
-                      <motion.button
-                        key={c}
+              <RainbowColorWheel
+                color={brush.color}
+                onChange={onSelectColor}
+                onCopyHex={() => void handleCopyActiveColor()}
+                copiedHex={copiedColorCode}
+              />
+
+              {/* Search or Paste Color Code (#HEX, RGB, or Spanish pigment name) */}
+              <div className="mt-2 pt-1.5 border-t border-[#b98241]/25 space-y-1.5">
+                <div className="flex items-center gap-1">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="w-3 h-3 text-[#c89d60] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={colorQuery}
+                      onChange={(e) => setColorQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          if (parsedDirectHex) {
+                            audioEngine.playYarnPluck(4);
+                            onSelectColor(parsedDirectHex);
+                            setColorQuery('');
+                          } else if (matchedColorSwatches.length > 0) {
+                            audioEngine.playYarnPluck(4);
+                            onSelectColor(matchedColorSwatches[0].hex);
+                            setColorQuery('');
+                          }
+                        }
+                      }}
+                      placeholder="Buscar #HEX, Copic (BG05, Y06, N5) o color..."
+                      aria-label="Buscar color por código HEX, RGB o nombre"
+                      className="w-full pl-5 pr-5 py-1 rounded-md bg-[#140903] border border-[#b98241]/45 text-[10px] font-mono-tab text-[#fae8c7] placeholder:font-sans placeholder:text-[#9c784d] focus:outline-none focus:border-[#f0c06c]"
+                    />
+                    {colorQuery && (
+                      <button
                         type="button"
-                        whileHover={{ scale: 1.14 }}
-                        whileTap={{ scale: 0.88 }}
-                        onClick={() => {
-                          audioEngine.playYarnPluck(idx);
-                          onSelectColor(c);
-                        }}
-                        aria-label={`Color ${c}`}
-                        className={`w-full aspect-square rounded-[3px] border cursor-pointer ${
-                          selected
-                            ? 'border-white scale-110 ring-1 ring-[#f4ca76] z-10'
-                            : 'border-[#180c05]'
-                        }`}
-                        style={{ backgroundColor: c }}
+                        onClick={() => setColorQuery('')}
+                        aria-label="Limpiar búsqueda de color"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-[#cfa467] hover:text-white cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
+                  {parsedDirectHex && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playYarnPluck(4);
+                        onSelectColor(parsedDirectHex);
+                        setColorQuery('');
+                      }}
+                      title={`Aplicar código ${parsedDirectHex} (${hexToRgbLabel(parsedDirectHex)})`}
+                      className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-gradient-to-b from-[#c78b36] to-[#8a5517] border border-[#ffe29a]/75 text-[9.5px] font-semibold text-white shrink-0 cursor-pointer"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-white/80"
+                        style={{ backgroundColor: parsedDirectHex }}
                       />
-                    );
-                  })}
+                      <span>Usar</span>
+                    </button>
+                  )}
                 </div>
 
-                <ColorWheelPicker color={brush.color} onChange={onSelectColor} />
+                {matchedColorSwatches.length > 0 && (
+                  <div className="grid grid-cols-2 gap-1 max-h-[112px] overflow-y-auto studio-scroll pr-0.5">
+                    {matchedColorSwatches.map((item) => (
+                      <button
+                        key={item.hex + item.name}
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playYarnPluck(3);
+                          onSelectColor(item.hex);
+                        }}
+                        title={`${item.name} · ${item.hex} · ${hexToRgbLabel(item.hex)}`}
+                        className="flex items-center gap-1.5 px-1.5 py-1 rounded bg-[#180c05]/90 hover:bg-[#381d0c] border border-[#b98241]/35 text-left transition-colors cursor-pointer min-w-0"
+                      >
+                        <span
+                          className="w-3.5 h-3.5 rounded-xs border border-[#f5d599]/70 shrink-0"
+                          style={{ backgroundColor: item.hex }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[9px] font-medium text-[#f8e4be] truncate leading-tight">
+                            {item.name}
+                          </p>
+                          <p className="text-[8px] font-mono-tab text-[#c59b62] leading-none">
+                            {item.hex}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Recent Colors + Gotero */}
@@ -1530,17 +2194,24 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
             </DockSectionCard>
           )}
 
-          {(paletteFocus === 'todo' || paletteFocus === 'tizas') && (
+          {(paletteFocus === 'todo' || paletteFocus === 'difuminados') && (
             <DockSectionCard
               key="dock-brushes"
               title={
-                chalkMode === 'goma' ? 'Goma' : chalkMode === 'pinceles' ? 'Pinceles' : 'Tizas'
+                chalkMode === 'goma'
+                  ? 'Goma'
+                  : chalkMode === 'luz'
+                    ? 'Luz Mágica'
+                    : chalkMode === 'pinceles'
+                      ? 'Pincel'
+                      : 'Difuminados'
               }
               headerRight={
-                <div className="flex items-center gap-0.5 rounded-md bg-[#160a04]/80 border border-[#b98241]/35 p-0.5 text-[10px]">
+                <div className="flex items-center gap-0.5 rounded-md bg-[#160a04]/80 border border-[#b98241]/35 p-0.5 text-[9.5px] shrink-0">
                   {(
                     [
-                      { id: 'tizas', label: 'Tizas' },
+                      { id: 'difuminados', label: 'Difum.' },
+                      { id: 'luz', label: '✦ Luz' },
                       { id: 'pinceles', label: 'Pincel' },
                       { id: 'goma', label: 'Goma' },
                     ] as const
@@ -1555,34 +2226,68 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                           onGoToSection('cuaderno');
                           onChangeBrush({ softness: 10, opacity: 100 });
                           onSelectTool('eraser');
+                        } else if (tab.id === 'luz') {
+                          audioEngine.playToggleChime(true);
+                          onGoToSection('cuaderno');
+                          const firstLuz = LUZ_MAGICA_PRESETS[0];
+                          const isAlreadyLightColor = MAGIC_LIGHT_COLORS.some(
+                            (c) => c.hex.toUpperCase() === brush.color.toUpperCase()
+                          );
+                          const primaryGold = MAGIC_LIGHT_COLORS[0].hex;
+                          const nextColor = isAlreadyLightColor ? brush.color : primaryGold;
+                          onSelectColor(nextColor);
+                          onChangeBrush({
+                            category: 'luz',
+                            preset: firstLuz.id,
+                            color: nextColor,
+                            size: firstLuz.defaultSize,
+                            opacity: firstLuz.defaultOpacity,
+                            softness: firstLuz.defaultSoftness,
+                          });
+                          onSelectTool('draw');
                         } else {
                           audioEngine.playYarnPluck(tab.id === 'pinceles' ? 4 : 1);
                           onGoToSection('cuaderno');
                           if (tab.id === 'pinceles') {
+                            const firstPincel = HYPERREAL_PINCEL_PRESETS[0];
                             onChangeBrush({
                               category: 'pinceles',
-                              preset: 'acrilico-fino',
-                              size: 8,
-                              opacity: 82,
-                              softness: 18,
+                              preset: firstPincel.id,
+                              size: firstPincel.defaultSize,
+                              opacity: firstPincel.defaultOpacity,
+                              softness: firstPincel.defaultSoftness,
                             });
                           } else {
+                            const firstDif = DIFUMINADO_PRESETS[0];
                             onChangeBrush({
-                              category: 'tizas',
-                              preset: 'tiza-suave',
-                              size: 28,
-                              opacity: 60,
-                              softness: 90,
+                              category: 'difuminados',
+                              preset: firstDif.id,
+                              size: firstDif.defaultSize,
+                              opacity: firstDif.defaultOpacity,
+                              softness: firstDif.defaultSoftness,
                             });
                           }
                           onSelectTool('draw');
                         }
                       }}
-                      className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                      className={`px-1.5 py-0.5 rounded transition-all cursor-pointer whitespace-nowrap ${
                         chalkMode === tab.id
-                          ? 'bg-gradient-to-b from-[#d1974c] to-[#9b6126] text-white font-medium'
-                          : 'text-[#d9bd94] hover:text-white'
+                          ? tab.id === 'luz'
+                            ? 'bg-gradient-to-b from-[#ffe785] via-[#eab238] to-[#b57012] text-[#2a1204] font-bold shadow-[0_0_10px_rgba(255,216,77,0.58)]'
+                            : 'bg-gradient-to-b from-[#d1974c] to-[#9b6126] text-white font-medium'
+                          : tab.id === 'luz'
+                            ? 'text-[#ffe082] hover:text-[#fff6cc]'
+                            : 'text-[#d9bd94] hover:text-white'
                       }`}
+                      title={
+                        tab.id === 'difuminados'
+                          ? 'Difuminados suaves y precisos'
+                          : tab.id === 'luz'
+                            ? 'Pincel mágico de luz luminiscente y polvo de hada solar'
+                            : tab.id === 'pinceles'
+                              ? 'Pinceles de texturas hiperrealistas'
+                              : 'Borrador'
+                      }
                     >
                       {tab.label}
                     </button>
@@ -1641,39 +2346,282 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-3 gap-1 mb-1.5">
-                  {swatchList.map((preset, idx) => {
-                    const active = brush.preset === preset.id && activeTool === 'draw';
-                    return (
-                      <motion.button
-                        key={preset.id}
-                        type="button"
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.93 }}
-                        onClick={() => {
-                          audioEngine.playYarnPluck(idx);
-                          onChangeBrush({
-                            category: chalkMode,
-                            preset: preset.id,
-                          });
-                          onSelectTool('draw');
-                        }}
-                        title={preset.label}
-                        className={`h-6 rounded-md px-1 border transition-colors cursor-pointer flex items-center justify-center ${
-                          active
-                            ? 'bg-[#4f2b14] border-[#ffd88a] ring-1 ring-[#eab860] shadow-[0_0_10px_rgba(234,184,96,0.35)]'
-                            : 'bg-[#160a04]/85 border-[#8b5d31]/40 hover:border-[#cfa158]'
-                        }`}
-                      >
-                        <ChalkBrushSwatch
-                          color={preset.tint}
-                          isDashed={preset.id === 'hilo-crochet'}
-                          mode={chalkMode === 'pinceles' ? 'acrylic' : 'chalk'}
-                        />
-                      </motion.button>
-                    );
-                  })}
-                </div>
+                <>
+                  {chalkMode === 'luz' && (
+                    <div className="mb-1.5 rounded-lg bg-gradient-to-b from-[#2b1707]/95 to-[#160a03]/95 border border-[#f5c85c]/45 px-1.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,236,164,0.18)]">
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <span className="text-[9px] font-semibold tracking-wide text-[#ffe494] flex items-center gap-1">
+                          <Sparkles className="w-2.5 h-2.5 text-[#ffd84d]" />
+                          <span>Color de luz</span>
+                        </span>
+                        <span className="text-[8.5px] text-[#e7ca88] truncate">
+                          {MAGIC_LIGHT_COLORS.find(
+                            (c) => c.hex.toUpperCase() === brush.color.toUpperCase()
+                          )?.label ?? `Personalizado (${brush.color})`}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-8 gap-1">
+                        {MAGIC_LIGHT_COLORS.map((lightOpt) => {
+                          const isSelectedColor =
+                            brush.color.toUpperCase() === lightOpt.hex.toUpperCase();
+                          return (
+                            <button
+                              key={lightOpt.id}
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playYarnPluck(lightOpt.primary ? 5 : 3);
+                                onSelectColor(lightOpt.hex);
+                                onChangeBrush({
+                                  category: 'luz',
+                                  color: lightOpt.hex,
+                                });
+                                onSelectTool('draw');
+                              }}
+                              title={lightOpt.label}
+                              aria-label={lightOpt.label}
+                              className={`relative h-5 rounded-full transition-transform cursor-pointer flex items-center justify-center ${
+                                isSelectedColor
+                                  ? 'scale-110 ring-2 ring-[#fff6cc] shadow-[0_0_10px_rgba(255,224,102,0.85)]'
+                                  : 'hover:scale-110 opacity-90 hover:opacity-100'
+                              }`}
+                              style={{
+                                background: `radial-gradient(circle at 38% 34%, ${lightOpt.coreHex} 0%, ${lightOpt.hex} 48%, ${lightOpt.glowHex} 100%)`,
+                                boxShadow: isSelectedColor
+                                  ? `0 0 10px ${lightOpt.hex}`
+                                  : `0 0 5px ${lightOpt.glowHex}88`,
+                              }}
+                            >
+                              {lightOpt.primary && (
+                                <span
+                                  aria-hidden="true"
+                                  className="text-[8px] leading-none text-[#5c3200] font-bold drop-shadow-[0_0_2px_rgba(255,255,255,0.9)]"
+                                >
+                                  ✦
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {chalkMode === 'pinceles' && (
+                    <div className="space-y-1.5 mb-1.5">
+                      {/* Search + Full 2,412 Library Button */}
+                      <div className="flex items-center gap-1">
+                        <div className="relative flex-1 min-w-0">
+                          <Search className="w-3 h-3 text-[#c89d60] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={textureSearch}
+                            onChange={(e) => setTextureSearch(e.target.value)}
+                            placeholder={`Buscar (${totalPincelCatalogCount.toLocaleString('es-ES')})...`}
+                            className="w-full pl-5 pr-5 py-1 rounded-md bg-[#140903] border border-[#b98241]/40 text-[10px] text-[#f9e7c6] placeholder:text-[#9c784d] focus:outline-none focus:border-[#f0c06c]"
+                          />
+                          {textureSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setTextureSearch('')}
+                              aria-label="Limpiar búsqueda"
+                              className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-[#cfa467] hover:text-white cursor-pointer"
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playRetroPop(2);
+                            onGoToSection('pinceles');
+                          }}
+                          title={`Abrir biblioteca completa con ${totalPincelCatalogCount.toLocaleString('es-ES')} texturas hiperrealistas`}
+                          className="px-1.5 py-1 rounded-md bg-gradient-to-b from-[#b4742d] to-[#7c4516] border border-[#f2c87a]/55 text-[9.5px] font-medium text-[#fff5df] hover:brightness-110 flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <Sparkles className="w-2.5 h-2.5" />
+                          <span>{totalPincelCatalogCount.toLocaleString('es-ES')}</span>
+                        </button>
+                      </div>
+
+                      {/* Horizontal Family Filter Chips */}
+                      <div className="flex items-center gap-1 overflow-x-auto pb-1 studio-scroll">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTextureSearch('');
+                            setTextureFamilyFilter('destacados');
+                          }}
+                          className={`px-1.5 py-0.5 rounded-full text-[9.5px] border shrink-0 transition-colors cursor-pointer ${
+                            !textureSearch && textureFamilyFilter === 'destacados'
+                              ? 'bg-[#8d5222] border-[#ffe3a3] text-white font-medium'
+                              : 'bg-[#1a0d05] border-[#8b5d31]/40 text-[#dec299] hover:border-[#cfa158]'
+                          }`}
+                        >
+                          ★ Top (12)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTextureSearch('');
+                            setTextureFamilyFilter('favoritos');
+                          }}
+                          className={`px-1.5 py-0.5 rounded-full text-[9.5px] border shrink-0 transition-colors cursor-pointer inline-flex items-center gap-0.5 ${
+                            !textureSearch && textureFamilyFilter === 'favoritos'
+                              ? 'bg-[#8d3340] border-[#ffb8c2] text-white font-medium'
+                              : 'bg-[#1a0d05] border-[#8b5d31]/40 text-[#dec299] hover:border-[#cfa158]'
+                          }`}
+                        >
+                          <Heart className="w-2.5 h-2.5 fill-current" />
+                          <span>{favoriteSet.size}</span>
+                        </button>
+                        {TEXTURE_FAMILIES.map((fam) => {
+                          const activeFam = !textureSearch && textureFamilyFilter === fam.id;
+                          return (
+                            <button
+                              key={fam.id}
+                              type="button"
+                              onClick={() => {
+                                setTextureSearch('');
+                                setTextureFamilyFilter(fam.id);
+                              }}
+                              title={`${fam.label} (${fam.count} texturas)`}
+                              className={`px-1.5 py-0.5 rounded-full text-[9.5px] border shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                                activeFam
+                                  ? 'bg-[#8d5222] border-[#ffe3a3] text-white font-medium'
+                                  : 'bg-[#1a0d05] border-[#8b5d31]/40 text-[#dec299] hover:border-[#cfa158]'
+                              }`}
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: fam.tint }}
+                              />
+                              <span>{fam.shortLabel}</span>
+                              <span className="text-[8px] opacity-75">{fam.count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {chalkMode === 'pinceles' && swatchList.length === 0 ? (
+                    <div className="mb-1.5 py-4 px-2 rounded-lg bg-[#160a04]/75 border border-[#8b5d31]/30 text-center text-[10px] text-[#cda97a]">
+                      {textureFamilyFilter === 'favoritos' && !textureSearch
+                        ? 'Aún no tienes pinceles favoritos. Toca ♥ en cualquier textura para guardarla aquí.'
+                        : 'No se encontraron texturas con ese nombre.'}
+                    </div>
+                  ) : (
+                    <div
+                      className={`grid grid-cols-3 gap-1 mb-1.5 ${
+                        chalkMode === 'pinceles'
+                          ? 'max-h-[214px] overflow-y-auto studio-scroll pr-0.5'
+                          : ''
+                      }`}
+                    >
+                      {swatchList.map((preset, idx) => {
+                        const active = brush.preset === preset.id && activeTool === 'draw';
+                        const isCatalog = preset.id.startsWith('tex-');
+                        const isFav = favoriteSet.has(preset.id);
+                        const parts = isCatalog ? preset.label.split(' · ') : null;
+                        const mainTitle = parts ? parts[0] : preset.shortLabel;
+                        const subTag = parts && parts[1] ? parts[1] : null;
+                        return (
+                          <div key={preset.id} className="relative group">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playYarnPluck(idx % 6);
+                                onChangeBrush({
+                                  category: chalkMode,
+                                  preset: preset.id,
+                                  size: preset.defaultSize,
+                                  opacity: preset.defaultOpacity,
+                                  softness: preset.defaultSoftness,
+                                });
+                                onSelectTool('draw');
+                              }}
+                              title={`${preset.label} — ${preset.description}`}
+                              className={`w-full rounded-md px-1 py-1 border transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                                active
+                                  ? 'bg-[#4f2b14] border-[#ffd88a] ring-1 ring-[#eab860] shadow-[0_0_10px_rgba(234,184,96,0.35)]'
+                                  : 'bg-[#160a04]/85 border-[#8b5d31]/40 hover:border-[#cfa158]'
+                              }`}
+                            >
+                              {isCatalog ? (
+                                <LiveTexturePreview
+                                  presetId={preset.id}
+                                  color={preset.tint}
+                                  heightClass="h-[18px]"
+                                />
+                              ) : (
+                                <HyperrealBrushSwatch
+                                  presetId={preset.id}
+                                  color={chalkMode === 'luz' ? brush.color : preset.tint}
+                                />
+                              )}
+                              <span
+                                className={`text-[8.5px] leading-tight truncate w-full text-center ${
+                                  active ? 'text-[#fff4da] font-semibold' : 'text-[#e2c9a2]'
+                                }`}
+                              >
+                                {mainTitle}
+                              </span>
+                              {subTag && (
+                                <span className="text-[7.5px] leading-none truncate w-full text-center text-[#b78f5c]">
+                                  {subTag}
+                                </span>
+                              )}
+                            </button>
+                            {chalkMode === 'pinceles' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleFavorite(preset.id);
+                                }}
+                                aria-label={
+                                  isFav ? 'Quitar de favoritos' : 'Añadir a favoritos'
+                                }
+                                title={isFav ? 'Quitar de favoritos' : 'Guardar en favoritos'}
+                                className={`absolute top-0.5 right-0.5 p-0.5 rounded-full transition-opacity cursor-pointer ${
+                                  isFav
+                                    ? 'opacity-100 text-[#ff8fa3]'
+                                    : 'opacity-0 group-hover:opacity-90 text-[#c9a370] hover:text-[#ff8fa3]'
+                                }`}
+                              >
+                                <Heart
+                                  className={`w-2.5 h-2.5 ${isFav ? 'fill-current' : ''}`}
+                                />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {chalkMode === 'pinceles' &&
+                        filteredPincelPresets.length > visibleTextureCount && (
+                          <button
+                            type="button"
+                            onClick={() => setVisibleTextureCount((n) => n + 24)}
+                            className="col-span-3 py-1 rounded-md bg-[#2a1509] hover:bg-[#422310] border border-[#b98241]/45 text-[9.5px] text-[#f6dca8] cursor-pointer transition-colors"
+                          >
+                            Mostrar +24 más ({filteredPincelPresets.length - visibleTextureCount}{' '}
+                            restantes)
+                          </button>
+                        )}
+                    </div>
+                  )}
+
+                  {activeBrushMeta && (
+                    <div className="mb-1.5 px-2 py-1 rounded-md bg-[#160a04]/75 border border-[#b98241]/25 text-[9.5px] leading-tight text-[#e7cda4]">
+                      <span className="font-semibold text-[#ffdfa3]">
+                        {activeBrushMeta.label}:
+                      </span>{' '}
+                      {activeBrushMeta.description}
+                    </div>
+                  )}
+                </>
               )}
 
               <div className="flex flex-col gap-1 text-[11px]">
@@ -1681,14 +2629,14 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                   label="Tamaño"
                   value={brush.size}
                   min={1}
-                  max={60}
+                  max={120}
                   unit="px"
                   onChange={(size) => onChangeBrush({ size })}
                 />
                 <SliderRow
                   label="Opacidad"
                   value={brush.opacity}
-                  min={10}
+                  min={1}
                   max={100}
                   unit="%"
                   onChange={(opacity) => onChangeBrush({ opacity })}
@@ -1708,7 +2656,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
           {(paletteFocus === 'todo' || paletteFocus === 'capas') && (() => {
             const derivedLayer: StackableLayerId =
               selectedLayer ||
-              (activeTool === 'text'
+              (activeTool === 'text' || activeTool === 'read'
                 ? 'notes'
                 : activeTool === 'draw' || activeTool === 'eraser'
                   ? 'drawing'
@@ -1910,8 +2858,9 @@ const StudioToolTile: React.FC<{
   label: string;
   active: boolean;
   pillId?: string;
+  className?: string;
   onClick: () => void;
-}> = ({ icon, label, active, pillId = 'studio-active-tool-pill', onClick }) => (
+}> = ({ icon, label, active, pillId = 'studio-active-tool-pill', className = '', onClick }) => (
   <motion.button
     type="button"
     whileHover={{ scale: 1.05, y: -1 }}
@@ -1922,7 +2871,7 @@ const StudioToolTile: React.FC<{
       active
         ? 'border-[#ffe3a3] text-white font-medium shadow-[0_0_12px_rgba(235,181,86,0.35)]'
         : 'bg-[#211007]/85 border-[#8b5d31]/35 text-[#f2d093] hover:bg-[#4c2913] hover:text-white'
-    }`}
+    } ${className}`}
   >
     {active && (
       <motion.span
@@ -2128,12 +3077,20 @@ export const BrushStudioPanel: React.FC<BrushStudioPanelProps> = ({
   onChangeBrush,
   onSelectEraser,
 }) => {
-  const activeList = brush.category === 'tizas' ? TIZA_PRESETS : PINCEL_PRESETS;
+  const isLuz = brush.category === 'luz';
+  const isDif = brush.category === 'difuminados' || brush.category === 'tizas';
+  const activeList = isLuz
+    ? LUZ_MAGICA_PRESETS
+    : isDif
+      ? DIFUMINADO_PRESETS
+      : HYPERREAL_PINCEL_PRESETS;
 
   return (
     <div className="w-68 p-3.5 flex flex-col gap-3 select-none bg-[#221208] rounded-xl text-[#f5e4c4]">
       <div className="flex items-center justify-between">
-        <h3 className="font-display text-sm text-[#f7e1b5] tracking-wide">Pinceles y Tizas</h3>
+        <h3 className="font-display text-sm text-[#f7e1b5] tracking-wide">
+          Difuminados, Luz y Pinceles
+        </h3>
         {onSelectEraser && (
           <button
             type="button"
@@ -2147,39 +3104,61 @@ export const BrushStudioPanel: React.FC<BrushStudioPanelProps> = ({
       </div>
 
       <div>
-        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#160b05] border border-[#b98241]/35 mb-2.5 text-xs">
-          {(['pinceles', 'tizas'] as BrushCategory[]).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => {
-                if (cat === 'pinceles') {
-                  onChangeBrush({
-                    category: 'pinceles',
-                    preset: 'acrilico-fino',
-                    size: 8,
-                    opacity: 82,
-                    softness: 18,
-                  });
-                } else {
-                  onChangeBrush({
-                    category: 'tizas',
-                    preset: 'tiza-suave',
-                    size: 28,
-                    opacity: 60,
-                    softness: 90,
-                  });
-                }
-              }}
-              className={`py-1.5 rounded-md capitalize transition-colors cursor-pointer ${
-                brush.category === cat
-                  ? 'bg-gradient-to-b from-[#d1974c] to-[#9b6126] text-[#fff8e8] font-medium shadow'
-                  : 'text-[#d9bd94] hover:text-white'
-              }`}
-            >
-              {cat === 'pinceles' ? 'Pinceles' : 'Tizas'}
-            </button>
-          ))}
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#160b05] border border-[#b98241]/35 mb-2.5 text-xs">
+          {(['difuminados', 'luz', 'pinceles'] as BrushCategory[]).map((cat) => {
+            const activeTab =
+              cat === 'difuminados'
+                ? isDif
+                : cat === 'luz'
+                  ? isLuz
+                  : brush.category === 'pinceles';
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  if (cat === 'pinceles') {
+                    const p0 = HYPERREAL_PINCEL_PRESETS[0];
+                    onChangeBrush({
+                      category: 'pinceles',
+                      preset: p0.id,
+                      size: p0.defaultSize,
+                      opacity: p0.defaultOpacity,
+                      softness: p0.defaultSoftness,
+                    });
+                  } else if (cat === 'luz') {
+                    const l0 = LUZ_MAGICA_PRESETS[0];
+                    onChangeBrush({
+                      category: 'luz',
+                      preset: l0.id,
+                      color: MAGIC_LIGHT_COLORS[0].hex,
+                      size: l0.defaultSize,
+                      opacity: l0.defaultOpacity,
+                      softness: l0.defaultSoftness,
+                    });
+                  } else {
+                    const d0 = DIFUMINADO_PRESETS[0];
+                    onChangeBrush({
+                      category: 'difuminados',
+                      preset: d0.id,
+                      size: d0.defaultSize,
+                      opacity: d0.defaultOpacity,
+                      softness: d0.defaultSoftness,
+                    });
+                  }
+                }}
+                className={`py-1.5 rounded-md transition-colors cursor-pointer ${
+                  activeTab
+                    ? cat === 'luz'
+                      ? 'bg-gradient-to-b from-[#ffe785] via-[#eab238] to-[#b57012] text-[#2a1204] font-bold shadow'
+                      : 'bg-gradient-to-b from-[#d1974c] to-[#9b6126] text-[#fff8e8] font-medium shadow'
+                    : 'text-[#d9bd94] hover:text-white'
+                }`}
+              >
+                {cat === 'pinceles' ? 'Pincel' : cat === 'luz' ? '✦ Luz' : 'Difum.'}
+              </button>
+            );
+          })}
         </div>
 
         <div className="grid grid-cols-3 gap-1.5">
@@ -2189,19 +3168,29 @@ export const BrushStudioPanel: React.FC<BrushStudioPanelProps> = ({
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => onChangeBrush({ preset: preset.id })}
-                title={preset.label}
-                className={`h-9 rounded-lg px-1 transition-colors cursor-pointer border flex items-center justify-center ${
+                onClick={() =>
+                  onChangeBrush({
+                    category: isLuz ? 'luz' : isDif ? 'difuminados' : 'pinceles',
+                    preset: preset.id,
+                    size: preset.defaultSize,
+                    opacity: preset.defaultOpacity,
+                    softness: preset.defaultSoftness,
+                  })
+                }
+                title={`${preset.label} — ${preset.description}`}
+                className={`rounded-lg px-1 py-1.5 transition-colors cursor-pointer border flex flex-col items-center justify-center gap-0.5 ${
                   active
                     ? 'bg-[#6b3e1f] border-[#ebb86c] text-[#fff6e3] shadow-sm'
                     : 'bg-[#160a04] border-[#8b5d31]/35 hover:border-[#b98241]/60'
                 }`}
               >
-                <ChalkBrushSwatch
-                  color={preset.tint}
-                  isDashed={preset.id === 'hilo-crochet'}
-                  mode={brush.category === 'pinceles' ? 'acrylic' : 'chalk'}
+                <HyperrealBrushSwatch
+                  presetId={preset.id}
+                  color={isLuz ? brush.color : preset.tint}
                 />
+                <span className="text-[9px] leading-none truncate w-full text-center text-[#ebd2aa]">
+                  {preset.shortLabel}
+                </span>
               </button>
             );
           })}

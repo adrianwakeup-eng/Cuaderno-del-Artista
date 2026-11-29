@@ -7,7 +7,18 @@ import React, {
   useState,
 } from 'react';
 import { Camera, ChevronLeft, ChevronRight, Info, RotateCcw, X } from 'lucide-react';
-import type { DressingRoomGarment, VestidorSpinSpeed } from '../types/crochet';
+import type { DressingRoomGarment, RunwayColorGrade, VestidorSpinSpeed } from '../types/crochet';
+import type { StaticModelPose2D } from '../data/pasarelasAltaModaCatalog';
+import {
+  composeTransparentModelWithRug,
+  estimateBottomPadFractionFromSrc,
+  isGradeIdentity,
+  measureImageBottomPadFraction,
+  renderSkinSafeRunwayImage,
+  type SkinToneGrade,
+  type TransparentModelWithRugResult,
+} from '../utils/garmentRunwayRenderer';
+import { fitSafeCanvasSize, superRenderImageToCanvas } from '../utils/ultraHdImageEngine';
 import {
   STUDIO_LIGHT_PRESETS,
   type BodyMeasurements,
@@ -28,9 +39,13 @@ import {
 } from '../data/vestidorPhotoManifest';
 import { audioEngine } from '../utils/audioEngine';
 import { CircularCrochetRug } from './ArtisanCrochetDecorations';
+import { StageMacrameCurtains, StageVintageSewingMachine } from './VestidorDecorAssets';
 
 export interface PhotographicAvatarViewerHandle {
   captureSnapshot: (options?: { clean?: boolean }) => string | null;
+  exportTransparentModelWithRug: (options?: {
+    resolution?: '4k' | '8k';
+  }) => Promise<TransparentModelWithRugResult | null>;
   getCurrentFrameInfo: () => { src: string; label: string; angleDeg: number };
   setTargetYaw: (rad: number) => void;
   setTargetAngleDeg: (deg: number) => void;
@@ -61,6 +76,17 @@ export interface PhotographicAvatarViewerProps {
   cleanStageMode?: boolean;
   reducedMotion?: boolean;
   soundEnabled?: boolean;
+  curtainsOpen?: boolean;
+  curtainSrc?: string;
+  curtainShowDreamcatcher?: boolean;
+  skinTone?: SkinToneGrade | null;
+  sewingPaused?: boolean;
+  static2DMode?: boolean;
+  activePose2D?: StaticModelPose2D;
+  seasonalModelSrc?: string;
+  modelScale?: number;
+  onChangeModelScale?: (nextScale: number) => void;
+  onToggleSewingPaused?: () => void;
   onToggleSpin360: () => void;
   onStopSpin360: () => void;
   onYawChange?: (deg: number) => void;
@@ -91,8 +117,8 @@ const STUDIO_MOOD_MAP: Record<StudioLightPresetId, StudioMoodVisuals> = {
       'radial-gradient(ellipse 68% 66% at 50% 40%, rgba(255,248,236,0.58) 0%, rgba(247,219,198,0.22) 52%, rgba(214,174,154,0) 80%)',
     vignette:
       'radial-gradient(ellipse 88% 92% at 50% 50%, rgba(0,0,0,0) 64%, rgba(140,86,62,0.14) 100%)',
-    imageFilter: 'contrast(1.02) saturate(1.03) brightness(1.01)',
-    imageFilterFlat: 'contrast(1) saturate(1) brightness(1)',
+    imageFilter: 'none',
+    imageFilterFlat: 'none',
     rimTint: 'rgba(255, 245, 224, 0.45)',
     canvasWallTop: '#f3d8cc',
     canvasWallMid: '#e6c2b3',
@@ -178,6 +204,17 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       cleanStageMode = false,
       reducedMotion = false,
       soundEnabled = false,
+      curtainsOpen = true,
+      curtainSrc,
+      curtainShowDreamcatcher = true,
+      skinTone = null,
+      sewingPaused = false,
+      static2DMode = false,
+      activePose2D,
+      seasonalModelSrc,
+      modelScale,
+      onChangeModelScale,
+      onToggleSewingPaused,
       onToggleSpin360,
       onStopSpin360,
       onYawChange,
@@ -191,6 +228,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
     ref
   ) => {
     const stageRef = useRef<HTMLDivElement | null>(null);
+    const stageAssemblyRef = useRef<HTMLDivElement | null>(null);
     const activeImgRef = useRef<HTMLImageElement | null>(null);
     const backdropImgRef = useRef<HTMLImageElement | null>(null);
     const rugImgRef = useRef<HTMLImageElement | null>(null);
@@ -201,6 +239,37 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
     const playClick = useCallback(() => {
       if (soundEnabled) audioEngine.playStitchClick();
     }, [soundEnabled]);
+
+    // Live measured stage box & model image foot-sole metrics so the circular crochet rug
+    // ALWAYS sits flat underneath the model's shoe soles across every viewport, garment & pose.
+    const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 520, h: 660 });
+    const [modelMetrics, setModelMetrics] = useState<{ aspect: number; bottomPadFrac: number }>({
+      aspect: 1280 / 2160,
+      bottomPadFrac: 0.0416,
+    });
+
+    useEffect(() => {
+      const el = stageAssemblyRef.current;
+      if (!el) return;
+      const updateBox = () => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 40 && rect.height > 40) {
+          setStageBox((prev) =>
+            Math.abs(prev.w - rect.width) < 1 && Math.abs(prev.h - rect.height) < 1
+              ? prev
+              : { w: rect.width, h: rect.height }
+          );
+        }
+      };
+      updateBox();
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(updateBox);
+        ro.observe(el);
+        return () => ro.disconnect();
+      }
+      window.addEventListener('resize', updateBox);
+      return () => window.removeEventListener('resize', updateBox);
+    }, []);
 
     useEffect(() => {
       const bg = new Image();
@@ -311,12 +380,100 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       ]
     );
 
+    const activeGarment = showClothing ? (selectedTop ?? selectedBottom) : null;
+
+    // Resolve the raw 2D source respecting dedicated 2D pose photos when selected
+    const effectiveRawModelSrc = useMemo(() => {
+      if (customPhoto?.url) return customPhoto.url;
+      if (seasonalModelSrc && showClothing && !activeGarment && activePose2D?.id === 'frontal-pasarela') {
+        return seasonalModelSrc;
+      }
+      if (static2DMode && activePose2D) {
+        if (!activeGarment && activePose2D.overrideBaseSrc) {
+          return activePose2D.overrideBaseSrc;
+        }
+        if (activeGarment && activePose2D.dressedOverrideSrc) {
+          return activePose2D.dressedOverrideSrc;
+        }
+        if (
+          activePose2D.overrideBaseSrc &&
+          (activePose2D.id === 'perfil-izquierdo' ||
+            activePose2D.id === 'perfil-derecho' ||
+            activePose2D.id === 'espalda-editorial')
+        ) {
+          return activePose2D.overrideBaseSrc;
+        }
+      }
+      return resolved.activeFrame.src;
+    }, [customPhoto, seasonalModelSrc, showClothing, static2DMode, activePose2D, activeGarment, resolved.activeFrame.src]);
+
+    // Garment masks share the coordinate system of the front photo.
+    const garmentMaskUrl = effectiveRawModelSrc === activeGarment?.modelViews?.front
+      ? activeGarment?.garmentMaskUrl
+      : undefined;
+
+    // Combine runway couture color grade with EXACT hyperrealistic yarn-ball dyeing (strictly skin-safe!)
+    const effectiveColorGrade = useMemo<(RunwayColorGrade & { exactDye?: boolean }) | null>(() => {
+      if (!activeGarment || customPhoto?.url || !garmentMaskUrl) return null;
+      if (
+        static2DMode &&
+        activePose2D &&
+        (activePose2D.id === 'perfil-izquierdo' ||
+          activePose2D.id === 'perfil-derecho' ||
+          activePose2D.id === 'espalda-editorial' ||
+          activePose2D.id === 'manos-bolsillos')
+      ) {
+        return null;
+      }
+      const overrideHex = (activeGarment === selectedTop ? overrideTopPalette : overrideBottomPalette)?.[0];
+      if (overrideHex) {
+        return {
+          tintHex: overrideHex,
+          tintStrength: 0.92,
+          exactDye: true,
+        };
+      }
+      return activeGarment.runwayColorGrade ?? null;
+    }, [activeGarment, customPhoto, static2DMode, activePose2D, overrideTopPalette, overrideBottomPalette, garmentMaskUrl, selectedTop]);
+
+    const [gradedSrc, setGradedSrc] = useState<string>('');
+
+    useEffect(() => {
+      let alive = true;
+      if (!effectiveRawModelSrc) return;
+      const hasGarmentChange = Boolean(effectiveColorGrade && !isGradeIdentity(effectiveColorGrade));
+      const hasSkinChange = Boolean(skinTone && skinTone.id !== 'natural');
+      if (!hasGarmentChange && !hasSkinChange) {
+        setGradedSrc(effectiveRawModelSrc);
+        return;
+      }
+      void renderSkinSafeRunwayImage(
+        effectiveRawModelSrc,
+        garmentMaskUrl,
+        effectiveColorGrade,
+        1800,
+        skinTone
+      )
+        .then((outUrl) => {
+          if (alive) setGradedSrc(outUrl);
+        })
+        .catch(() => {
+          if (alive) setGradedSrc(effectiveRawModelSrc);
+        });
+      return () => {
+        alive = false;
+      };
+    }, [effectiveRawModelSrc, garmentMaskUrl, effectiveColorGrade, skinTone]);
+
+    const targetDisplaySrc = gradedSrc || effectiveRawModelSrc;
+
     useEffect(() => {
       preloadPhotoUrls(resolved.availableFrames.map((f) => f.src));
     }, [resolved.availableFrames]);
 
     useEffect(() => {
-      const nextSrc = resolved.activeFrame.src;
+      const nextSrc = targetDisplaySrc;
+      if (!nextSrc) return;
       if (!displayedSrc) {
         setDisplayedSrc(nextSrc);
         return;
@@ -334,8 +491,8 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
         setPreviousSrc(null);
         setIsFading(false);
         fadeTimerRef.current = null;
-      }, 280);
-    }, [resolved.activeFrame.src, displayedSrc]);
+      }, 220);
+    }, [targetDisplaySrc, displayedSrc]);
 
     useEffect(() => {
       return () => {
@@ -421,35 +578,45 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       return () => window.cancelAnimationFrame(rafId);
     }, [isAnimatingPose, reducedMotion]);
 
-    // Synchronous high-res PNG snapshot reproducing the sunlit blush-cream studio, wood floor & circular crochet rug
+    // Super-rendered 8K PNG snapshot reproducing the sunlit blush-cream studio, wood floor & circular crochet rug
     const captureSnapshot = useCallback(
       (options?: { clean?: boolean }): string | null => {
         const img = activeImgRef.current;
         if (!img || !img.complete || img.naturalWidth === 0) return null;
 
-        const W = 960;
-        const H = 1360;
+        const safe = fitSafeCanvasSize(5420, 7680);
+        const W = safe.width;
+        const H = safe.height;
+        const unit = H / 1360;
         const canvas = document.createElement('canvas');
         canvas.width = W;
         canvas.height = H;
         const ctx = canvas.getContext('2d');
         if (!ctx) return null;
 
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+
         const mood = STUDIO_MOOD_MAP[lightPreset] ?? STUDIO_MOOD_MAP.vestidor_lujo;
 
-        // 1. Photorealistic studio room backdrop
+        // 1. Photorealistic studio room backdrop super-rendered cleanly
         const bgImg = backdropImgRef.current;
         if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
           const bgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
           const drawH = H;
-          const drawW = drawH * bgAspect;
+          const drawW = Math.round(drawH * bgAspect);
           const offsetX = (W - drawW) / 2;
-          ctx.drawImage(bgImg, offsetX, 0, drawW, drawH);
+          const superBg = superRenderImageToCanvas(bgImg, drawW, drawH, {
+            sharpness: 0.55,
+            clarity: 0.04,
+            vibrance: 0.03,
+          });
+          ctx.drawImage(superBg, offsetX, 0, drawW, drawH);
         } else {
           const wallGrad = ctx.createRadialGradient(
             W * 0.5,
             H * 0.34,
-            40,
+            40 * unit,
             W * 0.5,
             H * 0.45,
             W * 0.85
@@ -461,35 +628,63 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           ctx.fillRect(0, 0, W, H);
         }
 
-        // 2. Photorealistic 3D circular hand-crocheted rug
-        const rugY = H - 156;
+        // 2. Photorealistic 3D circular hand-crocheted rug super-rendered flat beneath the model's feet
+        const bottomPadFrac = measureImageBottomPadFraction(img);
+        const rugW = Math.round(700 * unit);
+        const rugH = Math.round(rugW / 2.85);
+        const rugBottomY = H - Math.round(64 * unit);
+        const rugTopY = rugBottomY - rugH;
+        const soleY = rugBottomY - Math.round(rugH * 0.48);
+
         ctx.save();
         const rugImg = rugImgRef.current;
         if (rugImg && rugImg.complete && rugImg.naturalWidth > 0) {
-          const rugW = 720;
-          const rugH = (rugImg.naturalHeight / rugImg.naturalWidth) * rugW;
-          ctx.shadowColor = 'rgba(62, 28, 12, 0.32)';
-          ctx.shadowBlur = 18;
-          ctx.shadowOffsetY = 10;
-          ctx.drawImage(rugImg, (W - rugW) / 2, rugY - rugH * 0.5, rugW, rugH);
-          ctx.shadowColor = 'transparent';
+          const rugFloorShadow = ctx.createRadialGradient(
+            W / 2,
+            rugBottomY - rugH * 0.42,
+            rugW * 0.18,
+            W / 2,
+            rugBottomY - rugH * 0.42,
+            rugW * 0.54
+          );
+          rugFloorShadow.addColorStop(0, 'rgba(62, 28, 12, 0.34)');
+          rugFloorShadow.addColorStop(0.72, 'rgba(62, 28, 12, 0.14)');
+          rugFloorShadow.addColorStop(1, 'rgba(62, 28, 12, 0)');
+          ctx.fillStyle = rugFloorShadow;
+          ctx.beginPath();
+          ctx.ellipse(W / 2, rugBottomY - rugH * 0.42, rugW * 0.53, rugH * 0.52, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          const superRug = superRenderImageToCanvas(rugImg, rugW, rugH, {
+            sharpness: 0.78,
+            clarity: 0.06,
+            vibrance: 0.04,
+          });
+          ctx.drawImage(superRug, (W - rugW) / 2, rugTopY, rugW, rugH);
         }
 
-        // Grounded foot contact shadow on rug
-        const footShadow = ctx.createRadialGradient(W / 2, rugY + 4, 16, W / 2, rugY + 4, 170);
-        footShadow.addColorStop(0, 'rgba(54, 24, 10, 0.46)');
+        // Grounded foot contact shadows directly under the shoe soles on the rug center medallion
+        const footShadow = ctx.createRadialGradient(
+          W / 2,
+          soleY + 3 * unit,
+          16 * unit,
+          W / 2,
+          soleY + 3 * unit,
+          178 * unit
+        );
+        footShadow.addColorStop(0, 'rgba(54, 24, 10, 0.44)');
         footShadow.addColorStop(0.58, 'rgba(54, 24, 10, 0.18)');
         footShadow.addColorStop(1, 'rgba(54, 24, 10, 0)');
         ctx.fillStyle = footShadow;
         ctx.beginPath();
-        ctx.ellipse(W / 2, rugY + 4, 170, 26, 0, 0, Math.PI * 2);
+        ctx.ellipse(W / 2, soleY + 3 * unit, 178 * unit, 25 * unit, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
-        // 3. Crisp full-resolution photographic model fitted with contain + safety margins flush on the rug
-        const maxDrawH = rugY + 26 - 68;
-        const maxDrawW = W - 120;
-        const aspect = img.naturalWidth / img.naturalHeight;
+        // 3. Super-rendered 8K photographic model with shoe soles anchored squarely on the rug center
+        const maxDrawH = Math.round((soleY - 64 * unit) / Math.max(0.5, 1 - bottomPadFrac));
+        const maxDrawW = W - Math.round(120 * unit);
+        const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
         let targetH = maxDrawH;
         let targetW = targetH * aspect;
         if (targetW > maxDrawW) {
@@ -497,39 +692,61 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           targetH = targetW / aspect;
         }
         const drawX = (W - targetW) / 2;
-        const drawY = rugY + 26 - targetH;
+        const drawY = soleY - targetH * (1 - bottomPadFrac);
+
+        const superModel = superRenderImageToCanvas(img, Math.round(targetW), Math.round(targetH), {
+          sharpness: 0.84,
+          clarity: 0.06,
+          vibrance: 0.04,
+        });
 
         ctx.save();
         ctx.filter = knitRelief ? mood.imageFilter : mood.imageFilterFlat;
-        ctx.drawImage(img, drawX, drawY, targetW, targetH);
+        ctx.drawImage(superModel, drawX, drawY, targetW, targetH);
         ctx.restore();
 
-        // 4. Optional subtle caption omitted in Clean Photo (Sin interfaz) mode
+        // 4. Optional subtle native 8K vector caption omitted in Clean Photo (Sin interfaz) mode
         if (!options?.clean) {
           ctx.save();
-          ctx.font = '600 20px Georgia, serif';
+          ctx.font = `600 ${Math.round(20 * unit)}px Georgia, serif`;
           ctx.fillStyle = 'rgba(84, 42, 18, 0.82)';
           ctx.textAlign = 'center';
           ctx.fillText(
             `El Vestidor Dorado · ${resolved.outfitName} · ${resolved.activeFrame.label}`,
             W / 2,
-            H - 32
+            H - Math.round(32 * unit)
           );
           ctx.restore();
         }
 
-        return canvas.toDataURL('image/png', 0.96);
+        return canvas.toDataURL('image/png');
       },
       [lightPreset, knitRelief, resolved.outfitName, resolved.activeFrame.label]
+    );
+
+    const exportTransparentModelWithRug = useCallback(
+      async (options?: { resolution?: '4k' | '8k' }) => {
+        const modelSrc = displayedSrc || targetDisplaySrc || resolved.activeFrame.src;
+        if (!modelSrc) return null;
+        return composeTransparentModelWithRug({
+          modelSrc,
+          rugSrc: '/vestidor/artisan/crochet-rug.webp',
+          flipX: Boolean(static2DMode && activePose2D?.flipX),
+          includeRug: true,
+          resolution: options?.resolution ?? '8k',
+        });
+      },
+      [displayedSrc, targetDisplaySrc, resolved.activeFrame.src, static2DMode, activePose2D?.flipX]
     );
 
     useImperativeHandle(
       ref,
       () => ({
         captureSnapshot,
+        exportTransparentModelWithRug,
         getCurrentFrameInfo: () => ({
-          src: displayedSrc || resolved.activeFrame.src,
-          label: resolved.activeFrame.label,
+          src: displayedSrc || targetDisplaySrc || resolved.activeFrame.src,
+          label: static2DMode && activePose2D ? activePose2D.title : resolved.activeFrame.label,
           angleDeg: Math.round(resolved.resolvedAngleDeg),
         }),
         setTargetYaw: (rad: number) => {
@@ -567,13 +784,133 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       }),
       [
         captureSnapshot,
+        exportTransparentModelWithRug,
         stepAngle,
         displayedSrc,
+        targetDisplaySrc,
+        static2DMode,
+        activePose2D,
         resolved.activeFrame.src,
         resolved.activeFrame.label,
         resolved.resolvedAngleDeg,
       ]
     );
+
+    const getPanLimits = useCallback((z: number) => {
+      const sh = stageRef.current?.clientHeight || 640;
+      const maxPanY = Math.round(Math.max(120, sh * Math.max(0.24, (z - 0.6) * 0.62)));
+      const maxPanX = Math.round(Math.max(80, 260 * Math.max(0.25, z - 0.65)));
+      return { maxPanX, maxPanY };
+    }, []);
+
+    // Sync controlled external modelScale smoothly (55% - 340% full head-to-toe inspection)
+    useEffect(() => {
+      if (typeof modelScale === 'number' && Number.isFinite(modelScale)) {
+        const clamped = Math.max(0.55, Math.min(3.4, Number(modelScale.toFixed(2))));
+        setZoom(clamped);
+        if (clamped <= 0.85) {
+          setPan({ x: 0, y: 0 });
+        } else {
+          const { maxPanX, maxPanY } = getPanLimits(clamped);
+          setPan((prev) => ({
+            x: Math.max(-maxPanX, Math.min(maxPanX, prev.x)),
+            y: Math.max(-maxPanY, Math.min(maxPanY, prev.y)),
+          }));
+        }
+      }
+    }, [modelScale, getPanLimits]);
+
+    const applyScale2D = useCallback(
+      (nextScale: number) => {
+        const clamped = Math.max(0.55, Math.min(3.4, Number(nextScale.toFixed(2))));
+        setZoom(clamped);
+        if (clamped <= 0.85) {
+          setPan({ x: 0, y: 0 });
+        } else {
+          const { maxPanX, maxPanY } = getPanLimits(clamped);
+          setPan((prev) => ({
+            x: Math.max(-maxPanX, Math.min(maxPanX, prev.x)),
+            y: Math.max(-maxPanY, Math.min(maxPanY, prev.y)),
+          }));
+        }
+        onChangeModelScale?.(clamped);
+      },
+      [onChangeModelScale, getPanLimits]
+    );
+
+    const focusBodyZone = useCallback(
+      (zone: 'full' | 'head' | 'torso' | 'feet') => {
+        playClick();
+        const sh = stageRef.current?.clientHeight || 640;
+        if (zone === 'full') {
+          applyScale2D(1.0);
+          setPan({ x: 0, y: 0 });
+          return;
+        }
+        const targetZoom = zone === 'head' ? 2.25 : zone === 'torso' ? 2.0 : 2.1;
+        applyScale2D(targetZoom);
+        const yOffset =
+          zone === 'head'
+            ? Math.round(sh * 0.44)
+            : zone === 'torso'
+              ? Math.round(sh * 0.14)
+              : Math.round(-sh * 0.42);
+        setPan({ x: 0, y: yOffset });
+      },
+      [playClick, applyScale2D]
+    );
+
+    const resizeHandleRef = useRef<{
+      active: boolean;
+      pointerId: number;
+      startY: number;
+      startX: number;
+      startScale: number;
+    }>({ active: false, pointerId: -1, startY: 0, startX: 0, startScale: 1 });
+
+    const handleResizeHandleDown = useCallback(
+      (e: React.PointerEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        resizeHandleRef.current = {
+          active: true,
+          pointerId: e.pointerId,
+          startY: e.clientY,
+          startX: e.clientX,
+          startScale: zoom,
+        };
+        setIsDragging(true);
+      },
+      [zoom]
+    );
+
+    const handleResizeHandleMove = useCallback(
+      (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (!resizeHandleRef.current.active || resizeHandleRef.current.pointerId !== e.pointerId) {
+          return;
+        }
+        e.stopPropagation();
+        // Dragging up or right makes the model bigger; dragging down or left makes it smaller
+        const deltaPx =
+          (resizeHandleRef.current.startY - e.clientY) * 0.75 +
+          (e.clientX - resizeHandleRef.current.startX) * 0.55;
+        applyScale2D(resizeHandleRef.current.startScale + deltaPx / 260);
+      },
+      [applyScale2D]
+    );
+
+    const handleResizeHandleUp = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
+      if (resizeHandleRef.current.pointerId === e.pointerId) {
+        resizeHandleRef.current.active = false;
+        resizeHandleRef.current.pointerId = -1;
+        setIsDragging(false);
+        try {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+      }
+    }, []);
 
     const handlePointerDown = useCallback(
       (e: React.PointerEvent<HTMLDivElement>) => {
@@ -581,7 +918,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
         e.currentTarget.setPointerCapture(e.pointerId);
         activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-        // Two-finger pinch-to-zoom & pan on touchscreens
+        // Two-finger pinch-to-resize & pan on touchscreens
         if (activePointersRef.current.size === 2) {
           const pts = Array.from(activePointersRef.current.values());
           const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -593,6 +930,22 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
             lastMidY: (pts[0].y + pts[1].y) / 2,
           };
           dragRef.current.active = false;
+          setIsDragging(true);
+          return;
+        }
+
+        // In static 2D mode: allow smooth vertical & horizontal head-to-toe panning at any zoom!
+        if (static2DMode) {
+          dragRef.current = {
+            active: true,
+            mode: 'pan',
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            lastX: e.clientX,
+            lastY: e.clientY,
+            accumulatedDeg: angleDeg,
+          };
           setIsDragging(true);
           return;
         }
@@ -613,7 +966,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           onStopSpin360();
         }
       },
-      [zoom, angleDeg, isSpinning360, onStopSpin360]
+      [static2DMode, zoom, angleDeg, isSpinning360, onStopSpin360]
     );
 
     const handlePointerMove = useCallback(
@@ -622,16 +975,16 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
         }
 
-        // Active two-finger pinch zoom + pan
+        // Active two-finger pinch resize + pan
         if (pinchRef.current.active && activePointersRef.current.size >= 2) {
           const pts = Array.from(activePointersRef.current.values());
           const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
           const ratio = dist / pinchRef.current.startDist;
           const nextZoom = Math.max(
-            0.85,
-            Math.min(2.6, Number((pinchRef.current.startZoom * ratio).toFixed(2)))
+            0.55,
+            Math.min(3.4, Number((pinchRef.current.startZoom * ratio).toFixed(2)))
           );
-          setZoom(nextZoom);
+          applyScale2D(nextZoom);
 
           const midX = (pts[0].x + pts[1].x) / 2;
           const midY = (pts[0].y + pts[1].y) / 2;
@@ -640,20 +993,15 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           pinchRef.current.lastMidX = midX;
           pinchRef.current.lastMidY = midY;
 
-          if (nextZoom <= 1.04) {
-            setPan({ x: 0, y: 0 });
-          } else {
-            const maxPanX = 200 * (nextZoom - 1);
-            const maxPanY = 240 * (nextZoom - 1);
-            setPan((prev) => ({
-              x: Math.max(-maxPanX, Math.min(maxPanX, prev.x + dmx)),
-              y: Math.max(-maxPanY, Math.min(maxPanY, prev.y + dmy)),
-            }));
-          }
+          const { maxPanX, maxPanY } = getPanLimits(nextZoom);
+          setPan((prev) => ({
+            x: Math.max(-maxPanX, Math.min(maxPanX, prev.x + dmx)),
+            y: Math.max(-maxPanY, Math.min(maxPanY, prev.y + dmy)),
+          }));
           return;
         }
 
-        if (!reducedMotion) {
+        if (!static2DMode && !reducedMotion) {
           const rect = stageRef.current?.getBoundingClientRect();
           if (rect && rect.width > 0 && rect.height > 0) {
             const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
@@ -672,13 +1020,12 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
         dragRef.current.lastY = e.clientY;
 
         if (dragRef.current.mode === 'pan') {
-          const maxPanX = 200 * (zoom - 1);
-          const maxPanY = 240 * (zoom - 1);
+          const { maxPanX, maxPanY } = getPanLimits(zoom);
           setPan((prev) => ({
             x: Math.max(-maxPanX, Math.min(maxPanX, prev.x + dx)),
             y: Math.max(-maxPanY, Math.min(maxPanY, prev.y + dy)),
           }));
-        } else {
+        } else if (!static2DMode) {
           const degPerPx = 360 / 220;
           dragRef.current.accumulatedDeg = normalizeAngleDeg(
             dragRef.current.accumulatedDeg - dx * degPerPx
@@ -686,7 +1033,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           setAngleDeg(dragRef.current.accumulatedDeg);
         }
       },
-      [zoom, reducedMotion]
+      [static2DMode, zoom, reducedMotion, applyScale2D, getPanLimits]
     );
 
     const handlePointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -714,50 +1061,160 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       }
     }, []);
 
-    const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      const delta = e.deltaY > 0 ? -0.1 : 0.1;
-      setZoom((prev) => {
-        const next = Math.max(0.85, Math.min(2.6, Number((prev + delta).toFixed(2))));
-        if (next <= 1.04) setPan({ x: 0, y: 0 });
-        return next;
-      });
-    }, []);
+    const handleWheel = useCallback(
+      (e: React.WheelEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        // When zoomed in, wheel scrolls smoothly head-to-toe (hold Ctrl/Meta to zoom; at 100% wheel zooms directly!)
+        if (static2DMode) {
+          if (zoom > 1.05 && !e.ctrlKey && !e.metaKey) {
+            const { maxPanY } = getPanLimits(zoom);
+            setPan((prev) => ({
+              ...prev,
+              y: Math.max(-maxPanY, Math.min(maxPanY, prev.y - e.deltaY * 0.72)),
+            }));
+            return;
+          }
+          const delta = e.deltaY > 0 ? -0.1 : 0.1;
+          applyScale2D(zoom + delta);
+          return;
+        }
+        const delta = e.deltaY > 0 ? -0.08 : 0.08;
+        setZoom((prev) => {
+          const next = Math.max(0.85, Math.min(3.4, Number((prev + delta).toFixed(2))));
+          if (next <= 0.95) setPan({ x: 0, y: 0 });
+          return next;
+        });
+      },
+      [static2DMode, zoom, applyScale2D, getPanLimits]
+    );
 
     const handleDoubleClick = useCallback(() => {
       playClick();
+      if (static2DMode) {
+        applyScale2D(1.0);
+        setPan({ x: 0, y: 0 });
+        return;
+      }
       setZoom(1.0);
       setPan({ x: 0, y: 0 });
       setParallax({ x: 0, y: 0 });
-    }, [playClick]);
+    }, [playClick, static2DMode, applyScale2D]);
 
     const mood = STUDIO_MOOD_MAP[lightPreset] ?? STUDIO_MOOD_MAP.vestidor_lujo;
 
     const framingScale = useMemo(() => {
+      if (static2DMode && activePose2D) {
+        if (activePose2D.framing === 'mid') return 1.28;
+        if (activePose2D.framing === 'wide') return 0.92;
+        return 1.0;
+      }
       const h = measurements?.height ?? 1.0;
       return Math.max(0.94, Math.min(1.04, 1 + (h - 1) * 0.35));
-    }, [measurements?.height]);
+    }, [measurements?.height, static2DMode, activePose2D]);
 
-    const floatY = isAnimatingPose && !reducedMotion ? Math.sin(cameraFloatPhase * 1.45) * 3.5 : 0;
-    const floatX = isAnimatingPose && !reducedMotion ? Math.cos(cameraFloatPhase * 0.85) * 3.0 : 0;
+    const floatY =
+      !static2DMode && isAnimatingPose && !reducedMotion
+        ? Math.sin(cameraFloatPhase * 1.45) * 3.5
+        : 0;
+    const floatX =
+      !static2DMode && isAnimatingPose && !reducedMotion
+        ? Math.cos(cameraFloatPhase * 0.85) * 3.0
+        : 0;
     const floatScale =
-      isAnimatingPose && !reducedMotion ? 1 + Math.sin(cameraFloatPhase * 1.45) * 0.006 : 1;
+      !static2DMode && isAnimatingPose && !reducedMotion
+        ? 1 + Math.sin(cameraFloatPhase * 1.45) * 0.006
+        : 1;
 
     const parallaxStrength =
-      reducedMotion || qualityLevel === 'medio' ? 0 : qualityLevel === 'ultra' ? 0.9 : 0.65;
+      static2DMode || reducedMotion || qualityLevel === 'medio'
+        ? 0
+        : qualityLevel === 'ultra'
+          ? 0.9
+          : 0.65;
     const bgParallaxX = -parallax.x * 6 * parallaxStrength + floatX * -0.4;
     const bgParallaxY = -parallax.y * 4 * parallaxStrength;
     const rugParallaxX = parallax.x * 2.5 * parallaxStrength + floatX * 0.25;
     const modelParallaxX = parallax.x * 4 * parallaxStrength + floatX;
     const modelParallaxY = parallax.y * 1.8 * parallaxStrength + floatY;
+    const poseFlipX = Boolean(static2DMode && activePose2D?.flipX);
+    const poseOriginY = static2DMode && activePose2D?.framing === 'mid' ? '28%' : '100%';
 
-    const activeFilter = knitRelief ? mood.imageFilter : mood.imageFilterFlat;
+    const activeFilter = knitRelief && !effectiveColorGrade?.exactDye ? mood.imageFilter : mood.imageFilterFlat;
     const activeShadow = knitRelief
       ? 'drop-shadow(0 10px 14px rgba(72, 34, 14, 0.22))'
       : 'drop-shadow(0 6px 10px rgba(72, 34, 14, 0.14))';
+    const combinedImgFilter =
+      activeFilter && activeFilter !== 'none'
+        ? `${activeFilter} ${activeShadow}`
+        : activeShadow;
 
     const viewCount = resolved.availableFrames.length;
     const shortAngleLabel = resolved.activeFrame.label;
+    const activeDisplaySrc = displayedSrc || targetDisplaySrc || resolved.activeFrame.src;
+
+    const syncModelMetricsFromImg = useCallback((img: HTMLImageElement | null) => {
+      if (!img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
+      const nextAspect = img.naturalWidth / img.naturalHeight;
+      const nextPad = measureImageBottomPadFraction(img);
+      setModelMetrics((prev) =>
+        Math.abs(prev.aspect - nextAspect) < 0.002 && Math.abs(prev.bottomPadFrac - nextPad) < 0.002
+          ? prev
+          : { aspect: nextAspect, bottomPadFrac: nextPad }
+      );
+    }, []);
+
+    useEffect(() => {
+      const img = activeImgRef.current;
+      if (img && img.complete && img.naturalWidth > 0) {
+        syncModelMetricsFromImg(img);
+      } else {
+        const estPad = estimateBottomPadFractionFromSrc(activeDisplaySrc);
+        setModelMetrics((prev) =>
+          Math.abs(prev.bottomPadFrac - estPad) < 0.002 ? prev : { ...prev, bottomPadFrac: estPad }
+        );
+      }
+    }, [activeDisplaySrc, syncModelMetricsFromImg]);
+
+    // Pixel-locked Rug + Shoe Sole geometry: guarantees the circular crochet rug ALWAYS lies
+    // flat directly beneath the model's feet with zero floating and zero Safari filter clipping.
+    const stageLayout = useMemo(() => {
+      const RUG_ASPECT = 2.85;
+      const RUG_WIDTH_RATIO = 0.62;
+      const RUG_LANDING_FRAC = 0.48;
+      const padTop = 8;
+      const rugBottom = 6;
+      const availW = Math.max(240, stageBox.w);
+      const availH = Math.max(240, stageBox.h - padTop - rugBottom);
+      const safeAspect = Math.max(0.28, Math.min(1.6, modelMetrics.aspect));
+      const padFrac = Math.max(0, Math.min(0.22, modelMetrics.bottomPadFrac));
+
+      const maxHByHeight =
+        availH / Math.max(0.5, 1 + (RUG_WIDTH_RATIO / RUG_ASPECT) * RUG_LANDING_FRAC - padFrac);
+      const maxHByWidth = (availW * 0.94) / safeAspect;
+      const modelH = Math.max(180, Math.min(maxHByHeight, maxHByWidth));
+      const modelW = modelH * safeAspect;
+
+      const rugW = Math.min(availW * 0.9, modelH * RUG_WIDTH_RATIO);
+      const rugH = rugW / RUG_ASPECT;
+      const soleFromBottom = rugBottom + rugH * RUG_LANDING_FRAC;
+      const modelBottom = soleFromBottom - modelH * padFrac;
+
+      return {
+        rugW: Math.round(rugW),
+        rugH: Math.round(rugH),
+        rugBottom,
+        modelW: Math.round(modelW),
+        modelH: Math.round(modelH),
+        modelBottom: Math.round(modelBottom),
+      };
+    }, [stageBox.w, stageBox.h, modelMetrics.aspect, modelMetrics.bottomPadFrac]);
+
+    const hasStageZoomOrPan =
+      Math.abs(pan.x) > 0.25 || Math.abs(pan.y) > 0.25 || Math.abs(zoom - 1) > 0.002;
+    const hasUnitTransform =
+      Math.abs(framingScale * floatScale - 1) > 0.002 ||
+      Math.abs(modelParallaxX) > 0.25 ||
+      Math.abs(modelParallaxY) > 0.25;
 
     return (
       <div
@@ -769,12 +1226,18 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
         onPointerLeave={handlePointerLeave}
         onWheel={handleWheel}
         onDoubleClick={handleDoubleClick}
-        className={`relative w-full h-full min-h-[380px] flex flex-col items-center justify-end overflow-hidden select-none touch-none ${
-          isDragging
-            ? 'cursor-grabbing'
-            : zoom > 1.08
-              ? 'cursor-move'
-              : 'cursor-grab'
+        className={`group/stage relative w-full h-full min-h-[380px] flex flex-col items-center justify-end overflow-hidden select-none touch-none ${
+          static2DMode
+            ? isDragging
+              ? 'cursor-grabbing'
+              : zoom > 1.04
+                ? 'cursor-move'
+                : 'cursor-default'
+            : isDragging
+              ? 'cursor-grabbing'
+              : zoom > 1.08
+                ? 'cursor-move'
+                : 'cursor-grab'
         }`}
       >
         {/* =================================================================
@@ -789,7 +1252,10 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
             className="absolute inset-0 transition-all duration-500"
             style={{
               background: mood.radialGlow,
-              transform: `translate3d(${bgParallaxX}px, ${bgParallaxY}px, 0)`,
+              transform:
+                bgParallaxX !== 0 || bgParallaxY !== 0
+                  ? `translate3d(${bgParallaxX}px, ${bgParallaxY}px, 0)`
+                  : undefined,
             }}
           />
           <div
@@ -803,7 +1269,10 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
             style={{
               background:
                 'radial-gradient(ellipse 80% 72% at 50% 34%, rgba(255,252,244,0.68) 0%, rgba(255,241,226,0.22) 56%, rgba(255,241,226,0) 85%)',
-              transform: `translate3d(${bgParallaxX * 0.5}px, ${bgParallaxY * 0.4}px, 0)`,
+              transform:
+                bgParallaxX !== 0 || bgParallaxY !== 0
+                  ? `translate3d(${bgParallaxX * 0.5}px, ${bgParallaxY * 0.4}px, 0)`
+                  : undefined,
             }}
           />
 
@@ -818,73 +1287,170 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           )}
         </div>
 
+        {/* Curtains sit above the model and below the stage controls. */}
+        <StageMacrameCurtains
+          isOpen={curtainsOpen}
+          reducedMotion={reducedMotion}
+          curtainSrc={curtainSrc}
+          showDreamcatcher={curtainShowDreamcatcher}
+        />
+
+        {/* Background-depth Animated Vintage Cream & Gold Sewing Machine (with Pause/Play) */}
+        {onToggleSewingPaused && (
+          <StageVintageSewingMachine
+            paused={sewingPaused}
+            reducedMotion={reducedMotion}
+            onTogglePause={onToggleSewingPaused}
+          />
+        )}
+
         {/* =================================================================
             BOUNDED PHOTOGRAPHIC FITTING STAGE (Rug + Contact Shadow + Model)
-            Strictly min-h-0 & overflow-hidden so limbs/head NEVER clip
-            and the model NEVER invades the adjacent catalog panel.
+            Strictly min-h-0 & pixel-locked so the circular crochet rug sits
+            flat underneath the model's shoes across all garments, poses & zoom.
         ================================================================= */}
         <div
           className={`relative z-20 w-full flex-1 min-h-0 flex items-end justify-center pointer-events-none px-2 sm:px-3 ${
             hideBottomSpinBadge
-              ? 'pt-7 sm:pt-8 pb-1 sm:pb-2'
-              : 'pt-7 sm:pt-8 pb-[48px] sm:pb-[52px]'
+              ? 'pt-5 sm:pt-6 pb-1 sm:pb-2'
+              : 'pt-5 sm:pt-6 pb-[48px] sm:pb-[52px]'
           }`}
           style={{
-            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-            transformOrigin: '50% 88%',
+            transform: hasStageZoomOrPan
+              ? `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`
+              : undefined,
+            transformOrigin: '50% 50%',
             transition: isDragging ? 'none' : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           {/* Adaptive Stage Assembly locking Rug, Contact Shadow & Model Feet Anchor */}
-          <div className="relative w-full h-full min-h-0 max-w-[520px] flex flex-col items-center justify-end">
-            {/* LAYER 2: Photorealistic Circular Hand-Crocheted Rug Beneath Model's Feet */}
+          <div
+            ref={stageAssemblyRef}
+            className="relative w-full h-full min-h-0 max-w-[540px]"
+          >
+            {/* Direct Drag-to-Resize Brass Handle + Quick Head-to-Toe Vertical Navigator */}
+            {static2DMode && !cleanStageMode && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute top-3 right-2.5 z-30 flex flex-col items-end gap-1.5 select-none"
+              >
+                <button
+                  type="button"
+                  onPointerDown={handleResizeHandleDown}
+                  onPointerMove={handleResizeHandleMove}
+                  onPointerUp={handleResizeHandleUp}
+                  onPointerCancel={handleResizeHandleUp}
+                  title="Arrastra para aumentar el cuerpo del modelo (55% – 340%) · Doble clic para 100%"
+                  aria-label="Arrastra para redimensionar el modelo"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#fff6e6]/94 hover:bg-white border-2 border-[#d19a47] text-[#4b240c] text-[10.5px] font-extrabold shadow-md cursor-nesw-resize"
+                >
+                  <span aria-hidden="true" className="text-xs leading-none">
+                    ⤢
+                  </span>
+                  <span className="font-mono-tab">{Math.round(zoom * 100)}%</span>
+                </button>
+
+                {/* Quick Body Focus Pills (Head -> Torso -> Feet -> Full Body) */}
+                <div className="flex flex-col gap-1 p-1 rounded-2xl bg-[#fff7ea]/90 border border-[#cfa064]/80 shadow-md backdrop-blur-xs">
+                  {(
+                    [
+                      { id: 'full', label: 'Todo' },
+                      { id: 'head', label: 'Rostro' },
+                      { id: 'torso', label: 'Torso' },
+                      { id: 'feet', label: 'Pies' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => focusBodyZone(item.id)}
+                      title={`Enfocar: ${item.label}`}
+                      className="px-2 py-0.5 rounded-full text-[9.5px] font-bold text-[#52280f] hover:bg-[#f2d6a6] transition-colors cursor-pointer text-center"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+
+                  {/* Vertical Head-to-Toe Pan Slider (active whenever zoomed or exploring body) */}
+                  <div className="flex flex-col items-center pt-1 pb-0.5 border-t border-[#d8b07b]/55">
+                    <span className="text-[8px] font-bold text-[#7c461f] leading-none">▲</span>
+                    <input
+                      type="range"
+                      min={-getPanLimits(Math.max(1.2, zoom)).maxPanY}
+                      max={getPanLimits(Math.max(1.2, zoom)).maxPanY}
+                      step={4}
+                      value={pan.y}
+                      onChange={(e) => {
+                        const nextY = Number(e.target.value);
+                        setPan((prev) => ({ ...prev, y: nextY }));
+                      }}
+                      aria-label="Desplazar modelo de la cabeza hasta los pies"
+                      title="Desliza para recorrer el modelo desde la cabeza hasta los pies"
+                      style={{
+                        writingMode: 'vertical-lr',
+                        direction: 'rtl',
+                      }}
+                      className="h-24 w-4 accent-[#c78016] cursor-ns-resize my-1"
+                    />
+                    <span className="text-[8px] font-bold text-[#7c461f] leading-none">▼</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* UNIFIED FIGURE + RUG UNIT: Both rug and model scale together across all poses */}
             <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-center"
+              className="relative w-full h-full"
               style={{
-                transform: `translate3d(${rugParallaxX}px, 0, 0)`,
-                transition: isDragging ? 'none' : 'transform 180ms ease-out',
+                transform: hasUnitTransform
+                  ? `translate3d(${modelParallaxX}px, ${modelParallaxY}px, 0) scale(${
+                      framingScale * floatScale
+                    })`
+                  : undefined,
+                transformOrigin: `50% ${poseOriginY}`,
+                transition: isDragging ? 'none' : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
-              <div className="relative w-[min(92%,448px)] aspect-[2.32/1]">
-                <CircularCrochetRug angleDeg={resolved.resolvedAngleDeg} />
-                {/* Discreet Grounded Foot Contact Shadow anchored directly on the rug center ring */}
-                <div
-                  className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[36%] w-[48%] h-[20%] rounded-full"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 52% 48% at 50% 52%, rgba(56, 26, 10, 0.38) 0%, rgba(56, 26, 10, 0.16) 52%, rgba(56, 26, 10, 0) 80%)',
-                  }}
-                />
-                <div
-                  className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[39%] w-[34%] h-[11%] rounded-full"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 50% 50% at 50% 50%, rgba(44, 18, 6, 0.44) 0%, rgba(44, 18, 6, 0) 76%)',
-                  }}
+              {/* LAYER 2: Photorealistic Circular Hand-Crocheted Rug Flat Beneath Model's Feet */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 z-10"
+                style={{
+                  bottom: `${stageLayout.rugBottom}px`,
+                  width: `${stageLayout.rugW}px`,
+                  height: `${stageLayout.rugH}px`,
+                  marginLeft: `${-Math.round(stageLayout.rugW / 2)}px`,
+                  transform:
+                    Math.abs(rugParallaxX - modelParallaxX) > 0.25
+                      ? `translate3d(${rugParallaxX - modelParallaxX}px, 0, 0)`
+                      : undefined,
+                  transition: isDragging ? 'none' : 'transform 180ms ease-out',
+                }}
+              >
+                <CircularCrochetRug
+                  angleDeg={resolved.resolvedAngleDeg}
+                  showAngleMarker={!static2DMode}
                 />
               </div>
-            </div>
 
-            {/* LAYER 3: Separated Photographic Character Container
-                Width-proportional padding-bottom locks the soles to the rug center ring across
-                every viewport width (390px -> 2560px). Pure object-fit: contain (never cover!). */}
-            <div
-              className="relative z-20 w-full flex-1 min-h-0 flex items-end justify-center px-1 sm:px-2 pt-1 pb-[clamp(26px,12.5%,64px)]"
-              style={{
-                transform: `translate3d(${modelParallaxX}px, ${modelParallaxY}px, 0) scale(${
-                  framingScale * floatScale
-                })`,
-                transformOrigin: '50% 100%',
-                transition: isDragging ? 'none' : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
-              <div className="relative w-full h-full min-h-0 flex items-end justify-center">
+              {/* LAYER 3: Separated Photographic Character Container
+                  Exact bottom offset aligns the measured shoe soles to the rug center medallion. */}
+              <div
+                className="pointer-events-none absolute left-1/2 z-20"
+                style={{
+                  bottom: `${stageLayout.modelBottom}px`,
+                  width: `${stageLayout.modelW}px`,
+                  height: `${stageLayout.modelH}px`,
+                  marginLeft: `${-Math.round(stageLayout.modelW / 2)}px`,
+                }}
+              >
                 {knitRelief && (
                   <div
                     aria-hidden="true"
-                    className="absolute inset-x-[22%] top-[8%] bottom-[8%] rounded-full blur-2xl opacity-45 transition-colors duration-500"
-                    style={{ background: mood.rimTint }}
+                    className="absolute inset-x-[12%] top-[6%] bottom-[8%] rounded-full opacity-40 transition-colors duration-500"
+                    style={{
+                      background: `radial-gradient(ellipse 50% 48% at 50% 48%, ${mood.rimTint} 0%, transparent 74%)`,
+                    }}
                   />
                 )}
 
@@ -894,25 +1460,27 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
                     alt=""
                     aria-hidden="true"
                     draggable={false}
-                    className="absolute inset-0 w-full h-full object-contain object-bottom transition-opacity duration-300 ease-out"
+                    className="absolute inset-0 w-full h-full object-contain object-bottom transition-opacity duration-200 ease-out"
                     style={{
                       opacity: isFading ? 0 : 1,
-                      filter: `${activeFilter} ${activeShadow}`,
+                      filter: combinedImgFilter,
+                      transform: poseFlipX ? 'scaleX(-1)' : undefined,
                     }}
                   />
                 )}
 
                 <img
                   ref={activeImgRef}
-                  key={resolved.activeFrame.src}
-                  src={displayedSrc || resolved.activeFrame.src}
-                  alt={`${resolved.outfitName} — ${resolved.activeFrame.label}`}
+                  src={activeDisplaySrc}
+                  alt={`${resolved.outfitName} — ${activePose2D?.title ?? resolved.activeFrame.label}`}
                   draggable={false}
                   decoding="async"
-                  className="relative max-w-full max-h-full w-full h-full object-contain object-bottom transition-opacity duration-300 ease-out"
+                  onLoad={(e) => syncModelMetricsFromImg(e.currentTarget)}
+                  className="relative block w-full h-full object-contain object-bottom transition-opacity duration-200 ease-out"
                   style={{
                     opacity: 1,
-                    filter: `${activeFilter} ${activeShadow}`,
+                    filter: combinedImgFilter,
+                    transform: poseFlipX ? 'scaleX(-1)' : undefined,
                   }}
                 />
               </div>
@@ -975,8 +1543,8 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           </div>
         )}
 
-        {/* LAYER 4B: Subtle Real Angle / Zoom Indicator Top-Right (hidden in Clean Stage Mode) */}
-        {!cleanStageMode && (
+        {/* LAYER 4B: Subtle Real Angle / Zoom Indicator Top-Right (hidden in Clean Stage Mode or Static 2D Mode) */}
+        {!cleanStageMode && !static2DMode && (
           <div className="pointer-events-none absolute top-2 right-2.5 z-30 flex flex-col items-end gap-1">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#fff7ea]/90 border border-[#d6ab77] text-[#593017] text-[10px] font-bold shadow-sm font-mono-tab">
               <span>
@@ -1000,8 +1568,8 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           </div>
         )}
 
-        {/* LAYER 4C: Honest Availability Notice Banner (ONLY when a photo/angle/pose/color is missing & not in Clean Mode) */}
-        {!cleanStageMode && resolved.noticeTitle && resolved.noticeMessage && (
+        {/* LAYER 4C: Honest Availability Notice Banner (ONLY when not in Clean Mode or Static 2D Mode) */}
+        {!cleanStageMode && !static2DMode && resolved.noticeTitle && resolved.noticeMessage && (
           <div className="pointer-events-auto absolute inset-x-3 sm:inset-x-5 bottom-[54px] z-30 flex justify-center">
             <div className="max-w-md w-full rounded-2xl bg-[#fff8ec]/95 backdrop-blur-md border-2 border-[#dca86a] shadow-[0_12px_28px_rgba(74,36,14,0.28)] px-3.5 py-2.5 text-left">
               <div className="flex items-start gap-2">

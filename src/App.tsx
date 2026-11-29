@@ -3,14 +3,17 @@ import { Minimize2, SlidersHorizontal } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { User } from 'firebase/auth';
 import { CoverScreen } from './components/CoverScreen';
+import { BackgroundTurntablePill } from './components/CoverTurntable';
 import { CrochetTransition } from './components/CrochetTransition';
+import { CrochetVestidorTransition } from './components/CrochetVestidorTransition';
+import { RoyalWardrobeRoomView } from './components/RoyalWardrobeRoomView';
 import {
   RightStudioDock,
   type LayerAction,
   type LayerVisibility,
   type StackableLayerId,
 } from './components/RightToolPanels';
-import { NotebookSpread } from './components/NotebookSpread';
+import { NotebookSpread, type NotebookSpreadHandle } from './components/NotebookSpread';
 import { PatternsView } from './components/PatternsView';
 import { GoogleDriveModal } from './components/GoogleDriveModal';
 import {
@@ -20,7 +23,7 @@ import {
   SettingsView,
   StickersAndImagesView,
 } from './components/StudioUtilityViews';
-import { CrochetGifsView } from './components/CrochetGifsView';
+import { FramesGalleryView } from './components/FramesGalleryView';
 import { GoldenDressingRoomView } from './components/GoldenDressingRoomView';
 import { ElectronTitleBar, OfflineIndicator } from './components/WindowsDesktopControls';
 import { DEFAULT_WORKSPACE, INITIAL_DESK_NOTES } from './data/seedData';
@@ -40,15 +43,21 @@ import type {
   PaperStyle,
   ShapeKind,
   StudioSection,
+  WardrobeSeasonId,
 } from './types/crochet';
 import { audioEngine } from './utils/audioEngine';
 import {
-  compressImageFile,
   exportWorkspaceJson,
   loadWorkspace,
   saveExtractedMandalas,
   saveWorkspace,
 } from './utils/storage';
+import {
+  enhanceUploadedImageToUltraHD,
+  exportNotebookSpreadAt8K,
+  exportNotebookSpreadAsVectorSvg,
+} from './utils/ultraHdImageEngine';
+import { getFontMeta } from './data/calligraphyFonts';
 import { getDriveAccessToken, initDriveAuth } from './utils/googleDrive';
 
 export default function App() {
@@ -58,7 +67,16 @@ export default function App() {
   // View state: 'cover' -> 'studio' with full-screen yarn-burst transition overlay
   const [bookState, setBookState] = useState<'cover' | 'transitioning' | 'studio'>('cover');
   const [bookOpeningTransition, setBookOpeningTransition] = useState(false);
+  const [vestidorTransitionActive, setVestidorTransitionActive] = useState(false);
   const [activeSection, setActiveSection] = useState<StudioSection>('cuaderno');
+
+  const handleOpenVestidorWithMagic = useCallback(() => {
+    if (vestidorTransitionActive) return;
+    audioEngine.playMagicChime(true);
+    setShowMobileDock(false);
+    setVestidorTransitionActive(true);
+  }, [vestidorTransitionActive]);
+  const [vestidorSeason, setVestidorSeason] = useState<WardrobeSeasonId>('primavera');
   const [notebookMode, setNotebookMode] = useState<'book' | 'mandalas'>('book');
   const [currentSpreadIndex, setCurrentSpreadIndex] = useState(() =>
     Math.ceil((CROCHET_ALPHABET.length + DEFAULT_WORKSPACE.patterns.length) / 8)
@@ -68,12 +86,12 @@ export default function App() {
   const [selectedShapeKind, setSelectedShapeKind] = useState<ShapeKind>('crochet-ring');
 
   const [brush, setBrush] = useState<BrushSettings>({
-    category: 'tizas',
-    preset: 'tiza-suave',
+    category: 'difuminados',
+    preset: 'difuminado-seda',
     color: '#4E2712',
-    size: 28,
-    opacity: 60,
-    softness: 90,
+    size: 26,
+    opacity: 68,
+    softness: 88,
   });
 
   // Undo / Redo stacks for notebook spreads and removed catalog/mandala pages
@@ -149,6 +167,7 @@ export default function App() {
     mode: 'set' | 'delta' | 'reset';
     value: number;
   } | null>(null);
+  const notebookRef = useRef<NotebookSpreadHandle>(null);
   const imageUploadRef = useRef<HTMLInputElement>(null);
 
   const layerLabels: Record<StackableLayerId, string> = {
@@ -320,6 +339,66 @@ export default function App() {
     setActiveSection('cuaderno');
     showToast('Nueva hoja añadida');
   };
+
+  const handleReorderSpreads = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= workspace.spreads.length ||
+        toIndex >= workspace.spreads.length
+      ) {
+        return;
+      }
+      audioEngine.playPageFlip();
+      setUndoStack((prev) => [
+        ...prev.slice(-11),
+        {
+          spreads: workspace.spreads,
+          hiddenCatalogSpreadIds: workspace.hiddenCatalogSpreadIds,
+          hiddenMandalaSpreadIds: workspace.hiddenMandalaSpreadIds,
+        },
+      ]);
+      setRedoStack([]);
+
+      const activeEditableIdx =
+        notebookMode === 'book' && currentSpreadIndex >= catalogSpreadCount
+          ? currentSpreadIndex - catalogSpreadCount
+          : -1;
+      const activeSpreadId =
+        activeEditableIdx >= 0 ? workspace.spreads[activeEditableIdx]?.id ?? null : null;
+
+      const nextSpreads = [...workspace.spreads];
+      const [moved] = nextSpreads.splice(fromIndex, 1);
+      nextSpreads.splice(toIndex, 0, moved);
+
+      setWorkspace((prev) => ({
+        ...prev,
+        spreads: nextSpreads,
+      }));
+
+      if (activeSpreadId) {
+        const nextActiveIdx = nextSpreads.findIndex((sp) => sp.id === activeSpreadId);
+        if (nextActiveIdx >= 0) {
+          setCurrentSpreadIndex(catalogSpreadCount + nextActiveIdx);
+        }
+      }
+
+      showToast(
+        `«${moved.title}» movida a la posición ${toIndex + 1} (Ctrl+Z para deshacer)`
+      );
+    },
+    [
+      workspace.spreads,
+      workspace.hiddenCatalogSpreadIds,
+      workspace.hiddenMandalaSpreadIds,
+      notebookMode,
+      currentSpreadIndex,
+      catalogSpreadCount,
+      showToast,
+    ]
+  );
 
   const handleDeleteSpread = useCallback(
     (spreadId?: string) => {
@@ -614,19 +693,56 @@ export default function App() {
   };
 
   const handleNotebookImageFile = async (file: File) => {
-    const dataUrl = await compressImageFile(file, 900);
+    showToast('Mejorando imagen a Ultra-HD con mayor detalle...');
+    const enhanced = await enhanceUploadedImageToUltraHD(file, {
+      minLongEdge: 2400,
+      maxLongEdge: 3840,
+      preserveAlpha: file.type === 'image/png' || file.type === 'image/webp',
+    });
     insertElementOnCurrentSpread({
       side: 'right',
       type: 'image',
       x: 16,
       y: 22,
-      width: 210,
-      content: dataUrl,
+      width: 240,
+      content: enhanced.dataUrl,
       title: file.name.replace(/\.[^/.]+$/, ''),
-      rotation: -1,
+      rotation: 0,
       frameStyle: 'polaroid',
     });
-    showToast('Imagen añadida al cuaderno');
+    showToast(
+      `Imagen transformada a Ultra-HD (${enhanced.outputWidth}×${enhanced.outputHeight} px) y añadida`
+    );
+  };
+
+  const handleExportCurrentSpread8K = async () => {
+    const target = getActiveEditableSpread();
+    if (!target) {
+      showToast('Abre una hoja editable para exportar en 8K');
+      return;
+    }
+    showToast('Super-renderizando hoja en 8K Ultra-HD (sin pixelar)...');
+    try {
+      const res = await exportNotebookSpreadAt8K(target);
+      showToast(`Hoja guardada en 8K Ultra-HD (${res.width}×${res.height} px)`);
+    } catch {
+      showToast('No se pudo exportar la hoja en 8K');
+    }
+  };
+
+  const handleExportCurrentSpreadVectorSvg = async () => {
+    const target = getActiveEditableSpread();
+    if (!target) {
+      showToast('Abre una hoja editable para exportar en Vector SVG');
+      return;
+    }
+    showToast('Generando hoja vectorizada SVG...');
+    try {
+      await exportNotebookSpreadAsVectorSvg(target);
+      showToast('Hoja exportada en formato Vectorial SVG');
+    } catch {
+      showToast('No se pudo generar el archivo SVG');
+    }
   };
 
   const handleCopyPattern = useCallback(
@@ -894,6 +1010,7 @@ export default function App() {
           <main className="relative z-10 flex-1 flex min-w-0 min-h-0 overflow-hidden">
             {activeSection === 'cuaderno' && (
               <NotebookSpread
+                ref={notebookRef}
                 spreads={workspace.spreads}
                 patterns={workspace.patterns}
                 currentSpreadIndex={currentSpreadIndex}
@@ -904,6 +1021,7 @@ export default function App() {
                 onChangeMandalaSpreadIndex={setMandalaSpreadIndex}
                 onAddSpread={handleAddSpread}
                 onDeleteSpread={handleDeleteSpread}
+                onReorderSpreads={handleReorderSpreads}
                 hiddenCatalogSpreadIds={workspace.hiddenCatalogSpreadIds}
                 hiddenMandalaSpreadIds={workspace.hiddenMandalaSpreadIds}
                 onDeleteCatalogSpread={handleDeleteCatalogSpread}
@@ -930,7 +1048,10 @@ export default function App() {
                 onUndo={handleUndo}
                 onRedo={handleRedo}
                 onPlayPageFlip={() => audioEngine.playPageFlip()}
-                onEnterDressingRoom={() => setActiveSection('vestidor')}
+                onEnterDressingRoom={(season) => {
+                  if (season) setVestidorSeason(season);
+                  setActiveSection('vestidor');
+                }}
                 onNotify={showToast}
                 dockedMode={!focusMode}
                 focusMode={focusMode}
@@ -947,7 +1068,7 @@ export default function App() {
                 rotateAllSignal={rotateAllSignal}
                 zoom={bookZoom}
                 onChangeZoom={(next) =>
-                  setBookZoom(Math.max(25, Math.min(500, Math.round(next))))
+                  setBookZoom(Math.max(25, Math.min(800, Math.round(next))))
                 }
                 onSpreadMetaChange={setSpreadMeta}
               />
@@ -1010,7 +1131,7 @@ export default function App() {
               />
             )}
 
-            {activeSection === 'stickers' && (
+            {(activeSection === 'stickers' || activeSection === 'gifs') && (
               <StickersAndImagesView
                 onInsertSticker={(stickerId) => {
                   const target = getActiveEditableSpread();
@@ -1032,13 +1153,7 @@ export default function App() {
                   audioEngine.playYarnPluck(stickerCount);
                   showToast('Sticker añadido al cuaderno');
                 }}
-                onUploadImageToNotebook={() => imageUploadRef.current?.click()}
-              />
-            )}
-
-            {activeSection === 'gifs' && (
-              <CrochetGifsView
-                onInsertGif={(dataUrl, title) => {
+                onInsertImageSticker={(dataUrl, title) => {
                   const target = getActiveEditableSpread();
                   const imgCount = target
                     ? target.elements.filter((e) => e.type === 'image').length
@@ -1051,15 +1166,57 @@ export default function App() {
                     type: 'image',
                     x: offsetX,
                     y: offsetY,
-                    width: 148,
+                    width: 156,
                     content: dataUrl,
                     title,
                     rotation: 0,
                     frameStyle: 'minimal',
                   });
-                  showToast(`GIF animado pegado: ${title}`);
+                  showToast(`Sticker realista pegado: ${title}`);
                 }}
+                onUploadImageToNotebook={() => imageUploadRef.current?.click()}
                 onNotify={showToast}
+                onReturnToNotebook={() => setActiveSection('cuaderno')}
+              />
+            )}
+
+            {activeSection === 'marcos' && (
+              <FramesGalleryView
+                onInsertStandaloneFrame={(frame) => {
+                  insertElementOnCurrentSpread({
+                    side: 'right',
+                    type: 'image',
+                    x: 24,
+                    y: 16,
+                    width: frame.defaultWidthPx,
+                    content: frame.imagePath,
+                    title: frame.name,
+                    rotation: 0,
+                    frameStyle: 'minimal',
+                  });
+                  showToast(`Marco colocado en la hoja: ${frame.name}`);
+                }}
+                onInsertFramedPhotoFile={async (file, frame) => {
+                  showToast(`Mejorando foto en Ultra-HD y enmarcando con ${frame.name}...`);
+                  const enhanced = await enhanceUploadedImageToUltraHD(file, {
+                    minLongEdge: 2400,
+                    maxLongEdge: 3840,
+                    preserveAlpha: file.type === 'image/png' || file.type === 'image/webp',
+                  });
+                  insertElementOnCurrentSpread({
+                    side: 'right',
+                    type: 'image',
+                    x: 22,
+                    y: 15,
+                    width: frame.defaultWidthPx,
+                    content: enhanced.dataUrl,
+                    title: file.name.replace(/\.[^/.]+$/, ''),
+                    rotation: 0,
+                    frameStyle: 'minimal',
+                    museumFrameId: frame.id,
+                  });
+                  showToast(`Foto enmarcada en Ultra-HD con ${frame.name}`);
+                }}
                 onReturnToNotebook={() => setActiveSection('cuaderno')}
               />
             )}
@@ -1067,9 +1224,14 @@ export default function App() {
             {activeSection === 'fuentes' && (
               <FontsView
                 selectedFont={workspace.selectedFont}
-                onSelectFont={(font: FontChoice) =>
-                  setWorkspace((prev) => ({ ...prev, selectedFont: font }))
-                }
+                onSelectFont={(font: FontChoice) => {
+                  setWorkspace((prev) => ({ ...prev, selectedFont: font }));
+                  showToast(`Caligrafía activa: ${getFontMeta(font).name}`);
+                }}
+                onWriteInNotebook={() => {
+                  setActiveSection('cuaderno');
+                  setActiveTool('text');
+                }}
               />
             )}
 
@@ -1084,8 +1246,20 @@ export default function App() {
               />
             )}
 
+            {activeSection === 'armario' && (
+              <RoyalWardrobeRoomView
+                onSelectSeason={(season) => {
+                  setVestidorSeason(season);
+                  setActiveSection('vestidor');
+                }}
+                onBackToNotebook={() => setActiveSection('cuaderno')}
+              />
+            )}
+
             {activeSection === 'vestidor' && (
               <GoldenDressingRoomView
+                activeSeason={vestidorSeason}
+                onChangeSeason={setVestidorSeason}
                 customGarments={workspace.wardrobeItems ?? []}
                 finishedProjects={workspace.projects}
                 onAddCustomGarment={(garment: DressingRoomGarment) => {
@@ -1150,6 +1324,7 @@ export default function App() {
                   showToast(`Prenda y ficha llevadas al cuaderno: ${garment.name}`);
                 }}
                 onBackToNotebook={() => setActiveSection('cuaderno')}
+                onBackToWardrobe={() => setActiveSection('armario')}
                 onNotify={showToast}
               />
             )}
@@ -1172,8 +1347,8 @@ export default function App() {
             )}
           </main>
 
-          {/* UNIFIED RIGHT STUDIO DOCK (Desktop inline + Mobile slide drawer — hidden in Vestidor Dorado) */}
-          {!focusMode && activeSection !== 'vestidor' && (
+          {/* UNIFIED RIGHT STUDIO DOCK (hidden in full-screen Royal Wardrobe & Atelier Vestidor) */}
+          {!focusMode && activeSection !== 'vestidor' && activeSection !== 'armario' && (
             <>
               {/* Desktop Unified Right Studio Dock */}
               <div className="relative z-30 hidden lg:flex h-full shrink-0">
@@ -1220,6 +1395,7 @@ export default function App() {
                     setActiveSection('cuaderno');
                     setNotebookMode('book');
                   }}
+                  onOpenVestidor={handleOpenVestidorWithMagic}
                   onToggleLayerVisibility={(layer) =>
                     setLayerVisibility((prev) => ({ ...prev, [layer]: !prev[layer] }))
                   }
@@ -1237,27 +1413,33 @@ export default function App() {
                     exportWorkspaceJson(workspace);
                     showToast('Respaldo exportado');
                   }}
+                  onExportImage8K={() => void handleExportCurrentSpread8K()}
+                  onExportVectorSvg={() => void handleExportCurrentSpreadVectorSvg()}
+                  onPaste={() => void notebookRef.current?.paste()}
                   onUndo={handleUndo}
                   onRedo={handleRedo}
                   onOpenImageUpload={() => imageUploadRef.current?.click()}
                   onInsertMannequin={(view) => {
+                    const gender = view === 'back' ? 'female' : 'male';
                     insertElementOnCurrentSpread({
-                      side: view === 'front' ? 'left' : 'right',
+                      side: gender === 'male' ? 'left' : 'right',
                       type: 'mannequin',
-                      x: view === 'front' ? 6 : 50,
-                      y: 13,
-                      width: 196,
-                      content: view,
+                      x: gender === 'male' ? 6 : 50,
+                      y: 9,
+                      width: 192,
+                      content: 'front',
+                      mannequinGender: gender,
+                      mannequinYawDeg: 0,
                       color: 'natural',
                       opacity: 1,
-                      title: view === 'front' ? 'Maniquí de frente' : 'Maniquí de espalda',
+                      title: gender === 'male' ? 'Maniquí Hombre 360°' : 'Maniquí Mujer 360°',
                     });
                     setActiveSection('cuaderno');
                     setActiveTool('select');
                     showToast(
-                      view === 'front'
-                        ? 'Maniquí de frente añadido'
-                        : 'Maniquí de espalda añadido'
+                      gender === 'male'
+                        ? 'Maniquí Hombre 360° añadido'
+                        : 'Maniquí Mujer 360° añadido'
                     );
                   }}
                   onInsertWardrobe={() => {
@@ -1286,7 +1468,7 @@ export default function App() {
                   onChangeSpreadIndex={setCurrentSpreadIndex}
                   onTurnPage={(dir) => setTurnPageSignal({ id: Date.now(), dir })}
                   onChangeZoom={(delta) =>
-                    setBookZoom((z) => Math.max(25, Math.min(500, z + delta)))
+                    setBookZoom((z) => Math.max(25, Math.min(800, z + delta)))
                   }
                   onToggleOverview={() => setToggleOverviewSignal((c) => c + 1)}
                   onUpdateSpreadTitle={(title) => {
@@ -1376,6 +1558,7 @@ export default function App() {
                           setActiveSection('cuaderno');
                           setNotebookMode('book');
                         }}
+                        onOpenVestidor={handleOpenVestidorWithMagic}
                         onToggleLayerVisibility={(layer) =>
                           setLayerVisibility((prev) => ({ ...prev, [layer]: !prev[layer] }))
                         }
@@ -1393,28 +1576,34 @@ export default function App() {
                           exportWorkspaceJson(workspace);
                           showToast('Respaldo exportado');
                         }}
+                        onExportImage8K={() => void handleExportCurrentSpread8K()}
+                        onExportVectorSvg={() => void handleExportCurrentSpreadVectorSvg()}
+                        onPaste={() => void notebookRef.current?.paste()}
                         onUndo={handleUndo}
                         onRedo={handleRedo}
                         onOpenImageUpload={() => imageUploadRef.current?.click()}
                         onInsertMannequin={(view) => {
+                          const gender = view === 'back' ? 'female' : 'male';
                           insertElementOnCurrentSpread({
-                            side: view === 'front' ? 'left' : 'right',
+                            side: gender === 'male' ? 'left' : 'right',
                             type: 'mannequin',
-                            x: view === 'front' ? 6 : 50,
-                            y: 13,
-                            width: 196,
-                            content: view,
+                            x: gender === 'male' ? 6 : 50,
+                            y: 9,
+                            width: 192,
+                            content: 'front',
+                            mannequinGender: gender,
+                            mannequinYawDeg: 0,
                             color: 'natural',
                             opacity: 1,
-                            title: view === 'front' ? 'Maniquí de frente' : 'Maniquí de espalda',
+                            title: gender === 'male' ? 'Maniquí Hombre 360°' : 'Maniquí Mujer 360°',
                           });
                           setActiveSection('cuaderno');
                           setActiveTool('select');
                           setShowMobileDock(false);
                           showToast(
-                            view === 'front'
-                              ? 'Maniquí de frente añadido'
-                              : 'Maniquí de espalda añadido'
+                            gender === 'male'
+                              ? 'Maniquí Hombre 360° añadido'
+                              : 'Maniquí Mujer 360° añadido'
                           );
                         }}
                         onInsertWardrobe={() => {
@@ -1444,7 +1633,7 @@ export default function App() {
                         onChangeSpreadIndex={setCurrentSpreadIndex}
                         onTurnPage={(dir) => setTurnPageSignal({ id: Date.now(), dir })}
                         onChangeZoom={(delta) =>
-                          setBookZoom((z) => Math.max(25, Math.min(500, z + delta)))
+                          setBookZoom((z) => Math.max(25, Math.min(800, z + delta)))
                         }
                         onToggleOverview={() => setToggleOverviewSignal((c) => c + 1)}
                         onUpdateSpreadTitle={(title) => {
@@ -1490,6 +1679,13 @@ export default function App() {
         onNotify={showToast}
       />
 
+      <CrochetVestidorTransition
+        active={vestidorTransitionActive}
+        onRevealWardrobe={() => setActiveSection('armario')}
+        onComplete={() => setVestidorTransitionActive(false)}
+      />
+
+      {bookState !== 'cover' && <BackgroundTurntablePill />}
       <OfflineIndicator />
     </div>
   );

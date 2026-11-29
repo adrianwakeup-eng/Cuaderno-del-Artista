@@ -37,6 +37,59 @@
   font-family: var(--font-hand);
 }
 
+/* ---------- Antique Poet, Royal & Romantic Calligraphies ---------- */
+.font-pinyon {
+  font-family: 'Pinyon Script', 'Cormorant Garamond', cursive;
+}
+
+.font-great-vibes {
+  font-family: 'Great Vibes', 'Cormorant Garamond', cursive;
+}
+
+.font-alex-brush {
+  font-family: 'Alex Brush', 'Cormorant Garamond', cursive;
+}
+
+.font-parisienne {
+  font-family: 'Parisienne', 'Cormorant Garamond', cursive;
+}
+
+.font-tangerine {
+  font-family: 'Tangerine', 'Cormorant Garamond', cursive;
+}
+
+.font-petit-formal {
+  font-family: 'Petit Formal Script', 'Cormorant Garamond', cursive;
+}
+
+.font-italianno {
+  font-family: 'Italianno', 'Cormorant Garamond', cursive;
+}
+
+.font-haviland {
+  font-family: 'Mr De Haviland', 'Cormorant Garamond', cursive;
+}
+
+.font-allura {
+  font-family: 'Allura', 'Cormorant Garamond', cursive;
+}
+
+.font-lavishly {
+  font-family: 'Lavishly Yours', 'Pinyon Script', cursive;
+}
+
+.font-cinzel-deco {
+  font-family: 'Cinzel Decorative', 'Cinzel', Georgia, serif;
+}
+
+.font-unifraktur {
+  font-family: 'UnifrakturMaguntia', Georgia, serif;
+}
+
+.font-im-fell {
+  font-family: 'IM Fell English', 'Cormorant Garamond', Georgia, serif;
+}
+
 .font-mono-tab {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -167,6 +220,32 @@
 
 .parchment-dots {
   background-image: radial-gradient(rgba(148, 109, 63, 0.34) 1.15px, transparent 1.15px);
+  background-size: 18px 18px;
+}
+
+/* Arena Dorada notebook sheets */
+.cutting-mat-page {
+  background-color: #e9c89c;
+  background-image:
+    radial-gradient(
+      circle at 50% 44%,
+      rgba(255, 232, 192, 0.55) 0%,
+      rgba(233, 200, 156, 0.88) 68%,
+      rgba(208, 165, 105, 0.98) 100%
+    );
+}
+
+.cutting-mat-grid {
+  background-image:
+    linear-gradient(to right, rgba(98, 61, 29, 0.29) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(98, 61, 29, 0.29) 1px, transparent 1px),
+    linear-gradient(to right, rgba(110, 72, 36, 0.15) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(110, 72, 36, 0.15) 1px, transparent 1px);
+  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+}
+
+.cutting-mat-dots {
+  background-image: radial-gradient(rgba(110, 72, 36, 0.34) 1.15px, transparent 1.15px);
   background-size: 18px 18px;
 }
 
@@ -320,6 +399,71 @@
   }
 }
 
+@keyframes atelierCurtainSway {
+  0%, 100% {
+    transform: rotate(0deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(0.9deg) translate3d(1.5px, 0, 0);
+  }
+}
+
+@keyframes atelierDreamcatcherSwing {
+  0%, 100% {
+    transform: rotate(-3.2deg);
+  }
+  50% {
+    transform: rotate(3.2deg);
+  }
+}
+
+@keyframes atelierFringeWave {
+  0%, 100% {
+    transform: skewX(-1.6deg) scaleY(1);
+  }
+  50% {
+    transform: skewX(1.6deg) scaleY(1.015);
+  }
+}
+
+@keyframes atelierWheelSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes atelierNeedlePlunge {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  45%, 55% {
+    transform: translate3d(0, 11px, 0);
+  }
+}
+
+@keyframes atelierFabricFeed {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-3px, 0.5px, 0);
+  }
+}
+
+@keyframes atelierThreadQuiver {
+  0%, 100% {
+    transform: scaleY(1) translate3d(0, 0, 0);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scaleY(1.04) translate3d(0, 1.5px, 0);
+    opacity: 1;
+  }
+}
+
 .animate-mote {
   animation: floatMote 7s ease-in-out infinite;
 }
@@ -358,6 +502,51 @@
   animation: decorFloatSoft 6.5s ease-in-out infinite;
 }
 
+.atelier-anim-curtain {
+  transform-origin: top center;
+  animation: atelierCurtainSway 6.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.atelier-anim-dreamcatcher {
+  transform-origin: top center;
+  animation: atelierDreamcatcherSwing 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.atelier-anim-fringe {
+  transform-origin: top center;
+  animation: atelierFringeWave 5.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.atelier-anim-wheel {
+  transform-origin: center;
+  animation: atelierWheelSpin 1.35s linear infinite;
+  will-change: transform;
+}
+
+.atelier-anim-needle {
+  animation: atelierNeedlePlunge 0.56s ease-in-out infinite;
+  will-change: transform;
+}
+
+.atelier-anim-fabric {
+  animation: atelierFabricFeed 1.12s ease-in-out infinite;
+  will-change: transform;
+}
+
+.atelier-anim-thread {
+  transform-origin: top center;
+  animation: atelierThreadQuiver 0.56s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.atelier-sewing-paused,
+.atelier-sewing-paused * {
+  animation-play-state: paused !important;
+}
+
 .vestidor-reduced-motion *,
 .vestidor-reduced-motion *::before,
 .vestidor-reduced-motion *::after {
@@ -374,7 +563,14 @@
   .animate-crochet-sunflower,
   .animate-crochet-basket,
   .animate-decor-pendulum,
-  .animate-decor-float {
+  .animate-decor-float,
+  .atelier-anim-curtain,
+  .atelier-anim-dreamcatcher,
+  .atelier-anim-fringe,
+  .atelier-anim-wheel,
+  .atelier-anim-needle,
+  .atelier-anim-fabric,
+  .atelier-anim-thread {
     animation: none !important;
   }
 }
@@ -464,7 +660,7 @@
   opacity: 0.12;
 }
 
-/* Studio book page sizing: single unified right dock leaves maximum area for the 2-page open book */
+/* Studio book page sizing: single unified right dock leaves maximum area for the open book */
 .notebook-page-docked {
   width: min(calc((100vw - 332px) / 2), calc((100dvh - 20px) * 0.84));
   height: min(calc((100vw - 332px) * 0.82), calc(100dvh - 20px));
@@ -477,9 +673,26 @@
   flex-shrink: 0;
 }
 
+/* Single unified continuous sheet sizing (one unbroken full-width sheet, zero center split) */
+.notebook-sheet-docked {
+  width: min(calc(100vw - 332px), calc((100dvh - 20px) * 1.68));
+  height: min(calc((100vw - 332px) * 0.82), calc(100dvh - 20px));
+  flex-shrink: 0;
+}
+
+.notebook-sheet-maximized {
+  width: min(calc(100vw - 44px), calc((100dvh - 20px) * 1.68));
+  height: min(calc((100vw - 44px) * 0.82), calc(100dvh - 20px));
+  flex-shrink: 0;
+}
+
 @media (max-width: 1023px) {
   .notebook-page-docked {
     width: min(calc((100vw - 36px) / 2), calc((100dvh - 28px) * 0.84));
+    height: min(calc((100vw - 36px) * 0.82), calc(100dvh - 28px));
+  }
+  .notebook-sheet-docked {
+    width: min(calc(100vw - 36px), calc((100dvh - 28px) * 1.68));
     height: min(calc((100vw - 36px) * 0.82), calc(100dvh - 28px));
   }
 }
@@ -490,4 +703,28 @@
     width: min(45vw, 560px);
     height: min(84dvh, 780px);
   }
+  .notebook-sheet-docked,
+  .notebook-sheet-maximized {
+    width: min(92vw, 1120px);
+    height: min(84dvh, 780px);
+  }
+}
+
+/* The record texture turns beneath a reflection fixed to the turntable. */
+.turntable-vinyl-label {
+  background: radial-gradient(circle, transparent 51%, #e9c58678 52%, transparent 54%),
+    repeating-radial-gradient(circle, #ffffff09 0 1px, transparent 1px 3px),
+    linear-gradient(135deg, #ffffff16, #00000030), var(--label-color);
+  box-shadow: inset 0 0 0 1px #ffe2a481, inset 0 0 0 3px #26170468, 0 1px 4px #0009;
+}
+
+.turntable-record-sheen {
+  background: conic-gradient(from 25deg, transparent, #ffe8b329 35deg, transparent 65deg,
+    transparent 180deg, #e4b97821 210deg, transparent 244deg);
+  box-shadow: 0 2px 5px #0008, inset 0 0 0 1px #fff3ca30;
+}
+
+@keyframes turntable-sheen {
+  0%, 100% { opacity: .72; }
+  50% { opacity: 1; }
 }

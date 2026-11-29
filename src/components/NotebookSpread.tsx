@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
@@ -40,6 +40,11 @@ import {
   Palette,
   Lock,
   Unlock,
+  GripVertical,
+  Volume2,
+  Play,
+  Pause,
+  Download,
 } from 'lucide-react';
 import type {
   ActiveCanvasTool,
@@ -55,22 +60,47 @@ import type {
   PageElement,
   PaperStyle,
   ShapeKind,
+  WardrobeSeasonId,
 } from '../types/crochet';
 import { CROCHET_ALPHABET } from '../data/crochetAlphabet';
 import {
-  BrassBinderRings,
-  CrochetStickerSvg,
-} from './CrochetDecorations';
+  CALLIGRAPHY_CATEGORIES,
+  CALLIGRAPHY_FONTS,
+  getFontMeta,
+} from '../data/calligraphyFonts';
+import { MUSEUM_FRAMES, getMuseumFrameById } from '../data/museumFrames';
+import {
+  ensureCalligraphyFontLoaded,
+  ensureCalligraphyFontsLoaded,
+} from '../utils/calligraphyFontLoader';
+import { CrochetStickerSvg } from './CrochetDecorations';
 import { DiagramGridSvg, StitchSymbolSvg } from './StitchSymbolSvg';
 import { CrochetMandalaSvg } from './CrochetMandalaSvg';
 import { CROCHET_MANDALAS } from '../data/crochetMandalas';
 import { MANDALA_GALLERY_PHOTOS } from '../data/mandalaGalleryPhotos';
+import { textReaderEngine, type TextReaderState } from '../utils/textReaderEngine';
+import { TextReaderBar } from './TextReaderBar';
 import { MannequinSvg } from './MannequinSvg';
+import {
+  getYawAngleLabel,
+  normalizeYawDeg,
+  renderMannequinPngBlob,
+} from '../utils/mannequin3DWoodRenderer';
 import { CrochetWardrobe3D } from './CrochetWardrobe3D';
 import { ImageCropModal } from './ImageCropModal';
 import { MandalaColorStudioModal } from './MandalaColorStudioModal';
 import { audioEngine } from '../utils/audioEngine';
 import { extractFigureMatting } from '../utils/aiImageMatting';
+import {
+  downloadImageAsVectorSvg,
+  enhanceUploadedImageToUltraHD,
+  exportImageAt8K,
+} from '../utils/ultraHdImageEngine';
+import {
+  createStrokeState,
+  drawHyperrealStrokeSegment,
+  type HyperrealStrokeState,
+} from '../utils/hyperrealBrushEngine';
 import type { LayerAction, LayerVisibility, StackableLayerId } from './RightToolPanels';
 import {
   CatalogSpreadMiniature,
@@ -78,7 +108,12 @@ import {
   MandalaSpreadMiniature,
 } from './SpreadMiniaturePreview';
 
+export interface NotebookSpreadHandle {
+  paste: () => Promise<void>;
+}
+
 interface NotebookSpreadProps {
+  ref?: React.Ref<NotebookSpreadHandle>;
   spreads: SpreadType[];
   patterns: CrochetPattern[];
   currentSpreadIndex: number;
@@ -89,6 +124,7 @@ interface NotebookSpreadProps {
   onChangeMandalaSpreadIndex?: (index: number) => void;
   onAddSpread: () => void;
   onDeleteSpread?: (spreadId: string) => void;
+  onReorderSpreads?: (fromIndex: number, toIndex: number) => void;
   hiddenCatalogSpreadIds?: string[];
   hiddenMandalaSpreadIds?: string[];
   onDeleteCatalogSpread?: (catalogSpreadId: string, visibleIdx: number) => void;
@@ -119,7 +155,7 @@ interface NotebookSpreadProps {
   onUndo?: () => void;
   onRedo?: () => void;
   onPlayPageFlip: () => void;
-  onEnterDressingRoom?: () => void;
+  onEnterDressingRoom?: (season?: WardrobeSeasonId) => void;
   onNotify?: (msg: string) => void;
   dockedMode?: boolean;
   focusMode?: boolean;
@@ -154,13 +190,6 @@ interface NotebookSpreadProps {
   }) => void;
 }
 
-const FONT_CLASS_MAP: Record<FontChoice, string> = {
-  lora: 'font-body',
-  cormorant: 'font-editorial',
-  caveat: 'font-hand',
-  cinzel: 'font-display',
-};
-
 const DEFAULT_FILTERS: ImageFilters = {
   brightness: 100,
   contrast: 100,
@@ -169,8 +198,8 @@ const DEFAULT_FILTERS: ImageFilters = {
   blur: 0,
 };
 
-const PAGE_W = 920;
-const PAGE_H = 1200;
+const PAGE_W = 1280;
+const PAGE_H = 1670;
 const PATTERNS_PER_CATALOG_PAGE = 4; // 4 left + 4 right = 8 patterns per spread
 const MANDALAS_PER_PAGE = 6; // 6 left + 6 right = 12 mandalas per spread
 
@@ -182,6 +211,7 @@ interface CatalogSpreadDef {
 }
 
 export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
+  ref,
   spreads,
   patterns,
   currentSpreadIndex,
@@ -192,6 +222,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
   onChangeMandalaSpreadIndex,
   onAddSpread,
   onDeleteSpread,
+  onReorderSpreads,
   hiddenCatalogSpreadIds,
   hiddenMandalaSpreadIds,
   onDeleteCatalogSpread,
@@ -339,7 +370,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     (updater: number | ((z: number) => number)) => {
       const current = zoomRef.current;
       const rawNext = typeof updater === 'function' ? updater(current) : updater;
-      const next = Math.max(25, Math.min(500, Math.round(rawNext)));
+      const next = Math.max(25, Math.min(800, Math.round(rawNext)));
       zoomRef.current = next;
       if (onChangeZoom) onChangeZoom(next);
       else setInternalZoom(next);
@@ -351,15 +382,19 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
   const [previewMandala, setPreviewMandala] = useState<CopiedPatternData | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
+  const [dragSpreadIdx, setDragSpreadIdx] = useState<number | null>(null);
+  const [dropTargetSpreadIdx, setDropTargetSpreadIdx] = useState<number | null>(null);
 
   // Photo, Word, Paint & Rotation popups / modal state
   const [editorSubPanel, setEditorSubPanel] = useState<
     | 'adjust'
+    | 'frame'
     | 'opacity'
     | 'symbol-color'
     | 'text-color'
     | 'shape-color'
     | 'mannequin-color'
+    | 'mannequin-yaw'
     | 'rotate'
     | 'rotate-all'
     | null
@@ -586,7 +621,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
         const dist = Math.max(12, getTouchDist(t1, t2));
         const nextZoom = Math.max(
           25,
-          Math.min(500, Math.round(pinchState.startZoom * (dist / pinchState.startDist)))
+          Math.min(800, Math.round(pinchState.startZoom * (dist / pinchState.startDist)))
         );
         const rect = viewport.getBoundingClientRect();
         const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
@@ -613,9 +648,9 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       const prevZoom = zoomRef.current;
       const clampedDelta = Math.max(-120, Math.min(120, e.deltaY));
       const factor = Math.exp(-clampedDelta * 0.0028);
-      let nextZoom = Math.max(25, Math.min(500, Math.round(prevZoom * factor)));
+      let nextZoom = Math.max(25, Math.min(800, Math.round(prevZoom * factor)));
       if (nextZoom === prevZoom && clampedDelta !== 0) {
-        nextZoom = Math.max(25, Math.min(500, prevZoom + (clampedDelta < 0 ? 2 : -2)));
+        nextZoom = Math.max(25, Math.min(800, prevZoom + (clampedDelta < 0 ? 2 : -2)));
       }
       if (nextZoom === prevZoom) return;
       const rect = viewport.getBoundingClientRect();
@@ -883,11 +918,71 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       if (el.type === 'pattern-note' && el.patternData) {
         skipNextPatternSyncRef.current = true;
         onCopyPattern(el.patternData);
+      } else if (el.type === 'mannequin') {
+        const genderLabel =
+          (el.mannequinGender ?? (el.id.includes('back') ? 'female' : 'male')) === 'female'
+            ? 'Mujer'
+            : 'Hombre';
+        const yaw = normalizeYawDeg(
+          el.mannequinYawDeg ?? (el.content === 'back' ? 180 : 0)
+        );
+        onNotify?.(
+          `Maniquí ${genderLabel} (${yaw}°) copiado — Ctrl+V para pegar en esta posición`
+        );
       } else {
         onNotify?.('Objeto copiado (Ctrl+V para pegar)');
       }
     },
     [onCopyPattern, onNotify]
+  );
+
+  const copyMannequinPngInPosition = useCallback(
+    async (el: PageElement) => {
+      if (el.type !== 'mannequin') return;
+      const gender = el.mannequinGender ?? (el.id.includes('back') ? 'female' : 'male');
+      const yaw = normalizeYawDeg(
+        el.mannequinYawDeg ?? (el.content === 'back' ? 180 : 0)
+      );
+      const genderLabel = gender === 'female' ? 'Mujer' : 'Hombre';
+      const blob = await renderMannequinPngBlob({
+        gender,
+        yawDeg: yaw,
+        color: el.color,
+      });
+      if (!blob) {
+        onNotify?.('No se pudo generar el PNG del maniquí');
+        return;
+      }
+      try {
+        if (
+          typeof navigator !== 'undefined' &&
+          navigator.clipboard &&
+          typeof ClipboardItem !== 'undefined'
+        ) {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          audioEngine.playYarnPluck(3);
+          onNotify?.(
+            `PNG transparente copiado: Maniquí ${genderLabel} (${yaw}° · ${getYawAngleLabel(yaw)})`
+          );
+          return;
+        }
+      } catch {
+        // Fallback to direct transparent PNG download
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `maniqui-${gender}-${yaw}deg.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      audioEngine.playYarnPluck(3);
+      onNotify?.(
+        `PNG transparente descargado: Maniquí ${genderLabel} (${yaw}°)`
+      );
+    },
+    [onNotify]
   );
 
   const cutSelectedElement = useCallback(
@@ -939,6 +1034,49 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     onNotify?.('Objeto pegado');
   }, [activeUserSpread, copiedElement, onUpdateSpread, onSelectTool, onNotify]);
 
+  const pasteInternal = useCallback(() => {
+    if (!isCatalogView && activeUserSpread) {
+      if (copiedElement && (clipboardMode === 'element' || !copiedPattern)) {
+        pasteCopiedElement();
+        return true;
+      }
+      if (copiedPattern) {
+        onPastePatternOnSpread(activeUserSpread.id, lastActiveSideRef.current);
+        return true;
+      }
+    } else if (isCatalogView && copiedPattern && spreads[0]) {
+      onChangeNotebookMode?.('book');
+      onChangeSpreadIndex(catalogCount);
+      onPastePatternOnSpread(spreads[0].id, lastActiveSideRef.current, copiedPattern);
+      return true;
+    }
+    return false;
+  }, [isCatalogView, activeUserSpread, copiedElement, clipboardMode, copiedPattern,
+    pasteCopiedElement, onPastePatternOnSpread, spreads, onChangeNotebookMode,
+    onChangeSpreadIndex, catalogCount]);
+
+  useImperativeHandle(ref, () => ({
+    async paste() {
+      if (pasteInternal()) return;
+      if (!isCatalogView && activeUserSpread && onPasteExternalImage && navigator.clipboard?.read) {
+        try {
+          const items = await navigator.clipboard.read();
+          for (const item of items) {
+            const type = item.types.find((format) => format.startsWith('image/'));
+            if (!type) continue;
+            const image = await item.getType(type);
+            onPasteExternalImage(new File([image], `portapapeles.${type.split('/')[1]}`, { type }));
+            return;
+          }
+        } catch {
+          onNotify?.('Usa Ctrl+V o ⌘V para pegar desde el portapapeles.');
+          return;
+        }
+      }
+      onNotify?.('Copia un objeto, un patrón o una imagen para pegar.');
+    },
+  }), [pasteInternal, isCatalogView, activeUserSpread, onPasteExternalImage, onNotify]);
+
   // Keyboard Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+Z / Ctrl+Y / Zoom / Delete shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -976,27 +1114,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
           }
         }
       } else if (mod && key === 'v') {
-        if (!isCatalogView && activeUserSpread) {
-          if (clipboardMode === 'element' && copiedElement) {
-            e.preventDefault();
-            pasteCopiedElement();
-          } else if (copiedPattern) {
-            e.preventDefault();
-            onPastePatternOnSpread(activeUserSpread.id, lastActiveSideRef.current);
-          } else if (copiedElement) {
-            e.preventDefault();
-            pasteCopiedElement();
-          }
-        } else if (isCatalogView && copiedPattern) {
-          // Pressing Ctrl+V while browsing catalog pastes straight onto active editable spread
-          const targetSpread = spreads[0];
-          if (targetSpread) {
-            e.preventDefault();
-            onChangeNotebookMode?.('book');
-            onChangeSpreadIndex(catalogCount);
-            onPastePatternOnSpread(targetSpread.id, lastActiveSideRef.current, copiedPattern);
-          }
-        }
+        if (pasteInternal()) e.preventDefault();
       } else if (mod && key === 'z' && !e.shiftKey) {
         if (onUndo) {
           e.preventDefault();
@@ -1091,22 +1209,14 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     isCatalogView,
     selectedCatalogPattern,
     activeUserSpread,
-    spreads,
-    catalogCount,
     selectedElementId,
     editingTextId,
-    clipboardMode,
-    copiedElement,
-    copiedPattern,
+    pasteInternal,
     copySelectedElement,
     cutSelectedElement,
-    pasteCopiedElement,
     deleteElement,
     onCopyPattern,
-    onPastePatternOnSpread,
     onPasteExternalImage,
-    onChangeNotebookMode,
-    onChangeSpreadIndex,
     onUndo,
     onRedo,
     setZoom,
@@ -1160,25 +1270,31 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       const defaultX = xPct ?? (preset === 'title' ? 10 : 12 + (existingOnSide % 3) * 6);
       const defaultY = yPct ?? (preset === 'title' ? 8 : 14 + (existingOnSide % 5) * 13);
 
+      const isCard = preset === 'card';
+      const defaultInk = isCard
+        ? '#4e2712'
+        : brush.color.toLowerCase() === '#4e2712' || brush.color.toLowerCase() === '#1c130e'
+          ? '#F7EED8'
+          : brush.color;
+      const activeFontMeta = getFontMeta(selectedFont);
+      ensureCalligraphyFontLoaded(activeFontMeta.id);
       const newEl: PageElement = {
         id: `el-${Date.now()}`,
         side,
         type: 'text',
         x: Math.max(5, Math.min(68, defaultX)),
         y: Math.max(6, Math.min(82, defaultY)),
-        width: preset === 'title' ? 290 : preset === 'card' ? 240 : 230,
+        width: preset === 'title' ? 320 : isCard ? 250 : activeFontMeta.defaultSizePx >= 28 ? 290 : 230,
         content: '',
-        color: brush.color,
+        color: defaultInk,
         fontSize:
           preset === 'title'
-            ? 26
+            ? Math.max(28, activeFontMeta.defaultSizePx)
             : preset === 'card'
-              ? 16
-              : selectedFont === 'caveat'
-                ? 22
-                : 17,
-        fontFamily: preset === 'title' ? 'cormorant' : selectedFont,
-        fontWeight: preset === 'title' ? 'bold' : 'normal',
+              ? Math.max(18, Math.round(activeFontMeta.defaultSizePx * 0.82))
+              : activeFontMeta.defaultSizePx,
+        fontFamily: preset === 'title' && selectedFont === 'lora' ? 'pinyon' : selectedFont,
+        fontWeight: preset === 'title' && !activeFontMeta.isScript ? 'bold' : 'normal',
         fontStyle: 'normal',
         textDecoration: 'none',
         textAlign: preset === 'title' ? 'center' : 'left',
@@ -1196,6 +1312,17 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     },
     [activeUserSpread, brush.color, selectedFont, onUpdateSpread, onSelectTool]
   );
+
+  // Dynamically load any of the 235+ calligraphy fonts used on the active sheet or selected font
+  useEffect(() => {
+    const usedIds: Array<string | undefined> = [selectedFont];
+    if (activeUserSpread) {
+      for (const el of activeUserSpread.elements) {
+        if (el.type === 'text' && el.fontFamily) usedIds.push(el.fontFamily);
+      }
+    }
+    ensureCalligraphyFontsLoaded(usedIds);
+  }, [selectedFont, activeUserSpread]);
 
   const handlePlaceElement = useCallback(
     (side: 'left' | 'right', xPct: number, yPct: number) => {
@@ -1249,6 +1376,18 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     },
     [activeUserSpread, onUpdateSpread]
   );
+
+  const moveElements = useCallback((positions: Map<string, Pick<PageElement, 'x' | 'y' | 'side'>>) => {
+    if (!activeUserSpread) return;
+    onUpdateSpread({
+      ...activeUserSpread,
+      elements: activeUserSpread.elements.map((el) => {
+        const position = positions.get(el.id);
+        return position ? { ...el, ...position } : el;
+      }),
+      updatedAt: new Date().toISOString(),
+    });
+  }, [activeUserSpread, onUpdateSpread]);
 
   const duplicateElement = (el: PageElement) => {
     if (!activeUserSpread) return;
@@ -1354,6 +1493,75 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     [updateElement, onNotify]
   );
 
+  const [uhdBusyElementId, setUhdBusyElementId] = useState<string | null>(null);
+
+  const handleEnhanceElementUltraHD = useCallback(
+    async (el: PageElement) => {
+      if (el.type !== 'image' || !el.content || uhdBusyElementId) return;
+      setUhdBusyElementId(el.id);
+      audioEngine.playStitchClick();
+      try {
+        const res = await enhanceUploadedImageToUltraHD(el.content, {
+          minLongEdge: 3200,
+          maxLongEdge: 3840,
+          preserveAlpha: true,
+          sharpness: 0.92,
+          clarity: 0.1,
+          vibrance: 0.08,
+        });
+        updateElement(el.id, {
+          originalContent: el.originalContent || el.content,
+          content: res.dataUrl,
+        });
+        audioEngine.playSaveChime();
+        onNotify?.(
+          `Imagen mejorada en Ultra-HD (${res.outputWidth}×${res.outputHeight} px, mayor detalle y nitidez)`
+        );
+      } catch {
+        onNotify?.('No se pudo mejorar esta imagen');
+      } finally {
+        setUhdBusyElementId(null);
+      }
+    },
+    [uhdBusyElementId, updateElement, onNotify]
+  );
+
+  const handleSaveElement8K = useCallback(
+    async (el: PageElement) => {
+      if (el.type !== 'image' || !el.content || uhdBusyElementId) return;
+      setUhdBusyElementId(el.id);
+      audioEngine.playStitchClick();
+      try {
+        const out = await exportImageAt8K(el.content, el.title || 'Imagen-Cuaderno');
+        audioEngine.playSaveChime();
+        onNotify?.(`Imagen guardada en 8K Ultra-HD (${out.width}×${out.height} px, sin pixelar)`);
+      } catch {
+        onNotify?.('No se pudo guardar la imagen en 8K');
+      } finally {
+        setUhdBusyElementId(null);
+      }
+    },
+    [uhdBusyElementId, onNotify]
+  );
+
+  const handleExportElementVectorSvg = useCallback(
+    async (el: PageElement) => {
+      if (el.type !== 'image' || !el.content || uhdBusyElementId) return;
+      setUhdBusyElementId(el.id);
+      audioEngine.playStitchClick();
+      try {
+        await downloadImageAsVectorSvg(el.content, el.title || 'Imagen-Cuaderno');
+        audioEngine.playSaveChime();
+        onNotify?.('Imagen exportada en formato Vectorial SVG Ultra-HD');
+      } catch {
+        onNotify?.('No se pudo vectorizar la imagen');
+      } finally {
+        setUhdBusyElementId(null);
+      }
+    },
+    [uhdBusyElementId, onNotify]
+  );
+
   const handleExtractMandalaFigure = useCallback(
     async (item: CopiedPatternData) => {
       const sourceUrl = item.imagePath;
@@ -1441,6 +1649,73 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
   const selectedElement =
     activeUserSpread?.elements.find((e) => e.id === selectedElementId) || null;
 
+  /* ---------- Neutral Masculine Text Reader State & Actions ---------- */
+  const [readerState, setReaderState] = useState<TextReaderState>(() =>
+    textReaderEngine.getState()
+  );
+
+  useEffect(() => {
+    const unsub = textReaderEngine.subscribe(setReaderState);
+    return () => {
+      unsub();
+      textReaderEngine.stop();
+    };
+  }, []);
+
+  const handleReadTextElement = useCallback(
+    (el: PageElement) => {
+      const clean = (el.content || '').trim();
+      if (!clean) {
+        onNotify?.('Este cuadro de texto está vacío');
+        return;
+      }
+      if (!textReaderEngine.getState().supported) {
+        onNotify?.('Tu navegador no admite lectura por voz');
+        return;
+      }
+      textReaderEngine.playElement(el.id, clean);
+    },
+    [onNotify]
+  );
+
+  const spreadTextElements = useMemo(() => {
+    if (!activeUserSpread) return [];
+    return activeUserSpread.elements
+      .filter((e) => e.type === 'text' && e.content.trim().length > 0)
+      .sort((a, b) => {
+        if (a.side !== b.side) return a.side === 'left' ? -1 : 1;
+        return a.y - b.y;
+      });
+  }, [activeUserSpread]);
+
+  const handleReadAllSpreadText = useCallback(() => {
+    if (!spreadTextElements.length) {
+      onNotify?.('No hay cuadros de texto con contenido en esta hoja');
+      return;
+    }
+    const combined = spreadTextElements.map((e) => e.content.trim()).join('. ');
+    textReaderEngine.playElement(`spread-${activeUserSpread?.id || 'all'}`, combined);
+  }, [spreadTextElements, activeUserSpread, onNotify]);
+
+  // When the user clicks the "Leer" button in the toolbar, immediately read the selected
+  // text box (or the only text box on the page), or highlight all text boxes for 1-click reading.
+  const prevToolForReadRef = useRef<ActiveCanvasTool>(activeTool);
+  useEffect(() => {
+    const prev = prevToolForReadRef.current;
+    prevToolForReadRef.current = activeTool;
+    if (activeTool === 'read' && prev !== 'read') {
+      if (selectedElement && selectedElement.type === 'text' && selectedElement.content.trim()) {
+        handleReadTextElement(selectedElement);
+      } else if (spreadTextElements.length === 1) {
+        handleReadTextElement(spreadTextElements[0]);
+      } else if (spreadTextElements.length > 1) {
+        onNotify?.('Modo Leer activo · Toca cualquier cuadro de texto para escucharlo');
+      } else {
+        onNotify?.('Añade un cuadro de texto en la hoja para escucharlo');
+      }
+    }
+  }, [activeTool, selectedElement, spreadTextElements, handleReadTextElement, onNotify]);
+
   const activeTitle = isMandalaMode
     ? activeMandalaSpread?.title || 'Apartado de Mandalas'
     : isCatalogSpread
@@ -1449,6 +1724,8 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
 
   const pageSizeClass =
     dockedMode && !focusMode ? 'notebook-page-docked' : 'notebook-page-maximized';
+  const sheetSizeClass =
+    dockedMode && !focusMode ? 'notebook-sheet-docked' : 'notebook-sheet-maximized';
 
   // Sync metadata with RightStudioDock
   useEffect(() => {
@@ -1615,7 +1892,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
 
   const commitPageEraseResults = useCallback(
     (
-      side: 'left' | 'right',
+      side: 'left' | 'right' | 'unified',
       drawingDataUrl: string | undefined,
       elementStrokeUpdates: Record<string, ElementEraseStroke[]>,
       fullyErasedIds: string[]
@@ -1649,9 +1926,11 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
 
       onUpdateSpread({
         ...activeUserSpread,
-        ...(side === 'left'
-          ? { leftDrawingDataUrl: drawingDataUrl }
-          : { rightDrawingDataUrl: drawingDataUrl }),
+        ...(side === 'unified'
+          ? { leftDrawingDataUrl: drawingDataUrl, rightDrawingDataUrl: undefined }
+          : side === 'left'
+            ? { leftDrawingDataUrl: drawingDataUrl }
+            : { rightDrawingDataUrl: drawingDataUrl }),
         elements: nextElements,
         updatedAt: new Date().toISOString(),
       });
@@ -1664,7 +1943,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       {/* Contextual Animated Floating Editor Toolbar (never pops up on copy; shows for active selection, Texto mode, Eyedropper, or Draw clear) */}
       <AnimatePresence>
         {(selectedElement ||
-          (!isCatalogView && activeTool === 'text') ||
+          (!isCatalogView && (activeTool === 'text' || activeTool === 'read')) ||
           (!isCatalogView &&
             activeUserSpread &&
             (activeUserSpread.leftDrawingDataUrl || activeUserSpread.rightDrawingDataUrl) &&
@@ -1698,6 +1977,36 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                 >
                   <X className="w-3 h-3" />
                   <span>Cancelar</span>
+                </button>
+              </div>
+            )}
+
+            {/* Modo Leer Quick Bar */}
+            {!isCatalogView && activeTool === 'read' && !selectedElement && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5 px-1.5">
+                <Volume2 className="w-3.5 h-3.5 text-[#f0c77c]" />
+                <span className="text-xs text-[#ffdfa3] font-medium">
+                  Modo Leer · Toca cualquier cuadro de texto para escucharlo
+                </span>
+                {spreadTextElements.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleReadAllSpreadText}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-b from-[#d1974c] to-[#9b6126] hover:brightness-110 text-xs font-semibold text-white cursor-pointer shadow"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>
+                      {spreadTextElements.length > 1 ? 'Leer toda la hoja' : 'Leer texto'}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onSelectTool('select')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#3b2010] hover:bg-[#573119] border border-[#c99552]/40 text-xs text-[#ffe8be] cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Salir</span>
                 </button>
               </div>
             )}
@@ -1847,16 +2156,156 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                     )}
                   </div>
 
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditorSubPanel((p) => (p === 'frame' ? null : 'frame'))
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs cursor-pointer ${
+                        editorSubPanel === 'frame' || selectedElement.museumFrameId
+                          ? 'bg-[#6b3d1e] border-[#ebb96a] text-white font-medium'
+                          : 'bg-[#361d0e] border-[#c99552]/40 text-[#f3dcb3] hover:bg-[#522f18]'
+                      }`}
+                      title="Elegir marco de museo (oro, madera, naturaleza, puntillas) o estilo clásico"
+                    >
+                      <Frame className="w-3.5 h-3.5 text-[#f5cb73]" />
+                      <span className="hidden md:inline">
+                        {selectedElement.museumFrameId
+                          ? getMuseumFrameById(selectedElement.museumFrameId)?.shortLabel || 'Marco'
+                          : `Marco: ${selectedElement.frameStyle || 'polaroid'}`}
+                      </span>
+                    </button>
+
+                    {editorSubPanel === 'frame' && (
+                      <div
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="absolute top-full left-0 mt-1.5 z-50 w-[300px] sm:w-[340px] rounded-xl leather-panel p-2.5 shadow-2xl space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-[11px] font-bold text-[#ffebc2]">
+                            Marcos de Museo y Puntillas
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditorSubPanel(null)}
+                            className="p-0.5 text-[#d6b688] hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Classic Simple Frame Styles */}
+                        <div className="grid grid-cols-4 gap-1">
+                          {(
+                            [
+                              { id: 'minimal', label: 'Sin marco' },
+                              { id: 'polaroid', label: 'Polaroid' },
+                              { id: 'gold', label: 'Oro fino' },
+                              { id: 'rounded', label: 'Suave' },
+                            ] as const
+                          ).map((st) => {
+                            const active =
+                              !selectedElement.museumFrameId &&
+                              (selectedElement.frameStyle || 'polaroid') === st.id;
+                            return (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => {
+                                  audioEngine.playStitchClick();
+                                  updateElement(selectedElement.id, {
+                                    frameStyle: st.id,
+                                    museumFrameId: undefined,
+                                  });
+                                }}
+                                className={`py-1 px-1 rounded-md border text-[10px] cursor-pointer transition-colors ${
+                                  active
+                                    ? 'bg-[#6b3d1e] border-[#ffe08a] text-white font-semibold'
+                                    : 'bg-[#1a0c04] border-[#b98241]/35 text-[#e6cba0] hover:border-[#e6b868]'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* 12 Photorealistic Museum / Wood / Nature / Crochet Lace Frames */}
+                        <div className="grid grid-cols-3 gap-1.5 max-h-[260px] overflow-y-auto studio-scroll pr-0.5">
+                          {MUSEUM_FRAMES.map((mf) => {
+                            const active = selectedElement.museumFrameId === mf.id;
+                            return (
+                              <button
+                                key={mf.id}
+                                type="button"
+                                onClick={() => {
+                                  audioEngine.playSaveChime();
+                                  updateElement(selectedElement.id, {
+                                    museumFrameId: mf.id,
+                                    frameStyle: 'minimal',
+                                  });
+                                }}
+                                title={`${mf.name} — ${mf.categoryLabel}`}
+                                className={`p-1 rounded-lg border flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                                  active
+                                    ? 'bg-[#5c3214] border-[#ffe08a] ring-1 ring-[#f3bf55]'
+                                    : 'bg-[#170b04] border-[#b98241]/35 hover:border-[#e6b868]'
+                                }`}
+                              >
+                                <div className="w-full h-14 rounded cutting-mat-page flex items-center justify-center p-1 overflow-hidden">
+                                  <img
+                                    src={mf.imagePath}
+                                    alt={mf.shortLabel}
+                                    draggable={false}
+                                    className="max-w-full max-h-full object-contain"
+                                  />
+                                </div>
+                                <span className="text-[9px] leading-tight text-[#f7e2bc] truncate w-full text-center">
+                                  {mf.shortLabel}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => cycleFrameStyle(selectedElement)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/40 text-xs text-[#f3dcb3] hover:bg-[#522f18] cursor-pointer"
-                    title="Cambiar estilo de marco"
+                    disabled={Boolean(uhdBusyElementId)}
+                    onClick={() => void handleEnhanceElementUltraHD(selectedElement)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-b from-[#d99b38] to-[#9c6112] hover:brightness-110 border border-[#ffe08a]/55 text-xs font-semibold text-[#fff9e8] cursor-pointer shadow disabled:opacity-60"
+                    title="Transformar a mayor resolución, nitidez y detalle Ultra-HD"
                   >
-                    <Frame className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">
-                      Marco: {selectedElement.frameStyle || 'polaroid'}
-                    </span>
+                    {uhdBusyElementId === selectedElement.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>Mejorar HD</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={Boolean(uhdBusyElementId)}
+                    onClick={() => void handleSaveElement8K(selectedElement)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2c4f3d] hover:bg-[#38654e] border border-[#8ce0b8]/45 text-xs font-semibold text-[#eafff2] cursor-pointer shadow disabled:opacity-60"
+                    title="Guardar esta imagen super-renderizada en 8K PNG (7680 px) sin pixelar"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>8K PNG</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={Boolean(uhdBusyElementId)}
+                    onClick={() => void handleExportElementVectorSvg(selectedElement)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/45 text-xs text-[#f8dfb2] hover:bg-[#522f18] cursor-pointer disabled:opacity-60"
+                    title="Exportar imagen vectorizada en formato SVG sin pixelación"
+                  >
+                    <span>SVG</span>
                   </button>
                 </>
               )}
@@ -1922,18 +2371,41 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
 
                   <select
                     value={selectedElement.fontFamily || 'lora'}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextFont = e.target.value as FontChoice;
+                      const nextMeta = getFontMeta(nextFont);
+                      ensureCalligraphyFontLoaded(nextFont);
+                      const currSize = selectedElement.fontSize || 18;
+                      const shouldBoostSize = currSize <= 20 && nextMeta.defaultSizePx >= 28;
                       updateElement(selectedElement.id, {
-                        fontFamily: e.target.value as FontChoice,
-                      })
-                    }
-                    aria-label="Tipografía"
-                    className="px-2 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/40 text-xs text-[#f3dcb3] focus:outline-none cursor-pointer"
+                        fontFamily: nextFont,
+                        ...(shouldBoostSize ? { fontSize: nextMeta.defaultSizePx } : {}),
+                      });
+                    }}
+                    aria-label="Caligrafía y tipografía"
+                    title={`Elegir entre ${CALLIGRAPHY_FONTS.length} caligrafías reales, románticas, de poeta y letra corrida`}
+                    style={{ fontFamily: getFontMeta(selectedElement.fontFamily || 'lora').cssFamily }}
+                    className="px-2 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/50 text-xs text-[#ffebc2] focus:outline-none cursor-pointer max-w-[175px]"
                   >
-                    <option value="lora">Lora</option>
-                    <option value="cormorant">Cormorant</option>
-                    <option value="caveat">Caligrafía</option>
-                    <option value="cinzel">Clásica</option>
+                    {CALLIGRAPHY_CATEGORIES.filter(
+                      (c) => c.id !== 'todas' && c.id !== 'favoritas'
+                    ).map((cat) => (
+                      <optgroup
+                        key={cat.id}
+                        label={`${cat.badge} ${cat.label}`}
+                        className="bg-[#241207] text-[#f5d8a4]"
+                      >
+                        {CALLIGRAPHY_FONTS.filter((f) => f.category === cat.id).map((font) => (
+                          <option
+                            key={font.id}
+                            value={font.id}
+                            className="bg-[#241207] text-[#fff2d6]"
+                          >
+                            {font.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
                   </select>
 
                   <button
@@ -2076,6 +2548,34 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                   >
                     <Highlighter className="w-3.5 h-3.5" />
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleReadTextElement(selectedElement)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                      readerState.active &&
+                      readerState.elementId === selectedElement.id &&
+                      readerState.status === 'playing'
+                        ? 'bg-gradient-to-b from-[#d1974c] to-[#9b6126] border-[#ffe3a3] text-white shadow'
+                        : 'bg-[#361d0e] border-[#c99552]/45 text-[#ffebc2] hover:bg-[#522f18]'
+                    }`}
+                    title="Leer este cuadro de texto con voz masculina neutral"
+                  >
+                    {readerState.active &&
+                    readerState.elementId === selectedElement.id &&
+                    readerState.status === 'playing' ? (
+                      <Pause className="w-3.5 h-3.5 fill-current" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5 text-[#f3c674]" />
+                    )}
+                    <span>
+                      {readerState.active &&
+                      readerState.elementId === selectedElement.id &&
+                      readerState.status === 'playing'
+                        ? 'Pausar'
+                        : 'Leer'}
+                    </span>
+                  </button>
                 </>
               )}
 
@@ -2150,66 +2650,227 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                 </>
               )}
 
-              {/* Mannequin Controls (Front / Back View, Color / Sketch Tint, Natural Wood) */}
-              {selectedElement.type === 'mannequin' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextView = selectedElement.content === 'back' ? 'front' : 'back';
-                      updateElement(selectedElement.id, {
-                        content: nextView,
-                        title: nextView === 'back' ? 'Maniquí de espalda' : 'Maniquí de frente',
-                      });
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/40 text-xs text-[#f3dcb3] hover:bg-[#522f18] cursor-pointer"
-                    title="Alternar vista de frente o espalda"
-                  >
-                    <span>
-                      {selectedElement.content === 'back' ? 'Vista: Espalda' : 'Vista: Frente'}
-                    </span>
-                  </button>
+              {/* Mannequin 360° Full-Body Controls (Hombre/Mujer, 360° Yaw, Copy in Exact Position & PNG, Color) */}
+              {selectedElement.type === 'mannequin' && (() => {
+                const currentGender =
+                  selectedElement.mannequinGender ??
+                  (selectedElement.id.includes('back') ? 'female' : 'male');
+                const currentYaw = normalizeYawDeg(
+                  selectedElement.mannequinYawDeg ??
+                    (selectedElement.content === 'back' ? 180 : 0)
+                );
+                const setMannequinYaw = (nextRaw: number) => {
+                  const nextYaw = normalizeYawDeg(nextRaw);
+                  const isBackish = nextYaw > 90 && nextYaw < 270;
+                  updateElement(selectedElement.id, {
+                    mannequinYawDeg: nextYaw,
+                    content: isBackish ? 'back' : 'front',
+                  });
+                };
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditorSubPanel((p) =>
-                        p === 'mannequin-color' ? null : 'mannequin-color'
-                      )
-                    }
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs cursor-pointer ${
-                      editorSubPanel === 'mannequin-color'
-                        ? 'bg-[#6b3d1e] border-[#ebb96a] text-white'
-                        : 'bg-[#361d0e] border-[#c99552]/40 text-[#f3dcb3] hover:bg-[#522f18]'
-                    }`}
-                    title="Colorear o cambiar tono del maniquí"
-                  >
-                    <span
-                      className="w-3 h-3 rounded-full border border-white/60"
-                      style={{
-                        backgroundColor:
-                          selectedElement.color && selectedElement.color !== 'natural'
-                            ? selectedElement.color
-                            : '#D99658',
+                return (
+                  <>
+                    {/* Gender Toggle (Hombre / Mujer) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextGender = currentGender === 'female' ? 'male' : 'female';
+                        updateElement(selectedElement.id, {
+                          mannequinGender: nextGender,
+                          title:
+                            nextGender === 'female'
+                              ? 'Maniquí Mujer 360°'
+                              : 'Maniquí Hombre 360°',
+                        });
+                        audioEngine.playStitchClick();
                       }}
-                    />
-                    <span>Color</span>
-                  </button>
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/45 text-xs text-[#ffebc2] hover:bg-[#522f18] cursor-pointer"
+                      title="Cambiar entre maniquí Hombre y Mujer"
+                    >
+                      <span>{currentGender === 'female' ? '♀ Mujer' : '♂ Hombre'}</span>
+                    </button>
 
-                  {selectedElement.color && selectedElement.color !== 'natural' && (
+                    {/* 360° Rotation Popover Trigger */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditorSubPanel((p) =>
+                            p === 'mannequin-yaw' ? null : 'mannequin-yaw'
+                          )
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs cursor-pointer ${
+                          editorSubPanel === 'mannequin-yaw'
+                            ? 'bg-[#6b3d1e] border-[#ebb96a] text-white'
+                            : 'bg-[#462511] border-[#e6b35e]/55 text-[#ffebc2] hover:bg-[#5d3318]'
+                        }`}
+                        title="Girar maniquí en 360° (también puedes arrastrar el control 360° debajo del maniquí)"
+                      >
+                        <RotateCw className="w-3.5 h-3.5 text-[#f6cb75]" />
+                        <span className="font-mono-tab">360° · {currentYaw}°</span>
+                      </button>
+
+                      <AnimatePresence>
+                        {editorSubPanel === 'mannequin-yaw' && (
+                          <motion.div
+                            initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                            transition={{ duration: 0.15 }}
+                            className="absolute left-0 top-full mt-2 w-72 rounded-xl leather-panel bg-[#221208] p-3 z-50 shadow-[0_22px_50px_rgba(0,0,0,0.94)] text-xs text-[#f5e4c4] space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between border-b border-[#b98241]/25 pb-1.5">
+                              <span className="font-display text-[#ffebc2]">
+                                Girar 360° ({getYawAngleLabel(currentYaw)})
+                              </span>
+                              <span className="font-mono-tab text-[11px] text-[#f5ca79]">
+                                {currentYaw}°
+                              </span>
+                            </div>
+
+                            <div className="space-y-1">
+                              <input
+                                type="range"
+                                min={0}
+                                max={359}
+                                value={currentYaw}
+                                onChange={(e) => setMannequinYaw(Number(e.target.value))}
+                                className="w-full accent-[#e6b35e] h-1.5 bg-[#140a04] rounded cursor-pointer"
+                              />
+                              <div className="flex justify-between text-[10px] text-[#c7a57b] font-mono-tab">
+                                <span>0° Frente</span>
+                                <span>90°</span>
+                                <span>180° Espalda</span>
+                                <span>270°</span>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-4 gap-1 text-[11px]">
+                              {[
+                                { deg: 0, label: '0° Frente' },
+                                { deg: 45, label: '45° ¾' },
+                                { deg: 90, label: '90° Perfil' },
+                                { deg: 135, label: '135° ¾' },
+                                { deg: 180, label: '180° Atrás' },
+                                { deg: 225, label: '225° ¾' },
+                                { deg: 270, label: '270° Perfil' },
+                                { deg: 315, label: '315° ¾' },
+                              ].map((preset) => (
+                                <button
+                                  key={preset.deg}
+                                  type="button"
+                                  onClick={() => setMannequinYaw(preset.deg)}
+                                  className={`py-1 px-1 rounded border text-[10px] cursor-pointer transition-colors ${
+                                    Math.abs(currentYaw - preset.deg) <= 5
+                                      ? 'bg-[#73411d] border-[#f3c46c] text-white font-semibold'
+                                      : 'bg-[#361d0e] hover:bg-[#5b331a] border-[#b98241]/30 text-[#f3dcb3]'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            <div className="flex gap-1.5 pt-1 border-t border-[#b98241]/20">
+                              <button
+                                type="button"
+                                onClick={() => setMannequinYaw(currentYaw - 15)}
+                                className="flex-1 py-1 rounded bg-[#361d0e] hover:bg-[#5b331a] border border-[#b98241]/30 text-[11px] font-mono-tab text-[#f3dcb3] cursor-pointer"
+                              >
+                                -15°
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setMannequinYaw(currentYaw + 15)}
+                                className="flex-1 py-1 rounded bg-[#361d0e] hover:bg-[#5b331a] border border-[#b98241]/30 text-[11px] font-mono-tab text-[#f3dcb3] cursor-pointer"
+                              >
+                                +15°
+                              </button>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    {/* Copy / Duplicate Mannequin in Exact Current 360° Position */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        copySelectedElement(selectedElement);
+                        duplicateElement(selectedElement);
+                        audioEngine.playYarnPluck(2);
+                        onNotify?.(
+                          `Copiado en ${currentYaw}° (${getYawAngleLabel(currentYaw)}) — también listo en Ctrl+V`
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#522e15] hover:bg-[#6e3e1c] border border-[#e6b35e]/55 text-xs text-[#fff0cc] cursor-pointer"
+                      title="Copiar y duplicar el maniquí en esta posición exacta de 360° (y guardarlo en Ctrl+V para otras hojas)"
+                    >
+                      <CopyPlus className="w-3.5 h-3.5 text-[#f7ce7a]" />
+                      <span className="hidden sm:inline">Copiar posición</span>
+                    </button>
+
+                    {/* Copy Transparent PNG in Exact Current 360° Position */}
+                    <button
+                      type="button"
+                      onClick={() => void copyMannequinPngInPosition(selectedElement)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#2e4228] hover:bg-[#3d5835] border border-[#9fd498]/50 text-xs text-[#e9fae7] cursor-pointer"
+                      title="Copiar imagen PNG transparente del maniquí en esta posición exacta"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-[#b7edb0]" />
+                      <span className="hidden md:inline">PNG</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() =>
-                        updateElement(selectedElement.id, { color: 'natural' })
+                        updateElement(selectedElement.id, {
+                          color: selectedElement.color === 'wood' ? 'natural' : 'wood',
+                        })
                       }
-                      className="px-2 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/40 text-xs text-[#f3dcb3] hover:bg-[#522f18] cursor-pointer"
-                      title="Restaurar madera natural y latón"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/40 text-xs text-[#f3dcb3] hover:bg-[#522f18] cursor-pointer"
+                      title="Alternar entre Mármol Griego y Madera Tallada"
                     >
-                      Madera
+                      <span
+                        className="w-3 h-3 rounded-full border border-white/60"
+                        style={{
+                          backgroundColor:
+                            selectedElement.color === 'wood' ? '#D99658' : '#EDE4D5',
+                        }}
+                      />
+                      <span>{selectedElement.color === 'wood' ? 'Madera' : 'Mármol'}</span>
                     </button>
-                  )}
-                </>
-              )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditorSubPanel((p) =>
+                          p === 'mannequin-color' ? null : 'mannequin-color'
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs cursor-pointer ${
+                        editorSubPanel === 'mannequin-color'
+                          ? 'bg-[#6b3d1e] border-[#ebb96a] text-white'
+                          : 'bg-[#361d0e] border-[#c99552]/40 text-[#f3dcb3] hover:bg-[#522f18]'
+                      }`}
+                      title="Teñir la estatua con un color personalizado"
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full border border-white/60"
+                        style={{
+                          backgroundColor:
+                            selectedElement.color &&
+                            selectedElement.color !== 'natural' &&
+                            selectedElement.color !== 'wood'
+                              ? selectedElement.color
+                              : '#EDE4D5',
+                        }}
+                      />
+                      <span>Color</span>
+                    </button>
+                  </>
+                );
+              })()}
 
               {/* Common Transform, Free Rotation & Layer Tools */}
               <button
@@ -2755,22 +3416,83 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
             )}
 
             <div>
-              <h4 className="font-editorial text-sm font-semibold text-[#f0c77c] mb-3">
-                Hojas del Cuaderno · {spreads.length} pliegos editables
-              </h4>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                <h4 className="font-editorial text-sm font-semibold text-[#f0c77c]">
+                  Hojas del Cuaderno · {spreads.length} pliegos editables
+                </h4>
+                {onReorderSpreads && spreads.length > 1 && (
+                  <span className="text-[11px] text-[#e7cc9f]/80">
+                    Arrastra una hoja o usa las flechas ← / → para cambiar el orden
+                  </span>
+                )}
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {spreads.map((sp, idx) => {
                   const globalIdx = catalogCount + idx;
                   const canDeleteThis = Boolean(onDeleteSpread) && spreads.length > 1;
+                  const canReorder = Boolean(onReorderSpreads) && spreads.length > 1;
+                  const isBeingDragged = dragSpreadIdx === idx;
+                  const isDropTarget =
+                    dropTargetSpreadIdx === idx &&
+                    dragSpreadIdx !== null &&
+                    dragSpreadIdx !== idx;
                   return (
                     <div
                       key={sp.id}
-                      className={`group rounded-xl border p-3 transition-colors ${
-                        !isMandalaMode && globalIdx === safeIndex
-                          ? 'border-[#f0c577] bg-[#4a2a15]/90'
-                          : 'border-[#b98241]/35 bg-[#2a170c] hover:border-[#dfaf62]'
+                      draggable={canReorder}
+                      onDragStart={(e) => {
+                        if (!canReorder) return;
+                        setDragSpreadIdx(idx);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(idx));
+                      }}
+                      onDragOver={(e) => {
+                        if (!canReorder || dragSpreadIdx === null || dragSpreadIdx === idx) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        setDropTargetSpreadIdx(idx);
+                      }}
+                      onDragLeave={() => {
+                        if (dropTargetSpreadIdx === idx) {
+                          setDropTargetSpreadIdx(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        if (!canReorder) return;
+                        e.preventDefault();
+                        const from =
+                          dragSpreadIdx !== null
+                            ? dragSpreadIdx
+                            : Number(e.dataTransfer.getData('text/plain'));
+                        if (!Number.isNaN(from) && from !== idx) {
+                          onReorderSpreads?.(from, idx);
+                        }
+                        setDragSpreadIdx(null);
+                        setDropTargetSpreadIdx(null);
+                      }}
+                      onDragEnd={() => {
+                        setDragSpreadIdx(null);
+                        setDropTargetSpreadIdx(null);
+                      }}
+                      className={`group relative rounded-xl border p-3 transition-all ${
+                        isBeingDragged
+                          ? 'opacity-45 scale-[0.98] border-[#f0c577] bg-[#3a2010]'
+                          : isDropTarget
+                            ? 'ring-2 ring-[#ffe08a] border-[#ffe08a] bg-[#5a341a] scale-[1.02] shadow-[0_0_20px_rgba(255,214,102,0.35)]'
+                            : !isMandalaMode && globalIdx === safeIndex
+                              ? 'border-[#f0c577] bg-[#4a2a15]/90'
+                              : 'border-[#b98241]/35 bg-[#2a170c] hover:border-[#dfaf62]'
                       }`}
                     >
+                      {canReorder && (
+                        <div
+                          title="Arrastra para mover esta hoja de lugar"
+                          className="absolute top-2 left-2 z-10 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#1d0f07]/85 border border-[#c9954c]/55 text-[10px] font-mono-tab text-[#f3d398] cursor-grab active:cursor-grabbing shadow-sm"
+                        >
+                          <GripVertical className="w-3 h-3" />
+                          <span>#{idx + 1}</span>
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -2799,21 +3521,47 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                             Pliego {globalIdx + 1} · {sp.elements.length} elementos
                           </div>
                         </button>
-                        <button
-                          type="button"
-                          disabled={!canDeleteThis}
-                          onClick={() => onDeleteSpread?.(sp.id)}
-                          aria-label={`Eliminar ${sp.title}`}
-                          title={
-                            canDeleteThis
-                              ? 'Eliminar estas dos páginas'
-                              : 'Debe quedar al menos una hoja editable'
-                          }
-                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#3b1512] hover:bg-[#6e211b] border border-[#e07a68]/55 text-[11px] font-medium text-[#ffd5cc] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Eliminar</span>
-                        </button>
+                        <div className="shrink-0 flex items-center gap-1">
+                          {canReorder && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => onReorderSpreads?.(idx, idx - 1)}
+                                aria-label={`Mover ${sp.title} una posición antes`}
+                                title="Mover antes"
+                                className="p-1.5 rounded-lg bg-[#3c2212] hover:bg-[#5c361c] border border-[#c9954c]/45 text-[#ffebc2] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === spreads.length - 1}
+                                onClick={() => onReorderSpreads?.(idx, idx + 1)}
+                                aria-label={`Mover ${sp.title} una posición después`}
+                                title="Mover después"
+                                className="p-1.5 rounded-lg bg-[#3c2212] hover:bg-[#5c361c] border border-[#c9954c]/45 text-[#ffebc2] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            disabled={!canDeleteThis}
+                            onClick={() => onDeleteSpread?.(sp.id)}
+                            aria-label={`Eliminar ${sp.title}`}
+                            title={
+                              canDeleteThis
+                                ? 'Eliminar estas dos páginas'
+                                : 'Debe quedar al menos una hoja editable'
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#3b1512] hover:bg-[#6e211b] border border-[#e07a68]/55 text-[11px] font-medium text-[#ffd5cc] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Eliminar</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -2962,7 +3710,6 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                       onPreviewPattern={setPreviewMandala}
                       onExtractFigure={(item) => void handleExtractMandalaFigure(item)}
                     />
-                    <div className="w-[5px] bg-gradient-to-r from-[#8b6236]/60 via-[#2a1408]/90 to-[#8b6236]/60 shrink-0" />
                     <MandalaCatalogPage
                       side="right"
                       spreadNumber={safeMandalaIndex + 1}
@@ -2991,7 +3738,6 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                       onSelectPattern={setSelectedCatalogPattern}
                       onCopyPattern={onCopyPattern}
                     />
-                    <div className="w-[5px] bg-gradient-to-r from-[#8b6236]/60 via-[#2a1408]/90 to-[#8b6236]/60 shrink-0" />
                     <PatternCatalogPage
                       side="right"
                       spreadNumber={safeIndex + 1}
@@ -3004,99 +3750,64 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                     />
                   </>
                 ) : activeUserSpread ? (
-                  <>
-                    <SingleNotebookPage
-                      side="left"
-                      spreadId={activeUserSpread.id}
-                      paperStyle={activeUserSpread.paperStyle}
-                      pageSizeClass={pageSizeClass}
-                      layerVisibility={layerVisibility}
-                      layerOrder={layerOrder}
-                      drawingDataUrl={activeUserSpread.leftDrawingDataUrl}
-                      onSaveDrawing={(url) =>
-                        onUpdateSpread({ ...activeUserSpread, leftDrawingDataUrl: url })
+                  <SingleNotebookPage
+                    key={activeUserSpread.id}
+                    onMoveElements={moveElements}
+                    side="unified"
+                    spreadId={activeUserSpread.id}
+                    paperStyle={activeUserSpread.paperStyle}
+                    pageSizeClass={sheetSizeClass}
+                    layerVisibility={layerVisibility}
+                    layerOrder={layerOrder}
+                    drawingDataUrl={activeUserSpread.leftDrawingDataUrl}
+                    legacyRightDrawingDataUrl={activeUserSpread.rightDrawingDataUrl}
+                    onSaveDrawing={(url) =>
+                      onUpdateSpread({
+                        ...activeUserSpread,
+                        leftDrawingDataUrl: url,
+                        rightDrawingDataUrl: undefined,
+                      })
+                    }
+                    onCommitEraseResults={(url, elUpdates, removedIds) =>
+                      commitPageEraseResults('unified', url, elUpdates, removedIds)
+                    }
+                    activeTool={activeTool}
+                    brush={brush}
+                    onPickColor={onPickColorFromCanvas}
+                    elements={activeUserSpread.elements}
+                    selectedElementId={selectedElementId}
+                    editingTextId={editingTextId}
+                    mattingElementId={mattingElementId}
+                    mattingProgress={mattingProgress}
+                    onSelectElement={(id) => {
+                      const found = activeUserSpread.elements.find((e) => e.id === id);
+                      if (found) lastActiveSideRef.current = found.side;
+                      setSelectedElementId(id);
+                    }}
+                    onEditText={(id) => {
+                      if (id === null) finishEditingText();
+                      else setEditingTextId(id);
+                    }}
+                    onUpdateElement={updateElement}
+                    onDeleteElement={(id) => {
+                      if (deleteElement(id)) {
+                        onNotify?.('Objeto eliminado');
                       }
-                      onCommitEraseResults={(url, elUpdates, removedIds) =>
-                        commitPageEraseResults('left', url, elUpdates, removedIds)
-                      }
-                      activeTool={activeTool}
-                      brush={brush}
-                      onPickColor={onPickColorFromCanvas}
-                      elements={activeUserSpread.elements.filter((e) => e.side === 'left')}
-                      selectedElementId={selectedElementId}
-                      editingTextId={editingTextId}
-                      mattingElementId={mattingElementId}
-                      mattingProgress={mattingProgress}
-                      onSelectElement={(id) => {
-                        lastActiveSideRef.current = 'left';
-                        setSelectedElementId(id);
-                      }}
-                      onEditText={(id) => {
-                        if (id === null) finishEditingText();
-                        else setEditingTextId(id);
-                      }}
-                      onUpdateElement={updateElement}
-                      onDeleteElement={(id) => {
-                        if (deleteElement(id)) {
-                          onNotify?.('Objeto eliminado');
-                        }
-                      }}
-                      onToggleLockElement={toggleElementLock}
-                      onExtractElementFigure={(el) => void handleExtractElementFigure(el)}
-                      onRestoreElementFigure={handleRestoreElementFigure}
-                      onEnterDressingRoom={onEnterDressingRoom}
-                      onPlaceElement={(x, y) => handlePlaceElement('left', x, y)}
-                    />
-
-                    <div className="w-[5px] bg-gradient-to-r from-[#8b6236]/60 via-[#2a1408]/90 to-[#8b6236]/60 shrink-0" />
-
-                    <SingleNotebookPage
-                      side="right"
-                      spreadId={activeUserSpread.id}
-                      paperStyle={activeUserSpread.paperStyle}
-                      pageSizeClass={pageSizeClass}
-                      layerVisibility={layerVisibility}
-                      layerOrder={layerOrder}
-                      drawingDataUrl={activeUserSpread.rightDrawingDataUrl}
-                      onSaveDrawing={(url) =>
-                        onUpdateSpread({ ...activeUserSpread, rightDrawingDataUrl: url })
-                      }
-                      onCommitEraseResults={(url, elUpdates, removedIds) =>
-                        commitPageEraseResults('right', url, elUpdates, removedIds)
-                      }
-                      activeTool={activeTool}
-                      brush={brush}
-                      onPickColor={onPickColorFromCanvas}
-                      elements={activeUserSpread.elements.filter((e) => e.side === 'right')}
-                      selectedElementId={selectedElementId}
-                      editingTextId={editingTextId}
-                      mattingElementId={mattingElementId}
-                      mattingProgress={mattingProgress}
-                      onSelectElement={(id) => {
-                        lastActiveSideRef.current = 'right';
-                        setSelectedElementId(id);
-                      }}
-                      onEditText={(id) => {
-                        if (id === null) finishEditingText();
-                        else setEditingTextId(id);
-                      }}
-                      onUpdateElement={updateElement}
-                      onDeleteElement={(id) => {
-                        if (deleteElement(id)) {
-                          onNotify?.('Objeto eliminado');
-                        }
-                      }}
-                      onToggleLockElement={toggleElementLock}
-                      onExtractElementFigure={(el) => void handleExtractElementFigure(el)}
-                      onRestoreElementFigure={handleRestoreElementFigure}
-                      onEnterDressingRoom={onEnterDressingRoom}
-                      onPlaceElement={(x, y) => handlePlaceElement('right', x, y)}
-                    />
-                  </>
+                    }}
+                    onToggleLockElement={toggleElementLock}
+                    onExtractElementFigure={(el) => void handleExtractElementFigure(el)}
+                    onRestoreElementFigure={handleRestoreElementFigure}
+                    onEnterDressingRoom={onEnterDressingRoom}
+                    readerElementId={readerState.active ? readerState.elementId : null}
+                    readerIsPlaying={readerState.active && readerState.status === 'playing'}
+                    onReadElement={handleReadTextElement}
+                    onPlaceElement={(sheetXPct, y) => {
+                      const targetSide: 'left' | 'right' = sheetXPct < 50 ? 'left' : 'right';
+                      const localX = targetSide === 'left' ? sheetXPct * 2 : (sheetXPct - 50) * 2;
+                      handlePlaceElement(targetSide, localX, y);
+                    }}
+                  />
                 ) : null}
-
-                {/* Central Brass Binder Rings */}
-                <BrassBinderRings />
 
                 {/* Tactile Page-Turn Edge Hotspots */}
                 {canPrev && (
@@ -3114,7 +3825,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                   />
                 )}
 
-                {/* 3D Turning Page Leaf Overlay */}
+                {/* 3D Turning Single-Sheet Leaf Overlay */}
                 {flipDir && (
                   <div
                     style={{
@@ -3124,18 +3835,16 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                         ? 'transform 0.44s cubic-bezier(0.22, 1, 0.36, 1)'
                         : 'none',
                     }}
-                    className={`pointer-events-none absolute inset-y-0 w-1/2 z-40 preserve-3d ${
-                      flipDir === 'next' ? 'right-0' : 'left-0'
-                    }`}
+                    className="pointer-events-none absolute inset-0 z-40 preserve-3d"
                   >
-                    <div className="absolute inset-0 backface-hidden parchment-page parchment-grid border-l border-[#a37846]/50 shadow-[inset_18px_0_32px_rgba(72,42,18,0.22),-10px_0_24px_rgba(0,0,0,0.3)] flex items-center justify-center">
-                      <span className="font-editorial italic text-[#7a522c]/45 text-lg">
-                        Pasando página…
+                    <div className="absolute inset-0 backface-hidden cutting-mat-page cutting-mat-grid border-l border-[#956438]/40 shadow-[inset_18px_0_32px_rgba(59,33,14,0.29),-10px_0_24px_rgba(0,0,0,0.35)] flex items-center justify-center">
+                      <span className="font-editorial italic text-[#dcf2e4]/65 text-lg">
+                        Pasando hoja…
                       </span>
                     </div>
                     <div
                       style={{ transform: 'rotateY(180deg)' }}
-                      className="absolute inset-0 backface-hidden parchment-page parchment-grid border-r border-[#a37846]/50 shadow-[inset_-18px_0_32px_rgba(72,42,18,0.22)]"
+                      className="absolute inset-0 backface-hidden cutting-mat-page cutting-mat-grid border-r border-[#956438]/40 shadow-[inset_-18px_0_32px_rgba(59,33,14,0.29)]"
                     />
                   </div>
                 )}
@@ -3149,6 +3858,9 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
           </div>
         </div>
       )}
+
+      {/* Floating Masculine Neutral Voice Reader Bar (appears automatically on playback) */}
+      <TextReaderBar readerState={readerState} />
 
       {/* Focus-Mode Minimal Floating Pill (only visible when right studio panels are hidden in Focus Mode) */}
       <AnimatePresence>
@@ -3210,7 +3922,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
               type="button"
               onClick={() => {
                 audioEngine.playStitchClick();
-                setZoom((z) => Math.min(500, z + 20));
+                setZoom((z) => Math.min(800, z + 20));
               }}
               aria-label="Acercar"
               title="Acercar (↑)"
@@ -3288,7 +4000,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
               type="button"
               onClick={() => {
                 audioEngine.playStitchClick();
-                setZoom((z) => Math.min(500, z + 20));
+                setZoom((z) => Math.min(800, z + 20));
               }}
               aria-label="Acercar"
               title="Acercar (↑ / Ctrl +)"
@@ -3545,18 +4257,18 @@ const PatternCatalogPage: React.FC<{
   }) => {
     const pageNum = (spreadNumber - 1) * 2 + (side === 'left' ? 1 : 2);
     return (
-      <div className={`relative ${pageSizeClass} parchment-page parchment-grid overflow-hidden flex flex-col px-6 py-4`}>
+      <div className={`relative ${pageSizeClass} cutting-mat-page cutting-mat-grid overflow-hidden flex flex-col px-6 py-4`}>
         {/* Header */}
-        <div className="relative z-10 flex items-baseline justify-between border-b border-[#8e6233]/35 pb-1.5 mb-2.5">
+        <div className="relative z-10 flex items-baseline justify-between border-b border-[#956438]/40 pb-1.5 mb-2.5">
           <div>
-            <h2 className="font-editorial text-lg sm:text-xl font-bold text-[#4a220d]">
+            <h2 className="font-editorial text-lg sm:text-xl font-bold text-[#482a13]">
               {side === 'left' ? 'Índice de Patrones Crochet' : 'Alfabeto y Diagramas'}
             </h2>
-            <p className="text-[11px] text-[#6d4521]">
+            <p className="text-[11px] text-[#60401f]">
               Haz clic encima de cualquier patrón o punto para copiarlo automáticamente
             </p>
           </div>
-          <span className="font-mono-tab text-[11px] text-[#7c552d]">Pág. {pageNum}</span>
+          <span className="font-mono-tab text-[11px] text-[#60401f]">Pág. {pageNum}</span>
         </div>
 
         {/* Pattern Cards Grid — Transparent & Click-to-Auto-Copy */}
@@ -3583,16 +4295,16 @@ const PatternCatalogPage: React.FC<{
                 }}
                 className={`group relative rounded-2xl border p-2.5 transition-all duration-200 cursor-pointer flex items-center gap-3.5 select-none ${
                   isSelected || isCopied
-                    ? 'bg-[#fff8e8]/28 border-[#7a202a]/75 ring-1 ring-[#d49a4c]/60 shadow-[0_6px_18px_rgba(92,48,18,0.12)]'
-                    : 'bg-transparent border-[#966a35]/35 hover:bg-[#fff9ec]/22 hover:border-[#7a202a]/65 hover:-translate-y-0.5 active:scale-[0.99]'
+                    ? 'bg-[#14372a]/85 border-[#f0c77c] ring-1 ring-[#f0c77c]/60 shadow-[0_6px_18px_rgba(59,33,14,0.29)]'
+                    : 'bg-[#163b2d]/62 border-[#a7d6ba]/35 hover:bg-[#1a4736]/85 hover:border-[#e6bc70]/75 hover:-translate-y-0.5 active:scale-[0.99]'
                 }`}
               >
                 {/* Delicate stitched inner corner accents */}
-                <span className="pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 border-t border-r border-[#b48449]/45 rounded-tr-sm" />
-                <span className="pointer-events-none absolute bottom-1.5 left-1.5 w-2 h-2 border-b border-l border-[#b48449]/45 rounded-bl-sm" />
+                <span className="pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 border-t border-r border-[#b8e0c9]/45 rounded-tr-sm" />
+                <span className="pointer-events-none absolute bottom-1.5 left-1.5 w-2 h-2 border-b border-l border-[#b8e0c9]/45 rounded-bl-sm" />
 
-                {/* Transparent Symbol / Pattern Preview Box */}
-                <div className="w-14 h-14 rounded-xl bg-transparent border border-dashed border-[#a6763c]/50 group-hover:border-[#7a202a]/65 flex items-center justify-center shrink-0 p-1 overflow-hidden transition-colors">
+                {/* Symbol / Pattern Preview Box with soft ivory backing for dark stitch ink */}
+                <div className="w-14 h-14 rounded-xl bg-[#f7efdc]/95 border border-dashed border-[#c7a169]/65 group-hover:border-[#f0c77c] flex items-center justify-center shrink-0 p-1 overflow-hidden transition-colors shadow-sm">
                   {item.diagramGrid ? (
                     <DiagramGridSvg
                       grid={item.diagramGrid}
@@ -3615,26 +4327,26 @@ const PatternCatalogPage: React.FC<{
                           {item.letter}
                         </span>
                       )}
-                      <h3 className="font-editorial text-base font-bold text-[#3f1c09] truncate">
+                      <h3 className="font-editorial text-base font-bold text-[#fff4dc] truncate">
                         {item.name}
                       </h3>
-                      <span className="font-mono-tab text-[10px] px-1.5 py-0.5 rounded bg-[#a87842]/15 border border-[#a87842]/35 text-[#5b3318]">
+                      <span className="font-mono-tab text-[10px] px-1.5 py-0.5 rounded bg-[#275c48]/80 border border-[#956438]/40 text-[#e4f5ea]">
                         {item.abbreviation}
                       </span>
                     </div>
 
                     {isCopied ? (
-                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#2e5a44]/15 border border-[#2e5a44]/35 text-[10px] font-medium text-[#214d37]">
+                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#2f6e55] border border-[#b4e4c7]/60 text-[10px] font-medium text-[#effbf3]">
                         <Check className="w-3 h-3" />
                         <span>Copiado</span>
                       </span>
                     ) : (
-                      <span className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-[10px] italic text-[#7a4b25]">
+                      <span className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-[10px] italic text-[#f2cf8c]">
                         Clic para copiar
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-[#5e391e]/90 line-clamp-2 mt-0.5 leading-snug">
+                  <p className="text-[11px] text-[#d4eadc]/90 line-clamp-2 mt-0.5 leading-snug">
                     {item.description}
                   </p>
                 </div>
@@ -3643,7 +4355,7 @@ const PatternCatalogPage: React.FC<{
           })}
 
           {items.length === 0 && (
-            <div className="flex-1 flex items-center justify-center text-xs italic text-[#7a542f]">
+            <div className="flex-1 flex items-center justify-center text-xs italic text-[#60401f]">
               Final del catálogo de patrones
             </div>
           )}
@@ -3688,22 +4400,22 @@ const MandalaCatalogPage: React.FC<{
     const pageNum = (spreadNumber - 1) * 2 + (side === 'left' ? 1 : 2);
     const hasPhotos = items.some((it) => Boolean(it.imagePath));
     return (
-      <div className={`relative ${pageSizeClass} parchment-page parchment-grid overflow-hidden flex flex-col px-5 py-3.5`}>
+      <div className={`relative ${pageSizeClass} cutting-mat-page cutting-mat-grid overflow-hidden flex flex-col px-5 py-3.5`}>
         {/* Header */}
-        <div className="relative z-10 flex items-baseline justify-between border-b border-[#8e6233]/35 pb-1.5 mb-2">
+        <div className="relative z-10 flex items-baseline justify-between border-b border-[#956438]/40 pb-1.5 mb-2">
           <div>
-            <h2 className="font-editorial text-lg sm:text-xl font-bold text-[#4a220d]">
+            <h2 className="font-editorial text-lg sm:text-xl font-bold text-[#482a13]">
               {side === 'left'
                 ? 'Apartado de Mandalas'
                 : hasPhotos
                   ? 'Galería de Diagramas'
                   : 'Encaje y Rosetones'}
             </h2>
-            <p className="text-[10.5px] text-[#6d4521]">
+            <p className="text-[10.5px] text-[#60401f]">
               Clic en cualquier foto para copiar · Lupa para ampliar diagrama
             </p>
           </div>
-          <span className="font-mono-tab text-[11px] text-[#7c552d]">Pág. {pageNum}</span>
+          <span className="font-mono-tab text-[11px] text-[#60401f]">Pág. {pageNum}</span>
         </div>
 
         {/* Multi-Mandala Grid — Arranged Photos & Vector Mandalas with Click-to-Auto-Copy */}
@@ -3736,8 +4448,8 @@ const MandalaCatalogPage: React.FC<{
                 }}
                 className={`group relative rounded-xl border p-1.5 transition-all duration-200 cursor-pointer flex flex-col items-center justify-between text-center select-none min-h-0 overflow-hidden ${
                   isSelected || isCopied
-                    ? 'bg-[#fff8e8]/25 border-[#7a202a]/80 ring-2 ring-[#d49a4c]/75 shadow-[0_6px_16px_rgba(92,48,18,0.14)]'
-                    : 'bg-transparent border-[#966a35]/30 hover:bg-[#fff9ec]/18 hover:border-[#7a202a]/65 hover:-translate-y-0.5 active:scale-[0.98]'
+                    ? 'bg-[#14372a]/85 border-[#f0c77c] ring-2 ring-[#f0c77c]/75 shadow-[0_6px_16px_rgba(59,33,14,0.29)]'
+                    : 'bg-[#163b2d]/62 border-[#a7d6ba]/35 hover:bg-[#1a4736]/85 hover:border-[#e6bc70]/75 hover:-translate-y-0.5 active:scale-[0.98]'
                 }`}
               >
                 {/* Zoom / Preview button in top-left */}
@@ -3805,7 +4517,7 @@ const MandalaCatalogPage: React.FC<{
                 )}
 
                 {isPhoto ? (
-                  <div className="flex-1 w-full min-h-0 rounded-lg bg-transparent overflow-hidden flex items-center justify-center p-0.5">
+                  <div className="flex-1 w-full min-h-0 rounded-lg bg-[#f7efdc]/94 overflow-hidden flex items-center justify-center p-0.5">
                     <img
                       src={displayImage}
                       alt={item.name}
@@ -3818,7 +4530,7 @@ const MandalaCatalogPage: React.FC<{
                     />
                   </div>
                 ) : (
-                  <div className="flex-1 w-full flex items-center justify-center min-h-0 py-0.5">
+                  <div className="flex-1 w-full rounded-lg bg-[#f7efdc]/92 flex items-center justify-center min-h-0 py-0.5">
                     <CrochetMandalaSvg
                       mandalaId={item.mandalaId || item.id}
                       className="w-[74px] h-[74px] sm:w-[88px] sm:h-[88px] drop-shadow-[0_1px_2px_rgba(62,30,12,0.16)] transition-transform duration-200 group-hover:scale-105"
@@ -3827,10 +4539,10 @@ const MandalaCatalogPage: React.FC<{
                 )}
 
                 <div className="w-full min-w-0 pt-1 flex items-center justify-between gap-1 px-0.5">
-                  <h3 className="font-editorial text-[11px] font-bold text-[#3f1c09] truncate leading-tight">
+                  <h3 className="font-editorial text-[11px] font-bold text-[#fff4dc] truncate leading-tight">
                     {item.name}
                   </h3>
-                  <span className="shrink-0 font-mono-tab text-[8.5px] px-1 py-0.2 rounded bg-[#a87842]/15 text-[#6d4521] leading-tight">
+                  <span className="shrink-0 font-mono-tab text-[8.5px] px-1 py-0.2 rounded bg-[#275c48]/80 text-[#dcf2e4] leading-tight">
                     {item.abbreviation}
                   </span>
                 </div>
@@ -4163,22 +4875,7 @@ const ShapeSvg: React.FC<{
   );
 };
 
-/* ---------- Per-Object Stroke Eraser Mask & Brush Helpers ---------- */
-
-function hexToRgbTuple(hex: string): [number, number, number] {
-  const clean = (hex || '#4e2712').replace('#', '').trim();
-  if (clean.length === 3) {
-    const r = parseInt(clean[0] + clean[0], 16);
-    const g = parseInt(clean[1] + clean[1], 16);
-    const b = parseInt(clean[2] + clean[2], 16);
-    return [Number.isNaN(r) ? 78 : r, Number.isNaN(g) ? 39 : g, Number.isNaN(b) ? 18 : b];
-  }
-  if (clean.length !== 6) return [78, 39, 18];
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return [Number.isNaN(r) ? 78 : r, Number.isNaN(g) ? 39 : g, Number.isNaN(b) ? 18 : b];
-}
+/* ---------- Per-Object Stroke Eraser Mask Helpers ---------- */
 
 function buildEraseMaskDataUri(strokes?: ElementEraseStroke[]): string | undefined {
   if (!strokes || strokes.length === 0) return undefined;
@@ -4283,12 +4980,7 @@ function isElementFullyErased(strokes: ElementEraseStroke[]): boolean {
 }
 
 function isPermanentElement(el: PageElement): boolean {
-  return Boolean(
-    el.permanent ||
-      el.type === 'wardrobe' ||
-      el.id === 'el-armario-mannequin-front' ||
-      el.id === 'el-armario-mannequin-back'
-  );
+  return Boolean(el.permanent || el.type === 'wardrobe');
 }
 
 /* ---------- Memoized Page Element Item (Fast Drag, Resize & Free Rotate) ---------- */
@@ -4296,8 +4988,13 @@ function isPermanentElement(el: PageElement): boolean {
 const PageElementItem = memo<{
   el: PageElement;
   isSelected: boolean;
+  isGroupSelected?: boolean;
   isEditing: boolean;
   isDrawLocked: boolean;
+  unifiedSheet?: boolean;
+  isReadMode?: boolean;
+  isReadingThis?: boolean;
+  isReadingPlaying?: boolean;
   isMatting?: boolean;
   mattingProgress?: number;
   liveOverride?: { x: number; y: number; width: number; rotation?: number };
@@ -4311,14 +5008,20 @@ const PageElementItem = memo<{
   onToggleLockElement: (el: PageElement) => void;
   onExtractFigure?: (el: PageElement) => void;
   onRestoreFigure?: (el: PageElement) => void;
-  onEnterDressingRoom?: () => void;
+  onEnterDressingRoom?: (season?: WardrobeSeasonId) => void;
+  onReadElement?: (el: PageElement) => void;
   onEditTextDone: () => void;
 }>(
   ({
     el,
     isSelected,
+    isGroupSelected,
     isEditing,
     isDrawLocked,
+    unifiedSheet = false,
+    isReadMode = false,
+    isReadingThis = false,
+    isReadingPlaying = false,
     isMatting = false,
     mattingProgress = 0,
     liveOverride,
@@ -4333,11 +5036,20 @@ const PageElementItem = memo<{
     onExtractFigure,
     onRestoreFigure,
     onEnterDressingRoom,
+    onReadElement,
     onEditTextDone,
   }) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const [liveMannequinYaw, setLiveMannequinYaw] = useState<number | null>(null);
+    const yawDragRef = useRef<{ startX: number; startYaw: number } | null>(null);
     const isLocked = Boolean(el.locked);
     const isPermanent = isPermanentElement(el);
+    const mannequinGender =
+      el.mannequinGender ?? (el.id.includes('back') ? 'female' : 'male');
+    const committedMannequinYaw = normalizeYawDeg(
+      el.mannequinYawDeg ?? (el.content === 'back' ? 180 : 0)
+    );
+    const activeMannequinYaw = liveMannequinYaw ?? committedMannequinYaw;
     const activeEraseStrokes = liveEraseStrokes ?? el.eraseStrokes;
     const eraseMaskUri = useMemo(
       () => buildEraseMaskDataUri(activeEraseStrokes),
@@ -4360,7 +5072,12 @@ const PageElementItem = memo<{
       }
     }, [isEditing, el.type]);
 
-    const x = liveOverride ? liveOverride.x : el.x;
+    const baseX = unifiedSheet
+      ? el.side === 'right'
+        ? 50 + el.x * 0.5
+        : el.x * 0.5
+      : el.x;
+    const x = liveOverride ? liveOverride.x : baseX;
     const y = liveOverride ? liveOverride.y : el.y;
     const width = liveOverride ? liveOverride.width : el.width;
     const rotation =
@@ -4396,18 +5113,28 @@ const PageElementItem = memo<{
 
     const hasTextBg = Boolean(el.backgroundColor && el.backgroundColor !== 'transparent');
 
-    // Fixed, large left-page centerpiece wardrobe with clean parchment borders on all sides
+    // Full-width 4-door Neoclassical Greek Wardrobe spanning the entire sheet width cleanly inside the cm rulers
     if (el.type === 'wardrobe') {
       return (
         <div
           data-element-box="true"
-          style={{
-            left: '4.5%',
-            right: '6.5%',
-            top: '5%',
-            bottom: '5.5%',
-            opacity: el.opacity ?? 1,
-          }}
+          style={
+            unifiedSheet
+              ? {
+                  left: '3.4%',
+                  right: '3.4%',
+                  top: '4.4%',
+                  bottom: '4.6%',
+                  opacity: el.opacity ?? 1,
+                }
+              : {
+                  left: '4.5%',
+                  right: '6.5%',
+                  top: '5%',
+                  bottom: '5.5%',
+                  opacity: el.opacity ?? 1,
+                }
+          }
           className={`absolute flex items-center justify-center ${
             isDrawLocked ? 'pointer-events-none' : 'pointer-events-auto'
           }`}
@@ -4423,6 +5150,7 @@ const PageElementItem = memo<{
     return (
       <div
         data-element-box="true"
+        data-notebook-object={el.id}
         style={{
           left: `${x}%`,
           top: `${y}%`,
@@ -4430,20 +5158,35 @@ const PageElementItem = memo<{
           opacity: el.opacity ?? 1,
           transform: transformParts.length ? transformParts.join(' ') : undefined,
         }}
-        onPointerDown={(e) => onStartDrag(el, e)}
+        onPointerDown={(e) => {
+          if (isReadMode && el.type === 'text' && !isEditing && onReadElement) {
+            e.stopPropagation();
+            onReadElement(el);
+            return;
+          }
+          onStartDrag(el, e);
+        }}
         onDoubleClick={(e) => onDoubleClick(el, e)}
         className={`group absolute ${
           isDrawLocked
             ? 'pointer-events-none'
-            : isLocked
-              ? 'pointer-events-auto cursor-default'
-              : 'pointer-events-auto cursor-move'
+            : isReadMode && el.type === 'text' && !isEditing
+              ? 'pointer-events-auto cursor-pointer'
+              : isLocked
+                ? 'pointer-events-auto cursor-default'
+                : 'pointer-events-auto cursor-move touch-none'
         } ${
-          isSelected && !isDrawLocked
-            ? isLocked
-              ? 'ring-2 ring-[#d99f44] ring-offset-2 ring-offset-[#fbf2de]/70 rounded-lg'
-              : 'ring-2 ring-[#b95b37] ring-offset-2 ring-offset-[#fbf2de]/70 rounded-lg'
-            : ''
+          isReadingThis && el.type === 'text'
+            ? 'ring-2 ring-[#e8b454] ring-offset-2 ring-offset-[#fbf2de]/80 rounded-lg shadow-[0_0_16px_rgba(232,180,84,0.38)]'
+            : isGroupSelected && !isDrawLocked
+              ? 'outline outline-2 outline-[#97633f] rounded-lg'
+            : isSelected && !isDrawLocked
+              ? isLocked
+                ? 'ring-2 ring-[#d99f44] ring-offset-2 ring-offset-[#fbf2de]/70 rounded-lg'
+                : 'ring-2 ring-[#b95b37] ring-offset-2 ring-offset-[#fbf2de]/70 rounded-lg'
+              : isReadMode && el.type === 'text' && !isEditing
+                ? 'ring-1 ring-dashed ring-[#c88f3d]/75 rounded-lg'
+                : ''
         }`}
       >
         {/* Top-Left Direct Lock / Unlock Button on EVERY object */}
@@ -4554,21 +5297,21 @@ const PageElementItem = memo<{
               onBlur={onEditTextDone}
               rows={2}
               style={{
+                fontFamily: getFontMeta(el.fontFamily || 'lora').cssFamily,
                 color: el.color || '#4e2712',
                 fontSize: el.fontSize || 17,
                 fontWeight: el.fontWeight || 'normal',
                 fontStyle: el.fontStyle || 'normal',
                 textDecoration: el.textDecoration || 'none',
                 textAlign: el.textAlign || 'left',
-                backgroundColor: hasTextBg ? el.backgroundColor : 'rgba(255,250,240,0.92)',
+                backgroundColor: hasTextBg ? el.backgroundColor : 'rgba(255, 240, 210, 0.96)',
               }}
-              className={`w-full min-h-[2.2em] resize-none overflow-hidden border-2 border-dashed border-[#b98241] rounded-lg px-2 py-1.5 leading-snug focus:outline-none placeholder:text-[#8c6740]/60 placeholder:italic shadow-sm ${
-                FONT_CLASS_MAP[el.fontFamily || 'lora']
-              }`}
+              className="w-full min-h-[2.2em] resize-none overflow-hidden border-2 border-dashed border-[#e5ba6c] rounded-lg px-2 py-1.5 leading-snug focus:outline-none placeholder:text-[#60401f] placeholder:italic shadow-sm"
             />
           ) : (
             <p
               style={{
+                fontFamily: getFontMeta(el.fontFamily || 'lora').cssFamily,
                 color: el.color || '#4e2712',
                 fontSize: el.fontSize || 17,
                 fontWeight: el.fontWeight || 'normal',
@@ -4579,15 +5322,50 @@ const PageElementItem = memo<{
                 padding: hasTextBg ? '6px 10px' : '2px 4px',
                 borderRadius: hasTextBg ? '8px' : undefined,
               }}
-              className={`whitespace-pre-wrap leading-snug break-words ${
-                FONT_CLASS_MAP[el.fontFamily || 'lora']
-              }`}
+              className="whitespace-pre-wrap leading-snug break-words"
             >
               {el.content || (
                 <span className="italic opacity-55">Doble clic para escribir…</span>
               )}
             </p>
           ))}
+
+        {/* Direct per-textbox "Leer" button (visible in Leer mode, when selected/reading, or on hover) */}
+        {el.type === 'text' && !isEditing && !isDrawLocked && onReadElement && el.content.trim().length > 0 && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className={`absolute -bottom-7 left-0 z-30 transition-opacity duration-150 ${
+              isReadMode || isReadingThis || isSelected
+                ? 'opacity-100'
+                : 'opacity-0 group-hover:opacity-100'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onReadElement(el);
+              }}
+              title={
+                isReadingPlaying
+                  ? 'Pausar lectura'
+                  : 'Leer este cuadro de texto con voz masculina neutral'
+              }
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium shadow-md cursor-pointer transition-all hover:scale-105 ${
+                isReadingPlaying
+                  ? 'bg-gradient-to-b from-[#d89d4e] to-[#9b6022] border-[#ffe4a8] text-[#1f0e04]'
+                  : 'bg-[#2a1509]/95 hover:bg-[#492713] border-[#e7b86a]/70 text-[#ffebc2]'
+              }`}
+            >
+              {isReadingPlaying ? (
+                <Pause className="w-2.5 h-2.5 fill-current" />
+              ) : (
+                <Volume2 className="w-3 h-3 text-[#f4c672]" />
+              )}
+              <span>{isReadingPlaying ? 'Pausar' : 'Leer'}</span>
+            </button>
+          </div>
+        )}
 
         {el.type === 'sticker' && (
           <CrochetStickerSvg id={el.content} className="w-full h-auto drop-shadow" />
@@ -4601,7 +5379,48 @@ const PageElementItem = memo<{
           />
         )}
 
-        {el.type === 'image' && (
+        {el.type === 'image' && (() => {
+          const museumFrame = getMuseumFrameById(el.museumFrameId);
+          if (museumFrame) {
+            const frameAspect = `${museumFrame.naturalWidth} / ${museumFrame.naturalHeight}`;
+            return (
+              <div
+                className="relative w-full select-none"
+                style={{ aspectRatio: frameAspect }}
+              >
+                {/* Photo nestled cleanly behind the realistic museum frame opening */}
+                <div
+                  className={`absolute overflow-hidden ${museumFrame.isOval ? 'rounded-[50%]' : 'rounded-[2px]'}`}
+                  style={{
+                    top: `${museumFrame.insets.top}%`,
+                    right: `${museumFrame.insets.right}%`,
+                    bottom: `${museumFrame.insets.bottom}%`,
+                    left: `${museumFrame.insets.left}%`,
+                  }}
+                >
+                  <img
+                    src={el.content}
+                    alt={el.title || 'Obra enmarcada'}
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    style={{ filter: cssFilter }}
+                    className="w-full h-full object-cover"
+                    draggable={false}
+                  />
+                </div>
+                {/* Photorealistic 3D Museum / Wood / Nature / Crochet Lace Frame Overlay */}
+                <img
+                  src={museumFrame.imagePath}
+                  alt={museumFrame.name}
+                  decoding="async"
+                  draggable={false}
+                  className="pointer-events-none relative z-10 block w-full h-full object-fill drop-shadow-[0_10px_20px_rgba(0,0,0,0.48)]"
+                />
+              </div>
+            );
+          }
+
+          return (
           <div className={`relative ${frameClasses}`}>
             <img
               src={el.content}
@@ -4620,7 +5439,7 @@ const PageElementItem = memo<{
             />
 
             {/* Direct per-image AI Image Matting ("Extraer figura") button */}
-            {!isDrawLocked && onExtractFigure && (
+            {!isDrawLocked && onExtractFigure && !el.content.startsWith('/marcos/') && (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
                 className={`absolute bottom-1.5 left-1.5 z-20 flex items-center gap-1 transition-opacity duration-150 ${
@@ -4689,7 +5508,8 @@ const PageElementItem = memo<{
               </p>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {el.type === 'pattern-note' && el.patternData && (
           <div
@@ -4721,11 +5541,67 @@ const PageElementItem = memo<{
         {el.type === 'mannequin' && (
           <MannequinSvg
             view={el.content === 'back' ? 'back' : 'front'}
+            gender={mannequinGender}
+            yawDeg={activeMannequinYaw}
             color={el.color}
             className="w-full h-auto drop-shadow-[0_4px_10px_rgba(64,33,12,0.22)] select-none"
           />
         )}
         </div>
+
+        {/* Direct On-Mannequin 360° Drag-to-Spin Control Pill */}
+        {el.type === 'mannequin' && isSelected && !isEditing && !isDrawLocked && (
+          <div
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              yawDragRef.current = {
+                startX: e.clientX,
+                startYaw: activeMannequinYaw,
+              };
+              setLiveMannequinYaw(activeMannequinYaw);
+            }}
+            onPointerMove={(e) => {
+              const drag = yawDragRef.current;
+              if (!drag) return;
+              e.stopPropagation();
+              const dx = e.clientX - drag.startX;
+              const nextYaw = normalizeYawDeg(drag.startYaw + dx * 1.5);
+              setLiveMannequinYaw(nextYaw);
+            }}
+            onPointerUp={(e) => {
+              const drag = yawDragRef.current;
+              if (!drag) return;
+              e.stopPropagation();
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {
+                // ignore if pointer already released
+              }
+              const dx = e.clientX - drag.startX;
+              const finalYaw = normalizeYawDeg(drag.startYaw + dx * 1.5);
+              yawDragRef.current = null;
+              setLiveMannequinYaw(null);
+              const isBackish = finalYaw > 90 && finalYaw < 270;
+              onUpdateElement(el.id, {
+                mannequinYawDeg: finalYaw,
+                content: isBackish ? 'back' : 'front',
+              });
+            }}
+            onPointerCancel={() => {
+              yawDragRef.current = null;
+              setLiveMannequinYaw(null);
+            }}
+            title="Arrastra hacia izquierda o derecha para girar el maniquí 360°"
+            className="absolute -bottom-7 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#2b160a]/95 hover:bg-[#492510] border border-[#f0c06c]/80 text-[10px] font-mono-tab text-[#ffebc2] shadow-[0_4px_12px_rgba(0,0,0,0.55)] cursor-ew-resize select-none whitespace-nowrap touch-none"
+          >
+            <RotateCw className="w-2.5 h-2.5 text-[#f7ce78]" />
+            <span>
+              {mannequinGender === 'female' ? '♀' : '♂'} {activeMannequinYaw}° ·{' '}
+              {getYawAngleLabel(activeMannequinYaw)}
+            </span>
+          </div>
+        )}
 
         {/* Corner Resize Handle when selected and unlocked */}
         {isSelected && !isEditing && !isDrawLocked && !isLocked && (
@@ -4744,13 +5620,14 @@ const PageElementItem = memo<{
 /* ---------- Single Interactive Page with Fast Canvas + Elements ---------- */
 
 interface SinglePageProps {
-  side: 'left' | 'right';
+  side: 'left' | 'right' | 'unified';
   spreadId: string;
   paperStyle: PaperStyle;
   pageSizeClass: string;
   layerVisibility: LayerVisibility;
   layerOrder: StackableLayerId[];
   drawingDataUrl?: string;
+  legacyRightDrawingDataUrl?: string;
   onSaveDrawing: (dataUrl: string) => void;
   onCommitEraseResults: (
     drawingDataUrl: string | undefined,
@@ -4772,8 +5649,12 @@ interface SinglePageProps {
   onToggleLockElement: (el: PageElement) => void;
   onExtractElementFigure?: (el: PageElement) => void;
   onRestoreElementFigure?: (el: PageElement) => void;
-  onEnterDressingRoom?: () => void;
+  onEnterDressingRoom?: (season?: WardrobeSeasonId) => void;
+  readerElementId?: string | null;
+  readerIsPlaying?: boolean;
+  onReadElement?: (el: PageElement) => void;
   onPlaceElement: (xPct: number, yPct: number) => void;
+  onMoveElements: (positions: Map<string, Pick<PageElement, 'x' | 'y' | 'side'>>) => void;
 }
 
 const SingleNotebookPage: React.FC<SinglePageProps> = memo(
@@ -4785,6 +5666,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     layerVisibility,
     layerOrder,
     drawingDataUrl,
+    legacyRightDrawingDataUrl,
     onSaveDrawing,
     onCommitEraseResults,
     activeTool,
@@ -4803,7 +5685,11 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     onExtractElementFigure,
     onRestoreElementFigure,
     onEnterDressingRoom,
+    readerElementId = null,
+    readerIsPlaying = false,
+    onReadElement,
     onPlaceElement,
+    onMoveElements,
   }) => {
     const pageRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -4812,7 +5698,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     const lastPosRef = useRef<{ x: number; y: number } | null>(null);
     const prevMidRef = useRef<{ x: number; y: number } | null>(null);
     const lastStrokeTimeRef = useRef<number>(0);
-    const smoothWidthRef = useRef<number>(0);
+    const hyperrealStrokeRef = useRef<HyperrealStrokeState | null>(null);
     const lastClientPosRef = useRef<{ x: number; y: number } | null>(null);
     const liveEraseRef = useRef<Record<string, ElementEraseStroke[]>>({});
     const activeEraseIndexRef = useRef<Record<string, number>>({});
@@ -4836,6 +5722,36 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
       rotation?: number;
     } | null>(null);
 
+    const [group, setGroup] = useState<Set<string>>(() => new Set());
+    const [marquee, setMarquee] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+    const marqueeStart = useRef<{ pointer: number; x: number; y: number } | null>(null);
+    const groupDrag = useRef<PageElement[]>([]);
+
+    function updateMarquee(event: React.PointerEvent<HTMLDivElement>, finish = false) {
+      const start = marqueeStart.current;
+      if (!start || start.pointer !== event.pointerId) return;
+      if (finish) marqueeStart.current = null;
+      const left = Math.min(start.x, event.clientX);
+      const right = Math.max(start.x, event.clientX);
+      const top = Math.min(start.y, event.clientY);
+      const bottom = Math.max(start.y, event.clientY);
+      const page = event.currentTarget.getBoundingClientRect();
+      if (finish || Math.hypot(right - left, bottom - top) < 5) setMarquee(null);
+      else setMarquee({ x: (left - page.left) / page.width * 100, y: (top - page.top) / page.height * 100,
+        width: (right - left) / page.width * 100, height: (bottom - top) / page.height * 100 });
+      if (!finish || Math.hypot(right - left, bottom - top) < 5) return;
+
+      const movable = new Set(elements.filter((el) => !el.locked && el.type !== 'wardrobe').map((el) => el.id));
+      const matches = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-notebook-object]')).flatMap((item) => {
+        const bounds = item.getBoundingClientRect();
+        const id = item.dataset.notebookObject;
+        return id && movable.has(id) && bounds.right > left && bounds.left < right
+          && bounds.bottom > top && bounds.top < bottom ? [id] : [];
+      });
+      if (matches.length === 1) onSelectElement(matches[0]);
+      if (matches.length > 1) setGroup(new Set(matches));
+    }
+
     const eraserCursorRef = useRef<HTMLDivElement>(null);
 
     const dragElRef = useRef<{
@@ -4852,41 +5768,81 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
       hasMoved?: boolean;
     } | null>(null);
 
+    const isUnified = side === 'unified';
+    const canvasW = isUnified ? PAGE_W * 2 : PAGE_W;
+    const canvasH = PAGE_H;
+
     // Sync canvas image ONLY when spread switches or external undo/clear changed drawingDataUrl
     useEffect(() => {
+      const compositeKey = `${drawingDataUrl || ''}|${legacyRightDrawingDataUrl || ''}`;
       if (
-        drawingDataUrl !== undefined &&
-        drawingDataUrl === lastCommittedUrlRef.current
+        (drawingDataUrl !== undefined || legacyRightDrawingDataUrl !== undefined) &&
+        compositeKey === lastCommittedUrlRef.current
       ) {
         return;
       }
-      lastCommittedUrlRef.current = drawingDataUrl;
+      lastCommittedUrlRef.current = compositeKey;
 
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
-      if (!drawingDataUrl) {
-        ctx.clearRect(0, 0, PAGE_W, PAGE_H);
+      if (!drawingDataUrl && !legacyRightDrawingDataUrl) {
+        ctx.clearRect(0, 0, canvasW, canvasH);
         return;
       }
 
-      const img = new Image();
-      img.onload = () => {
-        ctx.clearRect(0, 0, PAGE_W, PAGE_H);
-        ctx.drawImage(img, 0, 0, PAGE_W, PAGE_H);
+      let cancelled = false;
+      ctx.clearRect(0, 0, canvasW, canvasH);
+
+      if (isUnified) {
+        // Support both new unified full-sheet drawings AND legacy left/right split drawings
+        if (drawingDataUrl) {
+          const leftImg = new Image();
+          leftImg.onload = () => {
+            if (cancelled) return;
+            const isLegacyHalf =
+              Boolean(legacyRightDrawingDataUrl) || leftImg.width <= leftImg.height * 1.15;
+            if (isLegacyHalf) {
+              ctx.drawImage(leftImg, 0, 0, canvasW / 2, canvasH);
+            } else {
+              ctx.drawImage(leftImg, 0, 0, canvasW, canvasH);
+            }
+          };
+          leftImg.src = drawingDataUrl;
+        }
+        if (legacyRightDrawingDataUrl) {
+          const rightImg = new Image();
+          rightImg.onload = () => {
+            if (cancelled) return;
+            ctx.drawImage(rightImg, canvasW / 2, 0, canvasW / 2, canvasH);
+          };
+          rightImg.src = legacyRightDrawingDataUrl;
+        }
+      } else if (drawingDataUrl) {
+        const img = new Image();
+        img.onload = () => {
+          if (cancelled) return;
+          ctx.clearRect(0, 0, canvasW, canvasH);
+          ctx.drawImage(img, 0, 0, canvasW, canvasH);
+        };
+        img.src = drawingDataUrl;
+      }
+      return () => {
+        cancelled = true;
       };
-      img.src = drawingDataUrl;
-    }, [spreadId, drawingDataUrl]);
+    }, [spreadId, drawingDataUrl, legacyRightDrawingDataUrl, isUnified, canvasW, canvasH]);
 
     const getCanvasPoint = (e: React.PointerEvent) => {
       const canvas = canvasRef.current;
       if (!canvas) return { x: 0, y: 0 };
       const rect = canvas.getBoundingClientRect();
       return {
-        x: ((e.clientX - rect.left) / rect.width) * PAGE_W,
-        y: ((e.clientY - rect.top) / rect.height) * PAGE_H,
+        x: ((e.clientX - rect.left) / rect.width) * canvasW,
+        y: ((e.clientY - rect.top) / rect.height) * canvasH,
       };
     };
 
@@ -4910,7 +5866,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           4 * resScale,
           Math.max(1.5, brush.size * 0.9) * resScale * 0.72
         );
-        const eraserDiameterPagePx = Math.max(10, eraseRadiusCanvas * 2 * (baseW / PAGE_W));
+        const eraserDiameterPagePx = Math.max(10, eraseRadiusCanvas * 2 * (baseW / canvasW));
         const eraserDiameterScreenPx = eraserDiameterPagePx * zoomScale;
         const isSoft = brush.softness > 35;
 
@@ -4918,10 +5874,30 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         const stepPx = Math.max(3, eraserDiameterScreenPx * 0.35);
         const steps = Math.max(1, Math.min(48, Math.ceil(distScreen / stepPx)));
 
+        // Protect all UI buttons, toolbars, option menus, and wardrobes from ever being erased!
+        const isPointOverUiControl = (cx: number, cy: number): boolean => {
+          if (typeof document === 'undefined' || !document.elementsFromPoint) return false;
+          const stack = document.elementsFromPoint(cx, cy);
+          for (const node of stack) {
+            if (!(node instanceof HTMLElement)) continue;
+            if (
+              node.closest(
+                'button, input, textarea, select, [role="button"], [data-ui-control="true"], [data-studio-dock="true"]'
+              )
+            ) {
+              return true;
+            }
+          }
+          return false;
+        };
+        if (isPointOverUiControl(x1, y1) || isPointOverUiControl(x2, y2)) {
+          return;
+        }
+
         let touchedAny = false;
 
         for (const el of elements) {
-          if (el.locked || isPermanentElement(el)) continue;
+          if (el.locked || isPermanentElement(el) || el.type === 'wardrobe') continue;
           const isNoteEl = el.type === 'text' || el.type === 'pattern-note';
           if (isNoteEl && !layerVisibility.notes) continue;
           if (!isNoteEl && !layerVisibility.images) continue;
@@ -5032,6 +6008,8 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
       const resScale = PAGE_W / 460;
       const alpha = Math.max(0.05, Math.min(1, brush.opacity / 100));
@@ -5078,197 +6056,55 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         return;
       }
 
-      // Makeup Powder Brush (Tizas): ultra-soft, airy, buildable cosmetic facial brush sweep
-      const isMakeupChalk =
-        brush.category === 'tizas' ||
-        brush.preset === 'tiza-suave' ||
-        brush.preset === 'tiza-pastel' ||
-        brush.preset === 'tiza-gruesa' ||
-        brush.preset === 'tiza-velo' ||
-        brush.preset === 'difuminador' ||
-        brush.preset === 'carboncillo';
-
-      if (isMakeupChalk) {
-        const pigmentHex = brush.preset === 'carboncillo' ? '#36312d' : brush.color;
-        const [r, g, b] = hexToRgbTuple(pigmentHex);
-        const softNorm = Math.max(0.35, Math.min(1, brush.softness / 100));
-
-        const radiusMult =
-          brush.preset === 'tiza-gruesa'
-            ? 1.28
-            : brush.preset === 'difuminador'
-              ? 1.18
-              : brush.preset === 'tiza-velo'
-                ? 1.12
-                : 0.96;
-        const outerR = Math.max(9 * resScale, size * radiusMult * (0.72 + softNorm * 0.45));
-
-        const presetStrength =
-          brush.preset === 'difuminador'
-            ? 0.026
-            : brush.preset === 'tiza-velo'
-              ? 0.032
-              : brush.preset === 'tiza-pastel'
-                ? 0.038
-                : brush.preset === 'tiza-gruesa'
-                  ? 0.044
-                  : brush.preset === 'carboncillo'
-                    ? 0.048
-                    : 0.04;
-
-        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-        const stepSize = Math.max(2.2 * resScale, outerR * 0.2);
-        const steps = Math.max(1, Math.min(36, Math.ceil(dist / stepSize)));
-        const stampAlpha = Math.min(0.14, alpha * presetStrength);
-
-        for (let s = 0; s <= steps; s++) {
-          const t = steps === 0 ? 1 : s / steps;
-          const cx = p1.x + (p2.x - p1.x) * t;
-          const cy = p1.y + (p2.y - p1.y) * t;
-
-          // Primary silky feathered powder dome (zero hard edge)
-          const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, outerR);
-          grad.addColorStop(0, `rgba(${r},${g},${b},${stampAlpha.toFixed(4)})`);
-          grad.addColorStop(0.36, `rgba(${r},${g},${b},${(stampAlpha * 0.56).toFixed(4)})`);
-          grad.addColorStop(0.7, `rgba(${r},${g},${b},${(stampAlpha * 0.18).toFixed(4)})`);
-          grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Subtle airy micro-bristle powder veil for organic cosmetic softness
-          for (let k = 0; k < 2; k++) {
-            const angle = Math.random() * Math.PI * 2;
-            const offsetDist = Math.random() * outerR * 0.32;
-            const sx = cx + Math.cos(angle) * offsetDist;
-            const sy = cy + Math.sin(angle) * offsetDist;
-            const subR = outerR * (0.45 + Math.random() * 0.25);
-            const subA = stampAlpha * 0.42;
-            const subGrad = ctx.createRadialGradient(sx, sy, 0, sx, sy, subR);
-            subGrad.addColorStop(0, `rgba(${r},${g},${b},${subA.toFixed(4)})`);
-            subGrad.addColorStop(0.6, `rgba(${r},${g},${b},${(subA * 0.25).toFixed(4)})`);
-            subGrad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-            ctx.fillStyle = subGrad;
-            ctx.beginPath();
-            ctx.arc(sx, sy, subR, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-        ctx.restore();
-        return;
-      }
-
-      // Fine Acrylic Precision Brushes (Pinceles): slender, tapered, silky smooth acrylic strokes
-      const [r, g, b] = hexToRgbTuple(brush.color);
+      // Hyperrealistic Fine-Art Texture Brushes (Pincel) & Pixel-Aware Blenders (Difuminados)
       const now = performance.now();
       const dt = Math.max(4, now - (lastStrokeTimeRef.current || now));
       lastStrokeTimeRef.current = now;
       const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-      const velocity = dist / dt; // px per ms
-
-      const fineMultiplier =
-        brush.preset === 'pluma-fina'
-          ? 0.18
-          : brush.preset === 'acrilico-detalle'
-            ? 0.24
-            : brush.preset === 'hilo-crochet'
-              ? 0.26
-              : brush.preset === 'acrilico-fino'
-                ? 0.3
-                : brush.preset === 'acuarela'
-                  ? 0.36
-                  : 0.34; // acrilico-satinado
-
-      const minFineWidth =
-        brush.preset === 'pluma-fina' ? 0.9 * resScale : 1.2 * resScale;
-      const targetBase = Math.max(minFineWidth, size * fineMultiplier);
-      // Gentle artistic velocity taper (faster flicks gracefully narrow the acrylic tip)
-      const taperFactor = Math.max(0.68, Math.min(1.12, 1.08 - velocity * 0.16));
-      const targetWidth = targetBase * taperFactor;
-      const prevW = smoothWidthRef.current || targetWidth;
-      const strokeW = prevW * 0.65 + targetWidth * 0.35;
-      smoothWidthRef.current = strokeW;
-
-      const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      const velocity = dist / dt;
+      if (!hyperrealStrokeRef.current) {
+        hyperrealStrokeRef.current = createStrokeState();
+      }
       const fromPt = prevMidRef.current || p1;
-      const isSingleTap = p1.x === p2.x && p1.y === p2.y;
-
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      if (brush.preset === 'hilo-crochet') {
-        ctx.setLineDash([Math.max(5 * resScale, strokeW * 2.2), Math.max(4 * resScale, strokeW * 1.6)]);
-      } else {
-        ctx.setLineDash([]);
-      }
-
-      const acrylicAlpha =
-        brush.preset === 'acuarela'
-          ? alpha * 0.38
-          : brush.preset === 'acrilico-satinado'
-            ? alpha * 0.78
-            : alpha * 0.88;
-
-      const strokeCurve = (
-        offsetX: number,
-        offsetY: number,
-        widthPx: number,
-        a: number
-      ) => {
-        ctx.strokeStyle = `rgba(${r},${g},${b},${Math.max(0.02, Math.min(1, a)).toFixed(3)})`;
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.lineWidth = Math.max(0.75, widthPx);
-        if (isSingleTap) {
-          ctx.beginPath();
-          ctx.arc(p1.x + offsetX, p1.y + offsetY, Math.max(0.6, widthPx / 2), 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.beginPath();
-          ctx.moveTo(fromPt.x + offsetX, fromPt.y + offsetY);
-          ctx.quadraticCurveTo(p1.x + offsetX, p1.y + offsetY, mid.x + offsetX, mid.y + offsetY);
-          ctx.stroke();
-        }
-      };
-
-      // Delicate satin acrylic edge sheen (controlled & subtle, never bloated)
-      if (brush.softness > 15 && brush.preset !== 'hilo-crochet') {
-        const sheenSpread = strokeW * (1.28 + (brush.softness / 100) * 0.35);
-        strokeCurve(0, 0, sheenSpread, acrylicAlpha * 0.14);
-      }
-
-      // Main crisp fine acrylic stroke
-      strokeCurve(0, 0, strokeW, acrylicAlpha);
-
-      // Subtle micro-bristle acrylic filaments on fine acrylic brushes
-      if (
-        !isSingleTap &&
-        dist > 0.5 &&
-        (brush.preset === 'acrilico-fino' ||
-          brush.preset === 'acrilico-detalle' ||
-          brush.preset === 'acrilico-satinado')
-      ) {
-        const nx = -(p2.y - p1.y) / dist;
-        const ny = (p2.x - p1.x) / dist;
-        const bristleShift = strokeW * 0.28;
-        strokeCurve(nx * bristleShift, ny * bristleShift, strokeW * 0.42, acrylicAlpha * 0.28);
-        strokeCurve(-nx * bristleShift, -ny * bristleShift, strokeW * 0.36, acrylicAlpha * 0.2);
-      }
-
-      prevMidRef.current = mid;
+      const { nextMid } = drawHyperrealStrokeSegment(
+        ctx,
+        canvas,
+        p1,
+        p2,
+        fromPt,
+        brush,
+        resScale,
+        velocity,
+        hyperrealStrokeRef.current
+      );
+      prevMidRef.current = nextMid;
       ctx.restore();
     };
 
     const handleCanvasPointerDown = (e: React.PointerEvent) => {
       if (!e.isPrimary || e.button === 1) return;
       if (activeTool === 'draw' || activeTool === 'eraser') {
+        // Never allow the eraser or brush to intercept clicks on buttons, toolbars, or interactive option controls
+        if (typeof document !== 'undefined' && document.elementsFromPoint) {
+          const hitStack = document.elementsFromPoint(e.clientX, e.clientY);
+          const overControl = hitStack.some(
+            (n) =>
+              n instanceof HTMLElement &&
+              Boolean(
+                n.closest(
+                  'button, input, textarea, select, [role="button"], [data-ui-control="true"], [data-studio-dock="true"]'
+                )
+              )
+          );
+          if (overControl) return;
+        }
         e.stopPropagation();
         isDrawingRef.current = true;
         const pt = getCanvasPoint(e);
         lastPosRef.current = pt;
         prevMidRef.current = pt;
         lastStrokeTimeRef.current = performance.now();
-        smoothWidthRef.current = 0;
+        hyperrealStrokeRef.current = createStrokeState();
         lastClientPosRef.current = { x: e.clientX, y: e.clientY };
 
         if (activeTool === 'eraser') {
@@ -5298,8 +6134,31 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
       } else if (activeTool !== 'draw' && activeTool !== 'eraser') {
         onSelectElement(null);
         onEditText(null);
+        setGroup(new Set());
+        if (activeTool === 'select' && e.button === 0 && e.isPrimary && e.pointerType !== 'touch') {
+          marqueeStart.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
       }
     };
+
+    function unifiedX(el: PageElement) {
+      return (el.side === 'right' ? 50 : 0) + el.x * .5;
+    }
+
+    function groupPosition(el: PageElement, pending: { x: number; y: number }) {
+      const origin = dragElRef.current;
+      if (!origin) return { x: unifiedX(el), y: el.y };
+      return { x: unifiedX(el) + pending.x - origin.origXPct, y: el.y + pending.y - origin.origYPct };
+    }
+
+    function elementOverride(el: PageElement) {
+      if (!liveTransform) return undefined;
+      if (groupDrag.current.some((member) => member.id === el.id)) {
+        return { ...groupPosition(el, liveTransform), width: el.width };
+      }
+      return liveTransform.id === el.id ? liveTransform : undefined;
+    }
 
     const updateDraggedTransform = useCallback(
       (clientX: number, clientY: number, shiftKey: boolean) => {
@@ -5355,12 +6214,16 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
             }
           }
           const rawXPct = origXPct + ((clientX - startX) / rect.width) * 100;
-          const minX = side === 'right' ? -96 : 2;
-          const maxX = side === 'left' ? 184 : 84;
+          const rawYPct = origYPct + ((clientY - startY) / rect.height) * 100;
+          const members = groupDrag.current;
+          const xs = members.map((el) => unifiedX(el) - origXPct);
+          const ys = members.map((el) => el.y - origYPct);
+          const minX = isUnified ? 1 : side === 'right' ? -96 : 2;
+          const maxX = isUnified ? 95 : side === 'left' ? 184 : 84;
           nextTransform = {
             id,
-            x: Math.max(minX, Math.min(maxX, rawXPct)),
-            y: Math.max(2, Math.min(88, origYPct + ((clientY - startY) / rect.height) * 100)),
+            x: Math.max(minX - Math.min(0, ...xs), Math.min(maxX - Math.max(0, ...xs), rawXPct)),
+            y: Math.max(2 - Math.min(0, ...ys), Math.min(88 - Math.max(0, ...ys), rawYPct)),
             width: origWidth,
           };
         } else {
@@ -5394,7 +6257,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           4 * resScale,
           Math.max(1.5, brush.size * 0.9) * resScale * 0.72
         );
-        const diameterPagePx = Math.max(10, eraseRadiusCanvas * 2 * (baseW / PAGE_W));
+        const diameterPagePx = Math.max(10, eraseRadiusCanvas * 2 * (baseW / canvasW));
         const node = eraserCursorRef.current;
         node.style.display = 'block';
         node.style.left = `${x}px`;
@@ -5429,7 +6292,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         isDrawingRef.current = false;
         lastPosRef.current = null;
         prevMidRef.current = null;
-        smoothWidthRef.current = 0;
+        hyperrealStrokeRef.current = null;
         lastClientPosRef.current = null;
 
         if (eraseRafRef.current !== null) {
@@ -5438,7 +6301,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         }
 
         const dataUrl = canvasRef.current.toDataURL('image/png');
-        lastCommittedUrlRef.current = dataUrl;
+        lastCommittedUrlRef.current = `${dataUrl}|`;
 
         if (eraseDirtyRef.current) {
           eraseDirtyRef.current = false;
@@ -5464,14 +6327,38 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
       const pending = liveTransformRef.current;
       const activeDrag = dragElRef.current;
       if (activeDrag && pending) {
-        if (activeDrag.mode === 'drag' && pageRef.current) {
+        if (groupDrag.current.length > 1) {
+          onMoveElements(new Map(groupDrag.current.map((el) => {
+            const point = groupPosition(el, pending);
+            const side = point.x < 50 ? 'left' : 'right';
+            return [el.id, { side, x: (point.x - (side === 'right' ? 50 : 0)) * 2, y: point.y }];
+          })));
+        } else if (isUnified) {
+          if (activeDrag.mode === 'drag') {
+            const clampedX = Math.max(1, Math.min(95, pending.x));
+            const finalSide: 'left' | 'right' = clampedX < 50 ? 'left' : 'right';
+            const finalX = finalSide === 'left' ? clampedX * 2 : (clampedX - 50) * 2;
+            onUpdateElement(pending.id, {
+              side: finalSide,
+              x: finalX,
+              y: pending.y,
+              width: pending.width,
+            });
+          } else {
+            onUpdateElement(pending.id, {
+              y: pending.y,
+              width: pending.width,
+              ...(pending.rotation !== undefined ? { rotation: pending.rotation } : {}),
+            });
+          }
+        } else if (activeDrag.mode === 'drag' && pageRef.current) {
           const originRect = pageRef.current.getBoundingClientRect();
           const siblingSide: 'left' | 'right' = side === 'left' ? 'right' : 'left';
           const siblingEl = pageRef.current.parentElement?.querySelector(
             `[data-page-side="${siblingSide}"]`
           ) as HTMLElement | null;
 
-          let finalSide: 'left' | 'right' = side;
+          let finalSide: 'left' | 'right' = side === 'right' ? 'right' : 'left';
           let finalX = Math.max(2, Math.min(84, pending.x));
 
           if (siblingEl) {
@@ -5511,9 +6398,10 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         }
       }
       dragElRef.current = null;
+      groupDrag.current = [];
       liveTransformRef.current = null;
       setLiveTransform(null);
-    }, [onSaveDrawing, onCommitEraseResults, onUpdateElement, side]);
+    }, [onSaveDrawing, onCommitEraseResults, onUpdateElement, onMoveElements, side, isUnified]);
 
     useEffect(() => {
       const onWindowMove = (e: PointerEvent) => {
@@ -5537,7 +6425,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     const handleStartDragElement = useCallback(
       (el: PageElement, e: React.PointerEvent) => {
         if (
-          el.type === 'wardrobe' ||
+          e.button !== 0 || !e.isPrimary || el.type === 'wardrobe' ||
           activeTool === 'draw' ||
           activeTool === 'eraser' ||
           activeTool === 'eyedropper'
@@ -5545,23 +6433,33 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           return;
         }
         e.stopPropagation();
-        onSelectElement(el.id);
+        const draggingGroup = isUnified && activeTool === 'select' && group.has(el.id);
+        groupDrag.current = draggingGroup ? elements.filter((item) => !item.locked && group.has(item.id)) : [];
+        if (!draggingGroup) {
+          setGroup(new Set());
+          onSelectElement(el.id);
+        }
         if (el.locked) return;
         if (editingTextId !== el.id) {
+          const startXPct = isUnified
+            ? el.side === 'right'
+              ? 50 + el.x * 0.5
+              : el.x * 0.5
+            : el.x;
           dragElRef.current = {
             mode: 'drag',
             id: el.id,
             elementType: el.type,
             startX: e.clientX,
             startY: e.clientY,
-            origXPct: el.x,
+            origXPct: startXPct,
             origYPct: el.y,
             origWidth: el.width,
             hasMoved: false,
           };
         }
       },
-      [activeTool, onSelectElement, editingTextId]
+      [activeTool, onSelectElement, editingTextId, isUnified, group, elements]
     );
 
     const handleStartResizeElement = useCallback(
@@ -5570,18 +6468,23 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         e.preventDefault();
         onSelectElement(el.id);
         if (el.locked) return;
+        const startXPct = isUnified
+          ? el.side === 'right'
+            ? 50 + el.x * 0.5
+            : el.x * 0.5
+          : el.x;
         dragElRef.current = {
           mode: 'resize',
           id: el.id,
           elementType: el.type,
           startX: e.clientX,
           startY: e.clientY,
-          origXPct: el.x,
+          origXPct: startXPct,
           origYPct: el.y,
           origWidth: el.width,
         };
       },
-      [onSelectElement]
+      [onSelectElement, isUnified]
     );
 
     const handleStartRotateElement = useCallback(
@@ -5595,13 +6498,18 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           ?.getBoundingClientRect();
         const centerX = box ? box.left + box.width / 2 : e.clientX;
         const centerY = box ? box.top + box.height / 2 : e.clientY + 40;
+        const startXPct = isUnified
+          ? el.side === 'right'
+            ? 50 + el.x * 0.5
+            : el.x * 0.5
+          : el.x;
         dragElRef.current = {
           mode: 'rotate',
           id: el.id,
           elementType: el.type,
           startX: e.clientX,
           startY: e.clientY,
-          origXPct: el.x,
+          origXPct: startXPct,
           origYPct: el.y,
           origWidth: el.width,
           centerX,
@@ -5632,9 +6540,9 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     const paperBgClass = !layerVisibility.background
       ? ''
       : paperStyle === 'grid'
-        ? 'parchment-grid'
+        ? 'cutting-mat-grid'
         : paperStyle === 'dots'
-          ? 'parchment-dots'
+          ? 'cutting-mat-dots'
           : '';
 
     const visibleElements = elements.filter((el) => {
@@ -5663,8 +6571,15 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         ref={pageRef}
         data-page-side={side}
         onPointerDown={handlePagePointerDown}
-        onPointerMove={handleCanvasPointerMove}
-        onPointerUp={handleCanvasPointerUp}
+        onPointerMove={(e) => {
+          updateMarquee(e);
+          handleCanvasPointerMove(e);
+        }}
+        onPointerUp={(e) => {
+          updateMarquee(e, true);
+          handleCanvasPointerUp();
+        }}
+        onLostPointerCapture={() => { marqueeStart.current = null; setMarquee(null); }}
         onPointerCancel={handleCanvasPointerUp}
         onTouchStart={(e) => {
           if (e.touches.length >= 2 && isDrawingRef.current) {
@@ -5683,7 +6598,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
             eraserCursorRef.current.style.display = 'none';
           }
         }}
-        className={`relative ${pageSizeClass} parchment-page ${paperBgClass} overflow-visible ${
+        className={`relative ${pageSizeClass} cutting-mat-page ${paperBgClass} overflow-visible ${
           liveTransform ? 'z-30' : ''
         } ${
           activeTool === 'draw' || activeTool === 'eyedropper'
@@ -5695,73 +6610,136 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
                 : 'cursor-default'
         }`}
       >
-        {/* Clipped Paper Decorations & Full-Perimeter cm Rulers (Side 25cm + Top & Bottom 20cm) */}
+        {/* Clipped Paper Decorations & Full-Perimeter cm Rulers (Continuous 40cm Horizontal + 25cm Vertical on Unified Sheet) */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          {/* Outer Top & Bottom Corner Caps joining vertical & horizontal rulers */}
-          <div
-            className={`pointer-events-none absolute top-0 ${
-              side === 'left' ? 'left-0 border-r' : 'right-0 border-l'
-            } w-7 h-6 border-b border-[#a37846]/45 bg-[#f4e2bc]/45 flex items-center justify-center`}
-          >
-            <span className="text-[7.5px] font-mono-tab font-semibold text-[#5e3a18]">cm</span>
-          </div>
-          <div
-            className={`pointer-events-none absolute bottom-0 ${
-              side === 'left' ? 'left-0 border-r' : 'right-0 border-l'
-            } w-7 h-6 border-t border-[#a37846]/45 bg-[#f4e2bc]/45 flex items-center justify-center`}
-          >
-            <span className="text-[7.5px] font-mono-tab font-semibold text-[#5e3a18]">cm</span>
-          </div>
-
-          {/* Top Horizontal 20cm Ruler */}
-          <div
-            className={`pointer-events-none absolute top-0 ${
-              side === 'left' ? 'left-7 right-0' : 'left-0 right-7'
-            } h-6 border-b border-[#a37846]/45 bg-[#f4e2bc]/35 flex items-end justify-between px-2`}
-          >
-            {Array.from({ length: 20 }, (_, i) => i + 1).map((cm) => (
-              <div key={cm} className="flex flex-col items-center justify-end gap-0.5 leading-none">
-                <span className="text-[7.5px] font-mono-tab text-[#5e3a18]/90">{cm}</span>
-                <span className="w-px h-1.5 bg-[#6e4a26]/70" />
+          {isUnified ? (
+            <>
+              {/* All 4 Corner Caps */}
+              <div className="pointer-events-none absolute top-0 left-0 w-7 h-6 border-r border-b border-[#956438]/40 bg-[#ba8954]/75 flex items-center justify-center">
+                <span className="text-[7.5px] font-mono-tab font-semibold text-[#482a13]">cm</span>
               </div>
-            ))}
-          </div>
-
-          {/* Bottom Horizontal 20cm Ruler */}
-          <div
-            className={`pointer-events-none absolute bottom-0 ${
-              side === 'left' ? 'left-7 right-0' : 'left-0 right-7'
-            } h-6 border-t border-[#a37846]/45 bg-[#f4e2bc]/35 flex items-start justify-between px-2`}
-          >
-            {Array.from({ length: 20 }, (_, i) => i + 1).map((cm) => (
-              <div key={cm} className="flex flex-col items-center justify-start gap-0.5 leading-none">
-                <span className="w-px h-1.5 bg-[#6e4a26]/70" />
-                <span className="text-[7.5px] font-mono-tab text-[#5e3a18]/90">{cm}</span>
+              <div className="pointer-events-none absolute top-0 right-0 w-7 h-6 border-l border-b border-[#956438]/40 bg-[#ba8954]/75 flex items-center justify-center">
+                <span className="text-[7.5px] font-mono-tab font-semibold text-[#482a13]">cm</span>
               </div>
-            ))}
-          </div>
+              <div className="pointer-events-none absolute bottom-0 left-0 w-7 h-6 border-r border-t border-[#956438]/40 bg-[#ba8954]/75 flex items-center justify-center">
+                <span className="text-[7.5px] font-mono-tab font-semibold text-[#482a13]">cm</span>
+              </div>
+              <div className="pointer-events-none absolute bottom-0 right-0 w-7 h-6 border-l border-t border-[#956438]/40 bg-[#ba8954]/75 flex items-center justify-center">
+                <span className="text-[7.5px] font-mono-tab font-semibold text-[#482a13]">cm</span>
+              </div>
 
-          {/* Outer Vertical 25cm Ruler */}
-          {side === 'left' ? (
-            <div className="pointer-events-none absolute top-6 bottom-6 left-0 w-7 border-r border-[#a37846]/45 flex flex-col justify-between py-2 pl-1 text-left bg-[#f4e2bc]/35">
-              {Array.from({ length: 25 }, (_, i) => i + 1).map((cm) => (
-                <div key={cm} className="flex items-center justify-start gap-1 leading-none">
-                  <span className="text-[7.5px] font-mono-tab text-[#5e3a18]/90">{cm}</span>
-                  <span className="w-1.5 h-px bg-[#6e4a26]/70" />
-                </div>
-              ))}
-            </div>
+              {/* Continuous Top Horizontal 40cm Ruler */}
+              <div className="pointer-events-none absolute top-0 left-7 right-7 h-6 border-b border-[#956438]/40 bg-[#ba8954]/65 flex items-end justify-between px-2">
+                {Array.from({ length: 40 }, (_, i) => i + 1).map((cm) => (
+                  <div key={cm} className="flex flex-col items-center justify-end gap-0.5 leading-none">
+                    <span className="text-[7px] font-mono-tab text-[#482a13]/90">{cm}</span>
+                    <span className="w-px h-1.5 bg-[#724325]/70" />
+                  </div>
+                ))}
+              </div>
+
+              {/* Continuous Bottom Horizontal 40cm Ruler */}
+              <div className="pointer-events-none absolute bottom-0 left-7 right-7 h-6 border-t border-[#956438]/40 bg-[#ba8954]/65 flex items-start justify-between px-2">
+                {Array.from({ length: 40 }, (_, i) => i + 1).map((cm) => (
+                  <div key={cm} className="flex flex-col items-center justify-start gap-0.5 leading-none">
+                    <span className="w-px h-1.5 bg-[#724325]/70" />
+                    <span className="text-[7px] font-mono-tab text-[#482a13]/90">{cm}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Left & Right Vertical 25cm Rulers */}
+              <div className="pointer-events-none absolute top-6 bottom-6 left-0 w-7 border-r border-[#956438]/40 flex flex-col justify-between py-2 pl-1 text-left bg-[#ba8954]/65">
+                {Array.from({ length: 25 }, (_, i) => i + 1).map((cm) => (
+                  <div key={cm} className="flex items-center justify-start gap-1 leading-none">
+                    <span className="text-[7.5px] font-mono-tab text-[#482a13]/90">{cm}</span>
+                    <span className="w-1.5 h-px bg-[#724325]/70" />
+                  </div>
+                ))}
+              </div>
+              <div className="pointer-events-none absolute top-6 bottom-6 right-0 w-7 border-l border-[#956438]/40 flex flex-col justify-between py-2 pr-1 text-right bg-[#ba8954]/65">
+                {Array.from({ length: 25 }, (_, i) => i + 1).map((cm) => (
+                  <div key={cm} className="flex items-center justify-end gap-1 leading-none">
+                    <span className="w-1.5 h-px bg-[#724325]/70" />
+                    <span className="text-[7.5px] font-mono-tab text-[#482a13]/90">{cm}</span>
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
-            <div className="pointer-events-none absolute top-6 bottom-6 right-0 w-7 border-l border-[#a37846]/45 flex flex-col justify-between py-2 pr-1 text-right bg-[#f4e2bc]/35">
-              {Array.from({ length: 25 }, (_, i) => i + 1).map((cm) => (
-                <div key={cm} className="flex items-center justify-end gap-1 leading-none">
-                  <span className="w-1.5 h-px bg-[#6e4a26]/70" />
-                  <span className="text-[7.5px] font-mono-tab text-[#5e3a18]/90">{cm}</span>
+            <>
+              {/* Outer Top & Bottom Corner Caps joining vertical & horizontal rulers */}
+              <div
+                className={`pointer-events-none absolute top-0 ${
+                  side === 'left' ? 'left-0 border-r' : 'right-0 border-l'
+                } w-7 h-6 border-b border-[#956438]/40 bg-[#ba8954]/75 flex items-center justify-center`}
+              >
+                <span className="text-[7.5px] font-mono-tab font-semibold text-[#482a13]">cm</span>
+              </div>
+              <div
+                className={`pointer-events-none absolute bottom-0 ${
+                  side === 'left' ? 'left-0 border-r' : 'right-0 border-l'
+                } w-7 h-6 border-t border-[#956438]/40 bg-[#ba8954]/75 flex items-center justify-center`}
+              >
+                <span className="text-[7.5px] font-mono-tab font-semibold text-[#482a13]">cm</span>
+              </div>
+
+              {/* Top Horizontal 20cm Ruler */}
+              <div
+                className={`pointer-events-none absolute top-0 ${
+                  side === 'left' ? 'left-7 right-0' : 'left-0 right-7'
+                } h-6 border-b border-[#956438]/40 bg-[#ba8954]/65 flex items-end justify-between px-2`}
+              >
+                {Array.from({ length: 20 }, (_, i) => i + 1).map((cm) => (
+                  <div key={cm} className="flex flex-col items-center justify-end gap-0.5 leading-none">
+                    <span className="text-[7.5px] font-mono-tab text-[#482a13]/90">{cm}</span>
+                    <span className="w-px h-1.5 bg-[#724325]/70" />
+                  </div>
+                ))}
+              </div>
+
+              {/* Bottom Horizontal 20cm Ruler */}
+              <div
+                className={`pointer-events-none absolute bottom-0 ${
+                  side === 'left' ? 'left-7 right-0' : 'left-0 right-7'
+                } h-6 border-t border-[#956438]/40 bg-[#ba8954]/65 flex items-start justify-between px-2`}
+              >
+                {Array.from({ length: 20 }, (_, i) => i + 1).map((cm) => (
+                  <div key={cm} className="flex flex-col items-center justify-start gap-0.5 leading-none">
+                    <span className="w-px h-1.5 bg-[#724325]/70" />
+                    <span className="text-[7.5px] font-mono-tab text-[#482a13]/90">{cm}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Outer Vertical 25cm Ruler */}
+              {side === 'left' ? (
+                <div className="pointer-events-none absolute top-6 bottom-6 left-0 w-7 border-r border-[#956438]/40 flex flex-col justify-between py-2 pl-1 text-left bg-[#ba8954]/65">
+                  {Array.from({ length: 25 }, (_, i) => i + 1).map((cm) => (
+                    <div key={cm} className="flex items-center justify-start gap-1 leading-none">
+                      <span className="text-[7.5px] font-mono-tab text-[#482a13]/90">{cm}</span>
+                      <span className="w-1.5 h-px bg-[#724325]/70" />
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              ) : (
+                <div className="pointer-events-none absolute top-6 bottom-6 right-0 w-7 border-l border-[#956438]/40 flex flex-col justify-between py-2 pr-1 text-right bg-[#ba8954]/65">
+                  {Array.from({ length: 25 }, (_, i) => i + 1).map((cm) => (
+                    <div key={cm} className="flex items-center justify-end gap-1 leading-none">
+                      <span className="w-1.5 h-px bg-[#724325]/70" />
+                      <span className="text-[7.5px] font-mono-tab text-[#482a13]/90">{cm}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
+
+        {marquee && (
+          <div aria-hidden="true" className="pointer-events-none absolute z-[31] border border-[#7d4d2d] bg-[#a5744c]/20"
+            style={{ left: `${marquee.x}%`, top: `${marquee.y}%`, width: `${marquee.width}%`, height: `${marquee.height}%` }} />
+        )}
 
         {/* Imágenes / Maniquíes / Stickers / Figuras Layer */}
         <div
@@ -5773,11 +6751,13 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
               key={el.id}
               el={el}
               isSelected={el.id === selectedElementId}
+              isGroupSelected={activeTool === 'select' && group.has(el.id)}
               isEditing={el.id === editingTextId}
               isDrawLocked={isDrawLocked}
+              unifiedSheet={isUnified}
               isMatting={mattingElementId === el.id}
               mattingProgress={mattingElementId === el.id ? mattingProgress : 0}
-              liveOverride={liveTransform?.id === el.id ? liveTransform : undefined}
+              liveOverride={elementOverride(el)}
               liveEraseStrokes={liveEraseMap[el.id]}
               onStartDrag={handleStartDragElement}
               onStartResize={handleStartResizeElement}
@@ -5797,8 +6777,8 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         {/* Drawing Canvas Layer */}
         <canvas
           ref={canvasRef}
-          width={PAGE_W}
-          height={PAGE_H}
+          width={canvasW}
+          height={canvasH}
           onPointerDown={handleCanvasPointerDown}
           style={{ zIndex: getLayerZ('drawing') }}
           className={`absolute inset-0 w-full h-full touch-none transition-opacity ${
@@ -5832,9 +6812,14 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
               key={el.id}
               el={el}
               isSelected={el.id === selectedElementId}
+              isGroupSelected={activeTool === 'select' && group.has(el.id)}
               isEditing={el.id === editingTextId}
               isDrawLocked={isDrawLocked}
-              liveOverride={liveTransform?.id === el.id ? liveTransform : undefined}
+              unifiedSheet={isUnified}
+              isReadMode={activeTool === 'read'}
+              isReadingThis={readerElementId === el.id}
+              isReadingPlaying={readerElementId === el.id && readerIsPlaying}
+              liveOverride={elementOverride(el)}
               liveEraseStrokes={liveEraseMap[el.id]}
               onStartDrag={handleStartDragElement}
               onStartResize={handleStartResizeElement}
@@ -5843,6 +6828,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
               onUpdateElement={onUpdateElement}
               onDeleteElement={onDeleteElement}
               onToggleLockElement={onToggleLockElement}
+              onReadElement={onReadElement}
               onEditTextDone={handleEditTextDone}
             />
           ))}
@@ -5872,12 +6858,12 @@ function parseRgbToHex(cssColor: string | null | undefined): string | null {
   const r = Number(m[1]);
   const g = Number(m[2]);
   const b = Number(m[3]);
-  // Blend translucent fills/strokes against warm parchment (#FBF2DE)
+  // Blend translucent fills/strokes against Arena Dorada sheet (#E9C89C)
   if (alpha < 0.99) {
     return toHexColor(
-      r * alpha + 251 * (1 - alpha),
-      g * alpha + 242 * (1 - alpha),
-      b * alpha + 222 * (1 - alpha)
+      r * alpha + 233 * (1 - alpha),
+      g * alpha + 200 * (1 - alpha),
+      b * alpha + 156 * (1 - alpha)
     );
   }
   return toHexColor(r, g, b);

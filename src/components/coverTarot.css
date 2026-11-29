@@ -1,0 +1,64 @@
+.cover-tarot {
+  --image-unit: max(1cqw / 13.76, 1cqh / 7.68);
+  left: calc(50% + var(--image-unit));
+  top: calc(50% - 25 * var(--image-unit));
+  width: calc(170 * var(--image-unit));
+  height: calc(154 * var(--image-unit));
+  touch-action: none;
+}
+
+.cover-tarot-card {
+  position: absolute;
+  left: 50%;
+  bottom: 10%;
+  width: 48%;
+  aspect-ratio: 104 / 182;
+  border-radius: 5%;
+  border: 1px solid #c49853;
+  transform-origin: center 87%;
+  transform: translateX(-50%) translateX(var(--rest-x)) rotate(var(--rest-angle));
+  object-fit: fill;
+  filter: sepia(.58) saturate(.83) brightness(.82) drop-shadow(1px 3px 3px #241005b0);
+  transition: transform 330ms cubic-bezier(.2,.72,.25,1), filter 330ms ease;
+}
+
+.cover-tarot-card:nth-of-type(2) { --rest-x: -21%; --rest-angle: -20deg; --fan-x: -88%; --fan-angle: -27deg; }
+.cover-tarot-card:nth-of-type(3) { --rest-x: 0%; --rest-angle: -5deg; --fan-x: 0%; --fan-angle: -4deg; }
+.cover-tarot-card:nth-of-type(4) { --rest-x: 23%; --rest-angle: 10deg; --fan-x: 88%; --fan-angle: 20deg; }
+
+.cover-tarot:is(:hover, :focus-visible, [data-dragging='true']) .cover-tarot-card {
+  transform: translateX(-50%) translate(var(--fan-x), -24%) rotate(var(--fan-angle)) scale(1.06);
+  filter: sepia(.58) saturate(.85) brightness(.95) drop-shadow(3px 10px 5px #241005a3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cover-tarot .cover-tarot-card { transition: none; }
+}
+
+/* The cover overlays share the same source coordinates as the desk photograph. */
+.cover-book-hit {
+  --image-unit: max(100cqw / 1376, 100cqh / 768);
+  left: calc(50% + 77 * var(--image-unit));
+  top: calc(50% - 365 * var(--image-unit));
+  width: calc(479 * var(--image-unit));
+  height: calc(727 * var(--image-unit));
+}
+
+.cover-book-logo,
+.cover-book-yarn {
+  left: calc(267 * var(--image-unit));
+  transform: translate(-50%, -50%);
+}
+
+.cover-book-logo {
+  top: calc(531 * var(--image-unit));
+  width: calc(188 * var(--image-unit));
+}
+
+.cover-book-yarn {
+  top: calc(355 * var(--image-unit));
+  width: calc(106 * var(--image-unit));
+  height: calc(87 * var(--image-unit));
+  object-fit: fill;
+  filter: drop-shadow(0 3px 3px #2d120aa8);
+}
