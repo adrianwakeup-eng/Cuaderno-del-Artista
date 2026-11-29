@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState } from 'react';
+
+const names = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+const strings = [40, 45, 50, 55, 59, 64];
+const hzFormatter = new Intl.NumberFormat('es', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+export function formatGuitarFrequency(frequency: number) {
+  return `${hzFormatter.format(frequency)} Hz`;
+}
+
+function detectPitch(samples: Float32Array, rate: number, differences: Float32Array) {
+  const stride = 4;
+  const sampleRate = rate / stride;
+  const maxLag = Math.ceil(sampleRate / 65);
+  const minLag = Math.floor(sampleRate / 1200);
+  const length = Math.floor(samples.length / stride) - maxLag;
+  if (length < 1) return null;
+  let energy = 0;
+  for (let i = 0; i < length; i++) energy += samples[i * stride] ** 2;
+  if (energy / length < .00002) return null;
+
+  let total = 0;
+  for (let lag = 1; lag <= maxLag; lag++) {
+    let sum = 0;
+    for (let i = 0; i < length; i++) sum += (samples[i * stride] - samples[(i + lag) * stride]) ** 2;
+    total += sum;
+    differences[lag] = total ? sum * lag / total : 1;
+    if (lag > minLag + 1 && differences[lag - 1] < .16 && differences[lag] >= differences[lag - 1]) {
+      const left = differences[lag - 2];
+      const middle = differences[lag - 1];
+      const right = differences[lag];
+      const curvature = left - 2 * middle + right;
+      return sampleRate / (lag - 1 + (curvature ? .5 * (left - right) / curvature : 0));
+    }
+  }
+  return null;
+}
+
+export function GuitarTuner({ hz, onChange, lastPluck, onString }: {
+  hz: number; onChange: (hz: number) => void; lastPluck: { note: number; frequency: number; attack: number } | null; onString: (index: number) => void;
+}) {
+  const [listening, setListening] = useState(false);
+  const [frequency, setFrequency] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const needle = useRef<SVGPathElement>(null);
+
+  useEffect(() => {
+    if (listening || !lastPluck || !needle.current) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const swing = reducedMotion ? 9 : 23 + 18 * Math.max(0, Math.min(1, lastPluck.attack));
+    const animation = needle.current.animate([
+      { transform: 'rotate(0deg)' },
+      { transform: `rotate(${swing}deg)`, offset: .24 },
+      { transform: `rotate(${reducedMotion ? 0 : -swing * .22}deg)`, offset: .58 },
+      { transform: 'rotate(0deg)' },
+    ], { duration: reducedMotion ? 240 : 620, easing: 'ease-out' });
+    return () => animation.cancel();
+  }, [lastPluck, listening]);
+  useEffect(() => {
+    if (!listening) return;
+    let stopped = false;
+    let stream: MediaStream | undefined;
+    let context: AudioContext | undefined;
+    let timer: number | undefined;
+    async function listen() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Micrófono no disponible');
+        stream = await navigator.mediaDevices.getUserMedia({ audio: {
+          echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+        } });
+        if (stopped) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        context = new AudioContext();
+        await context.resume();
+        if (stopped) return;
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 4096;
+        context.createMediaStreamSource(stream).connect(analyser);
+        const samples = new Float32Array(analyser.fftSize);
+        const rate = context.sampleRate;
+        const differences = new Float32Array(Math.ceil(rate / 4 / 65) + 1);
+        timer = window.setInterval(() => {
+          analyser.getFloatTimeDomainData(samples);
+          setFrequency(detectPitch(samples, rate, differences));
+        }, 85);
+      } catch {
+        if (!stopped) {
+          setError('Micrófono no disponible');
+          setListening(false);
+        }
+      }
+    }
+    void listen();
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      stream?.getTracks().forEach((track) => track.stop());
+      void context?.close().catch(() => {});
+    };
+  }, [listening]);
+
+  const displayedFrequency = listening ? frequency : lastPluck?.frequency ?? null;
+  const exact = listening && frequency ? 69 + 12 * Math.log2(frequency / hz) : null;
+  const note = listening ? exact === null ? null : Math.round(exact) : lastPluck?.note ?? null;
+  const cents = exact === null || note === null ? 0 : Math.round((exact - note) * 100);
+  const label = note === null ? '—' : names[((note % 12) + 12) % 12];
+  return (
+    <div className="tarot-guitar-tuner tarot-needle-tuner" role="group" aria-label="Afinador de guitarra">
+      <div className="tarot-tuner-dial">
+        <svg viewBox="0 0 180 78" aria-hidden="true">
+          {Array.from({ length: 41 }, (_, index) => {
+            const angle = -66 + index * 3.3;
+            const major = index % 10 === 0;
+            return <g key={index} transform={`rotate(${angle} 90 88)`}>
+              <path d={major ? 'M90 25V33' : 'M90 25V29'} stroke="#443626" strokeWidth={major ? 1.5 : .75} />
+              {major && <text x="90" y="20" textAnchor="middle" fill="#3b2b1b" fontSize="8">{(index - 20) * 2.5}</text>}
+            </g>;
+          })}
+          <path ref={needle} className="tarot-tuner-needle" d="M88.5 78L90 34L91.5 78Z" fill="#602f2a"
+            style={{ transform: `rotate(${Math.max(-50, Math.min(50, cents)) * 1.32}deg)` }} />
+        </svg>
+        <output aria-label={listening ? 'Nota y frecuencia detectadas' : 'Nota y frecuencia de la guitarra'} aria-live="off">
+          {label}{note !== null && <sub>{Math.floor(note / 12) - 1}</sub>}
+          {displayedFrequency !== null && (
+            <span className="tarot-tuner-frequency">{formatGuitarFrequency(displayedFrequency)}</span>
+          )}
+        </output>
+      </div>
+      <div className="tarot-tuner-options" role="group" aria-label="Referencia del La">
+        {[432, 444].map((value) => (
+          <button key={value} type="button" aria-pressed={hz === value} onClick={() => onChange(value)}>{value} Hz</button>
+        ))}
+      </div>
+      <div className="tarot-tuner-strings" role="group" aria-label="Cuerdas al aire del afinador">
+        {strings.map((pitch, index) => (
+          <button key={pitch} type="button" aria-label={`Tocar referencia ${names[pitch % 12]} ${Math.floor(pitch / 12) - 1}`}
+            data-current={note === pitch} onClick={() => onString(index)}>
+            {names[pitch % 12]}<sub>{Math.floor(pitch / 12) - 1}</sub>
+          </button>
+        ))}
+      </div>
+      <button className="tarot-tuner-mic" type="button" aria-pressed={listening}
+        onClick={() => { setError(''); setFrequency(null); setListening(!listening); }}>
+        {listening ? 'Detener micrófono' : 'Usar micrófono'}
+      </button>
+      {error && <small role="status">{error}</small>}
+    </div>
+  );
+}

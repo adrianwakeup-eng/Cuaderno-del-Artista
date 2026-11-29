@@ -1,8 +1,6 @@
 import {
   DEFAULT_WORKSPACE,
-  INITIAL_ARMARIO_MANNEQUINS,
   INITIAL_DESK_NOTES,
-  INITIAL_LEFT_MANNEQUINS,
   INITIAL_WARDROBE_SPREAD,
   ositoGrid,
 } from '../data/seedData';
@@ -12,6 +10,7 @@ import type {
   NotebookWorkspaceData,
   VestidorDecorElement,
 } from '../types/crochet';
+import { enhanceUploadedImageToUltraHD } from './ultraHdImageEngine';
 
 const DB_NAME = 'cuaderno_artista_crochet_db';
 const DB_VERSION = 1;
@@ -29,11 +28,11 @@ export interface StoredFairyModel3D {
   updatedAt: number;
 }
 
-const DEFAULT_SPREAD1_LEFT_IDS = new Set([
-  'el-welcome-title',
-  'el-welcome-note',
-  'el-sticker-1',
-  'el-sticker-2',
+const REMOVED_DEFAULT_MANNEQUIN_IDS = new Set([
+  'el-armario-mannequin-front',
+  'el-armario-mannequin-back',
+  'el-mannequin-front',
+  'el-mannequin-back',
 ]);
 
 function normalizeLoadedWorkspace(raw: Partial<NotebookWorkspaceData>): NotebookWorkspaceData {
@@ -41,66 +40,41 @@ function normalizeLoadedWorkspace(raw: Partial<NotebookWorkspaceData>): Notebook
   if (!Array.isArray(merged.deskNotes) || merged.deskNotes.length === 0) {
     merged.deskNotes = INITIAL_DESK_NOTES;
   }
-  if (!raw.mannequinsSeededV1 && Array.isArray(merged.spreads) && merged.spreads.length > 0) {
-    merged.spreads = merged.spreads.map((sp, idx) => {
-      if (sp.id !== 'spread-1' && idx !== 0) return sp;
-      const hasMannequin = sp.elements.some((el) => el.type === 'mannequin');
-      if (hasMannequin) return sp;
-      const leftElements = sp.elements.filter((el) => el.side === 'left');
-      const rightElements = sp.elements.filter((el) => el.side === 'right');
-      const isOnlyStarterOrEmpty =
-        leftElements.length === 0 ||
-        leftElements.every((el) => DEFAULT_SPREAD1_LEFT_IDS.has(el.id));
-      return {
+  merged.mannequinsSeededV1 = true;
+  merged.wardrobeSeededV1 = true;
+  // Migrate legacy embedded notebook wardrobe into the dedicated full-screen "Vestidor" section
+  if (!raw.wardrobeMovedToSectionV1 && Array.isArray(merged.spreads)) {
+    const cleaned = merged.spreads
+      .map((sp) => ({
         ...sp,
-        elements: isOnlyStarterOrEmpty
-          ? [...INITIAL_LEFT_MANNEQUINS, ...rightElements]
-          : [...INITIAL_LEFT_MANNEQUINS, ...leftElements, ...rightElements],
-      };
-    });
-    merged.mannequinsSeededV1 = true;
+        elements: sp.elements.filter((el) => el.type !== 'wardrobe'),
+      }))
+      .filter((sp) => {
+        if (sp.id === 'spread-armario') {
+          const hasUserContent =
+            sp.elements.length > 0 || Boolean(sp.leftDrawingDataUrl) || Boolean(sp.rightDrawingDataUrl);
+          return hasUserContent;
+        }
+        return true;
+      });
+    merged.spreads = cleaned.length > 0 ? cleaned : [...DEFAULT_WORKSPACE.spreads];
+    merged.wardrobeMovedToSectionV1 = true;
   }
-  if (!raw.wardrobeSeededV1 && Array.isArray(merged.spreads)) {
-    const alreadyHasWardrobe = merged.spreads.some((sp) =>
-      sp.elements.some((el) => el.type === 'wardrobe')
-    );
-    if (!alreadyHasWardrobe) {
-      merged.spreads = [INITIAL_WARDROBE_SPREAD, ...merged.spreads];
-    }
-    merged.wardrobeSeededV1 = true;
-  }
-  if (Array.isArray(merged.spreads)) {
+  if (!raw.removedDefaultMannequinsV1 && Array.isArray(merged.spreads)) {
     merged.spreads = merged.spreads.map((sp) => {
       const isWardrobeSpread =
         sp.id === 'spread-armario' || sp.elements.some((el) => el.type === 'wardrobe');
-      if (!isWardrobeSpread) return sp;
-      let nextElements = sp.elements.map((el) =>
-        el.id === 'el-armario-mannequin-front' || el.id === 'el-armario-mannequin-back'
-          ? { ...el, permanent: true }
-          : el
-      );
-      for (const reqMannequin of INITIAL_ARMARIO_MANNEQUINS) {
-        const exists = nextElements.some(
-          (el) =>
-            el.id === reqMannequin.id ||
-            (el.type === 'mannequin' &&
-              el.side === 'right' &&
-              el.content === reqMannequin.content)
-        );
-        if (!exists) {
-          nextElements = [...nextElements, { ...reqMannequin, permanent: true }];
-        } else {
-          nextElements = nextElements.map((el) =>
-            el.type === 'mannequin' &&
-            el.side === 'right' &&
-            el.content === reqMannequin.content
-              ? { ...el, permanent: true }
-              : el
-          );
-        }
-      }
-      return { ...sp, elements: nextElements };
+      return {
+        ...sp,
+        elements: sp.elements.filter((el) => {
+          if (REMOVED_DEFAULT_MANNEQUIN_IDS.has(el.id)) return false;
+          if (isWardrobeSpread && el.type === 'mannequin') return false;
+          return true;
+        }),
+      };
     });
+    merged.removedDefaultMannequinsV1 = true;
+    merged.mannequinsFullBody360V1 = true;
   }
   merged.patterns = merged.patterns.map((p) => {
     if (p.id === 'pat-osito-algodon') {
@@ -509,58 +483,17 @@ export function exportWorkspaceJson(data: NotebookWorkspaceData): void {
   URL.revokeObjectURL(url);
 }
 
-export function compressImageFile(
+export async function compressImageFile(
   file: File,
-  maxDimension = 900,
+  maxDimension = 2400,
   preserveAlpha = false
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      try {
-        let { width, height } = img;
-        if (width > maxDimension || height > maxDimension) {
-          const ratio = Math.min(maxDimension / width, maxDimension / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          URL.revokeObjectURL(objectUrl);
-          reject(new Error('No se pudo inicializar el lienzo de imagen.'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        const wantsTransparency =
-          preserveAlpha || file.type === 'image/png' || file.type === 'image/webp';
-        if (wantsTransparency) {
-          const webpAlpha = canvas.toDataURL('image/webp', 0.88);
-          const result = webpAlpha.startsWith('data:image/webp')
-            ? webpAlpha
-            : canvas.toDataURL('image/png');
-          URL.revokeObjectURL(objectUrl);
-          resolve(result);
-          return;
-        }
-        const webp = canvas.toDataURL('image/webp', 0.82);
-        const result = webp.startsWith('data:image/webp')
-          ? webp
-          : canvas.toDataURL('image/jpeg', 0.82);
-        URL.revokeObjectURL(objectUrl);
-        resolve(result);
-      } catch (err) {
-        URL.revokeObjectURL(objectUrl);
-        reject(err);
-      }
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error('No se pudo leer la imagen.'));
-    };
-    img.src = objectUrl;
+  // Automatically transforms EVERY added image to higher visual quality, sharper detail
+  // and Ultra-HD resolution (upscaling low-res imports cleanly and preserving up to 4K master).
+  const enhanced = await enhanceUploadedImageToUltraHD(file, {
+    minLongEdge: Math.max(2400, maxDimension),
+    maxLongEdge: Math.max(3840, maxDimension),
+    preserveAlpha,
   });
+  return enhanced.dataUrl;
 }
