@@ -603,6 +603,9 @@
   container-type: size;
   touch-action: none;
 }
+.tarot-full-guitar-stage[data-locked='false'] { cursor: grab; }
+.tarot-full-guitar-stage[data-locked='false'][data-dragging='true'] { cursor: grabbing; }
+.tarot-full-guitar-stage[data-locked='true'] { cursor: default; }
 .tarot-full-guitar-board {
   position: relative;
   width: min(calc(100% - 1.25rem), 1400px, calc((100cqh - 1.25rem) * 1000 / 360));
@@ -657,6 +660,12 @@
   color: #ffebbd;
 }
 .tarot-full-guitar-actions button[aria-pressed='true'] { color: #182b20; background: #ffebbd; }
+.tarot-full-guitar-actions .tarot-guitar-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+}
 
 .tarot-room-side {
   position: absolute;
