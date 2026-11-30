@@ -48,6 +48,9 @@ StickerGridCard.displayName = 'StickerGridCard';
 export const StickersAndImagesView: React.FC<{
   onInsertSticker: (stickerId: string) => void;
   onUploadImageToNotebook: () => void;
+  onInsertImageSticker?: (dataUrl: string, title: string) => void;
+  onNotify?: (message: string) => void;
+  onReturnToNotebook?: () => void;
 }> = ({ onInsertSticker, onUploadImageToNotebook }) => {
   const [activeCategory, setActiveCategory] = React.useState<'Todos' | StickerCategory>('Todos');
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -199,7 +202,8 @@ export const StickersAndImagesView: React.FC<{
 export const FontsView: React.FC<{
   selectedFont: FontChoice;
   onSelectFont: (font: FontChoice) => void;
-}> = ({ selectedFont, onSelectFont }) => {
+  onWriteInNotebook?: () => void;
+}> = ({ selectedFont, onSelectFont, onWriteInNotebook }) => {
   const fonts: Array<{
     id: FontChoice;
     name: string;
@@ -246,6 +250,15 @@ export const FontsView: React.FC<{
         <p className="text-xs text-[#d6b688] mb-5">
           Elige la fuente activa para los nuevos textos que añadas con la herramienta Texto
         </p>
+        {onWriteInNotebook && (
+          <button
+            type="button"
+            onClick={onWriteInNotebook}
+            className="mb-5 rounded-lg border border-[#d2aa68]/50 bg-[#3c2515] px-4 py-2 text-sm text-[#f7e2b9] hover:bg-[#52351e]"
+          >
+            Escribir en el cuaderno
+          </button>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {fonts.map((f) => {
