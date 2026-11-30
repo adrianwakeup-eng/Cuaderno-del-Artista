@@ -8,13 +8,15 @@ export type StudioSection =
   | 'fuentes'
   | 'pinceles'
   | 'vestidor'
+  | 'armario'
+  | 'marcos'
   | 'configuracion';
 
 export type PaperStyle = 'grid' | 'dots' | 'plain';
 
-export type FontChoice = 'lora' | 'cormorant' | 'caveat' | 'cinzel';
+export type FontChoice = 'lora' | 'cormorant' | 'caveat' | 'cinzel' | 'pinyon';
 
-export type BrushCategory = 'pinceles' | 'tizas';
+export type BrushCategory = 'pinceles' | 'tizas' | 'difuminados' | 'luz';
 
 export type BrushPresetId =
   | 'tiza-suave'
@@ -29,7 +31,31 @@ export type BrushPresetId =
   | 'acrilico-satinado'
   | 'acrilico-detalle'
   | 'hilo-crochet'
-  | 'acuarela';
+  | 'acuarela'
+  | 'difuminado-seda'
+  | 'difuminado-suavizar'
+  | 'difuminado-armonizar'
+  | 'difuminado-esfumino'
+  | 'difuminado-aerografo'
+  | 'difuminado-niebla'
+  | 'pelo-animal'
+  | 'cabello-seda'
+  | 'arena-fina'
+  | 'piel-poros'
+  | 'plumas-finas'
+  | 'hierba-follaje'
+  | 'roca-piedra'
+  | 'tela-tejido'
+  | 'agua-destellos'
+  | 'oleo-cerdas'
+  | 'grafito-hiper'
+  | 'brillo-estelar'
+  | 'luz-oro-solar'
+  | 'luz-rayo-solar'
+  | 'luz-estela-magica'
+  | 'luz-lluvia-estrellas'
+  | 'luz-halo-etereo'
+  | 'luz-prisma-iris';
 
 export type ActiveCanvasTool =
   | 'select'
@@ -39,7 +65,8 @@ export type ActiveCanvasTool =
   | 'text'
   | 'shape'
   | 'image'
-  | 'sticker';
+  | 'sticker'
+  | 'read';
 
 export interface BrushSettings {
   category: BrushCategory;
@@ -119,6 +146,9 @@ export interface PageElement {
   patternData?: CopiedPatternData;
   eraseStrokes?: ElementEraseStroke[];
   locked?: boolean;
+  mannequinGender?: 'male' | 'female';
+  mannequinYawDeg?: number;
+  museumFrameId?: string;
   permanent?: boolean;
 }
 
@@ -197,6 +227,18 @@ export interface DeskNoteItem {
   tone: 'cream' | 'ochre' | 'sage' | 'rose' | 'linen';
 }
 
+export type WardrobeSeasonId = 'primavera' | 'verano' | 'otono' | 'invierno';
+
+export interface RunwayColorGrade {
+  hueDeg?: number;
+  satScale?: number;
+  lightScale?: number;
+  contrastScale?: number;
+  tintHex?: string;
+  tintStrength?: number;
+  exactDye?: boolean;
+}
+
 export type DressingRoomCategory =
   | 'Camisas'
   | 'Suéteres'
@@ -207,7 +249,9 @@ export type DressingRoomCategory =
   | 'Cardigans'
   | 'Chaquetas'
   | 'Accesorios'
-  | 'Bermudas';
+  | 'Bermudas'
+  | 'Pulóveres'
+  | 'Enguatadas';
 
 export interface GarmentAnglePhotos {
   front?: string;
@@ -273,6 +317,11 @@ export interface DressingRoomGarment {
   id: string;
   name: string;
   category: DressingRoomCategory;
+  season?: WardrobeSeasonId;
+  garmentMaskUrl?: string;
+  runwayHouseId?: string;
+  runwayHouseName?: string;
+  runwayColorGrade?: RunwayColorGrade;
   garmentSlot?: 'top' | 'bottom';
   silhouetteKind?: GarmentSilhouetteKind;
   stitchPattern?: GarmentStitchPattern;
@@ -396,4 +445,7 @@ export interface NotebookWorkspaceData {
   musicEnabled?: boolean;
   musicVolume?: number;
   ambientWarmth?: boolean;
+  wardrobeMovedToSectionV1?: boolean;
+  removedDefaultMannequinsV1?: boolean;
+  mannequinsFullBody360V1?: boolean;
 }

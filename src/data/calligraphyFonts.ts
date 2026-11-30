@@ -1,5 +1,3 @@
-import type { FontChoice } from '../types/crochet';
-
 export type CalligraphyCategory =
   | 'realeza'
   | 'romantica'
@@ -9,7 +7,7 @@ export type CalligraphyCategory =
   | 'gotica';
 
 export interface CalligraphyFontMeta {
-  id: FontChoice;
+  id: string;
   googleFamily: string;
   name: string;
   category: CalligraphyCategory;
@@ -314,6 +312,6 @@ export const FONT_CLASS_MAP: Record<string, string> = Object.fromEntries(
   CALLIGRAPHY_FONTS.map((f) => [f.id, ''])
 );
 
-export function getFontMeta(id?: FontChoice): CalligraphyFontMeta {
+export function getFontMeta(id?: string): CalligraphyFontMeta {
   return (id && FONT_META_BY_ID[id]) || FONT_META_BY_ID['pinyon'] || CALLIGRAPHY_FONTS[0];
 }
