@@ -4,12 +4,16 @@ import mannequinBackImg from '../assets/images/mannequin_back.png';
 
 interface MannequinSvgProps {
   view: 'front' | 'back';
+  gender?: 'male' | 'female';
+  yawDeg?: number;
   color?: string; // undefined or 'natural' = photorealistic carved wood + aged brass
   className?: string;
 }
 
 export const MannequinSvg: React.FC<MannequinSvgProps> = ({
   view,
+  gender = 'male',
+  yawDeg = view === 'back' ? 180 : 0,
   color,
   className = '',
 }) => {
@@ -23,7 +27,7 @@ export const MannequinSvg: React.FC<MannequinSvgProps> = ({
       viewBox="0 0 397 986"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
-      aria-label={view === 'front' ? 'Maniquí de frente' : 'Maniquí de espalda'}
+      aria-label={`Maniquí ${gender === 'female' ? 'femenino' : 'masculino'} de ${view === 'front' ? 'frente' : 'espalda'} · orientación ${yawDeg}°`}
     >
       {isTinted && color && (
         <defs>
