@@ -85,7 +85,8 @@ export type CrochetGifScene =
   | 'lavender-bouquet'
   | 'cherry-blossom'
   | 'lotus-mandala'
-  | 'artisan-tag';
+  | 'artisan-tag'
+  | 'floral-seal';
 
 
 export interface CrochetGifDef {
