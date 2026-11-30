@@ -811,6 +811,36 @@
 }
 .tarot-touch-open-label { font-size: .73rem; }
 
+.tarot-guitar-controls {
+  position: absolute;
+  z-index: 6;
+  top: max(.6rem, env(safe-area-inset-top));
+  left: max(.6rem, env(safe-area-inset-left));
+  display: flex;
+  align-items: flex-start;
+  gap: .45rem;
+  max-width: calc(100vw - 1.2rem);
+}
+.tarot-guitar-controls .tarot-guitar-tuner {
+  position: relative;
+  inset: auto;
+  flex: 0 0 auto;
+}
+.tarot-guitar-metronome {
+  position: relative;
+  width: min(22rem, calc(100vw - 12rem));
+  min-width: 10rem;
+  max-height: calc(100dvh - 1.2rem);
+  overflow: auto;
+  margin: 0 !important;
+  backdrop-filter: blur(10px);
+}
+.tarot-guitar-metronome summary { touch-action: manipulation; }
+@media (max-width: 360px) {
+  .tarot-guitar-controls { flex-wrap: wrap; max-height: 45dvh; overflow: auto; }
+  .tarot-guitar-metronome { width: calc(100vw - 1.2rem); min-width: 0; }
+}
+
 .tarot-guitar-tuner {
   position: absolute;
   top: max(.6rem, env(safe-area-inset-top));
