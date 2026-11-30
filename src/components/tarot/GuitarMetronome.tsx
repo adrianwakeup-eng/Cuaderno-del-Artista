@@ -170,7 +170,7 @@ export function GuitarMetronome({ tempo, onTempoChange }: { tempo: number; onTem
   }
 
   return (
-    <details style={shell} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="tarot-guitar-metronome" style={shell} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary style={{ cursor: 'pointer', fontWeight: 700, letterSpacing: '.02em', minHeight: 24 }}>
         Metrónomo {running ? '· En marcha' : '· Pulso y conteo'}
       </summary>
