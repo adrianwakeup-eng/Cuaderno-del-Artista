@@ -22,6 +22,7 @@ const MINI_FONT_CLASS: Record<FontChoice, string> = {
   cormorant: 'font-editorial',
   caveat: 'font-hand',
   cinzel: 'font-display',
+  pinyon: 'font-hand',
 };
 
 const PAPER_CLASS: Record<PaperStyle, string> = {
