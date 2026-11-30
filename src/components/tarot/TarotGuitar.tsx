@@ -3,6 +3,7 @@ import { GuitarScore } from './GuitarScore';
 import { formatGuitarFrequency, GuitarTuner } from './GuitarTuner';
 import { GuitarMetronome } from './GuitarMetronome';
 import { CircleOfFifths } from './CircleOfFifths';
+import { Lock, Unlock } from 'lucide-react';
 import headstock from './clavijero-atrapasuenos.webp';
 import { useEffect, useId, useRef, useState } from 'react';
 import guitarReference from './guitarra-verde-referencia.webp';
@@ -75,11 +76,11 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
   const face = useId();
   const [touchRange, setTouchRange] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [guitarLocked, setGuitarLocked] = useState(false);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const drag = useRef<{ id: number; x: number; y: number; startX: number; startY: number } | null>(null);
   const grain = useId();
   const stageRef = useRef<HTMLDivElement>(null);
-  const pinch = useRef<{ distance: number; x: number; y: number } | null>(null);
   const [flashes, setFlashes] = useState<{ note: number; frequency: number; x: number; y: number; id: number }[]>([]);
   const nextFlash = useRef(0);
   const audioRef = useRef<AudioContext | null>(null);
@@ -130,17 +131,6 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
       y: Math.max(-limitY, Math.min(limitY, y)),
     });
   }
-
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      adjustZoom(Math.exp(-Math.max(-120, Math.min(120, event.deltaY)) * .004), { x: event.clientX, y: event.clientY });
-    };
-    stage.addEventListener('wheel', onWheel, { passive: false });
-    return () => stage.removeEventListener('wheel', onWheel);
-  }, [zoom, position]);
 
   function heldFret(index: number) {
     let fret = 0;
@@ -213,45 +203,28 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
         <GuitarMetronome tempo={tempo} onTempoChange={setTempo} />
       </div>
       <CircleOfFifths onChord={playChord} />
-      <div ref={stageRef} className="tarot-full-guitar-stage" hidden={touchRange !== null} data-dragging={drag.current !== null}
+      <div ref={stageRef} className="tarot-full-guitar-stage" hidden={touchRange !== null}
+        data-dragging={drag.current !== null} data-locked={guitarLocked}
         onPointerDown={(event) => {
-          if (event.button !== 0 || drag.current || pinch.current ||
+          if (guitarLocked || event.button !== 0 || drag.current ||
             (event.target instanceof Element && event.target.closest('button, [role="button"], .tarot-full-guitar-strings'))) return;
           drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: position.x, startY: position.y };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
         onPointerMove={(event) => {
           const contact = drag.current;
-          if (!contact || contact.id !== event.pointerId || pinch.current) return;
+          if (!contact || contact.id !== event.pointerId) return;
           moveInstrument(contact.startX + event.clientX - contact.x, contact.startY + event.clientY - contact.y);
+        }}
+        onPointerUp={(event) => {
+          if (drag.current?.id === event.pointerId) drag.current = null;
+        }}
+        onPointerCancel={(event) => {
+          if (drag.current?.id === event.pointerId) drag.current = null;
         }}
         onLostPointerCapture={(event) => {
           if (drag.current?.id === event.pointerId) drag.current = null;
-        }}
-        onTouchStart={(event) => {
-          if (event.touches.length !== 2) return;
-          const [first, second] = Array.from(event.touches);
-          if ([first, second].every((touch) => touch.target instanceof Element &&
-            touch.target.closest('.tarot-full-guitar-strings'))) return;
-          pinch.current = {
-            distance: Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY),
-            x: (first.clientX + second.clientX) / 2,
-            y: (first.clientY + second.clientY) / 2,
-          };
-          pointers.current.clear();
-          drag.current = null;
-        }}
-        onTouchMove={(event) => {
-          if (event.touches.length !== 2 || !pinch.current) return;
-          const [first, second] = Array.from(event.touches);
-          const distance = Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY);
-          if (distance < 1) return;
-          const next = { distance, x: (first.clientX + second.clientX) / 2, y: (first.clientY + second.clientY) / 2 };
-          adjustZoom(distance / Math.max(1, pinch.current.distance), pinch.current, next);
-          pinch.current = next;
-        }}
-        onTouchEnd={() => { pinch.current = null; }}
-        onTouchCancel={() => { pinch.current = null; }}>
+        }}>
           <div className="tarot-full-guitar-board" style={{ transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})` }}>
             <svg ref={board} viewBox="0 0 1000 360" preserveAspectRatio="none"
               role="group" aria-label="Guitarra con 19 trastes numerados">
@@ -339,7 +312,7 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
             <div className="tarot-full-guitar-strings" role="group"
               style={{ clipPath: `polygon(${bridgeX / 10}% ${(bridgeY(0) - 8) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(0) - 8) / 3.6}%, ${nutX / 10}% ${(nutY(0) - 4) / 3.6}%, ${nutX / 10}% ${(nutY(5) + 4) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(5) + 8) / 3.6}%, ${bridgeX / 10}% ${(bridgeY(5) + 8) / 3.6}%)` }} aria-label="Cuerdas de guitarra"
               onPointerDown={(event) => {
-                if (event.button !== 0 || pinch.current) return;
+                if (event.button !== 0) return;
                 const point = strumPoint(event.clientX, event.clientY, event.timeStamp);
                 if (!point) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -429,6 +402,17 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
         <button type="button" aria-label="Alejar guitarra" onClick={() => adjustZoom(1 / 1.35)}>−</button>
         <button type="button" aria-label="Centrar guitarra y restablecer zoom" onClick={resetView}>{Math.round(zoom * 100)}%</button>
         <button type="button" aria-label="Acercar guitarra" onClick={() => adjustZoom(1.35)}>+</button>
+        <button type="button" className="tarot-guitar-lock"
+          aria-pressed={guitarLocked}
+          aria-label={guitarLocked ? 'Desbloquear guitarra para moverla' : 'Bloquear guitarra para evitar que se mueva'}
+          title={guitarLocked ? 'Desbloquear guitarra' : 'Bloquear guitarra'}
+          onClick={() => {
+            drag.current = null;
+            setGuitarLocked((locked) => !locked);
+          }}>
+          {guitarLocked ? <Lock size={16} aria-hidden="true" /> : <Unlock size={16} aria-hidden="true" />}
+          <span>{guitarLocked ? 'Bloqueada' : 'Bloquear'}</span>
+        </button>
         </>}
         <button ref={close} type="button" onClick={onClose}>Volver a la lectura</button>
       </div>
