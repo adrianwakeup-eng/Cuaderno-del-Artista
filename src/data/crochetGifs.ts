@@ -66,7 +66,27 @@ export type CrochetGifScene =
   | 'floating-hearts'
   | 'bunting-flags'
   | 'queen-crown'
-  | 'floral-seal';
+  | 'crochet-sweater'
+  | 'granny-cardigan'
+  | 'bucket-hat'
+  | 'crochet-tote'
+  | 'baby-booties'
+  | 'cozy-scarf'
+  | 'knit-beanie'
+  | 'crochet-mittens'
+  | 'crochet-dress'
+  | 'crochet-bikini-top'
+  | 'dreamcatcher'
+  | 'macrame-wall'
+  | 'wooden-buttons'
+  | 'yarn-skein'
+  | 'vintage-sewing'
+  | 'crescent-moon'
+  | 'lavender-bouquet'
+  | 'cherry-blossom'
+  | 'lotus-mandala'
+  | 'artisan-tag';
+
 
 export interface CrochetGifDef {
   id: string;
