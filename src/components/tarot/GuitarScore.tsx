@@ -156,6 +156,8 @@ type GuitarScoreProps = {
   onClose: () => void;
   onPlay: (notes: number[]) => void;
   onExport: (notes: number[][], secondsPerBeat: number) => Promise<Blob>;
+  tempo: number;
+  onTempoChange: (value: number) => void;
 };
 
 function scoreStorageKey(page: ScorePage) {
@@ -167,7 +169,7 @@ export function GuitarScore(props: GuitarScoreProps) {
   return <ScoreSheet key={page} {...props} page={page} onChangePage={setPage} />;
 }
 
-function ScoreSheet({ onClose, onPlay, onExport, page, onChangePage }: GuitarScoreProps & {
+function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onChangePage }: GuitarScoreProps & {
   page: ScorePage;
   onChangePage: (page: ScorePage) => void;
 }) {
@@ -183,7 +185,6 @@ function ScoreSheet({ onClose, onPlay, onExport, page, onChangePage }: GuitarSco
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [transcription, setTranscription] = useState<ImageFret[][] | null>(null);
-  const [tempo, setTempo] = useState(page === 'example' ? 180 : 100);
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
   const [selectionEnd, setSelectionEnd] = useState<number | null>(null);
   const selectionDrag = useRef<{ pointer: number; x: number; y: number } | null>(null);
@@ -458,7 +459,7 @@ function ScoreSheet({ onClose, onPlay, onExport, page, onChangePage }: GuitarSco
           <button type="button" onClick={startReader}>{reader?.playing ? 'Pausar' : reader ? 'Continuar' : 'Reproducir'}</button>
           <button type="button" disabled={!reader} onClick={() => setReader(null)}>Detener</button>
           <label>Tempo <input type="number" min="30" max="240" value={tempo}
-            onChange={(event) => setTempo(Number(event.target.value))} onBlur={() => setTempo(Math.max(30, Math.min(240, tempo)))} /> BPM</label>
+            onChange={(event) => onTempoChange(Number(event.target.value))} onBlur={() => onTempoChange(Math.max(30, Math.min(240, tempo)))} /> BPM</label>
           <label>Nota
             <select value={insertFret} onChange={(event) => setInsertFret(Number(event.target.value))}>
               {Array.from({ length: 20 }, (_, fret) => (

@@ -1,6 +1,7 @@
 import { scoreMp3 } from './scoreFiles';
 import { GuitarScore } from './GuitarScore';
 import { formatGuitarFrequency, GuitarTuner } from './GuitarTuner';
+import { GuitarMetronome } from './GuitarMetronome';
 import { CircleOfFifths } from './CircleOfFifths';
 import headstock from './clavijero-atrapasuenos.webp';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -69,6 +70,7 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
   const [lastTouch, setLastTouch] = useState<{ string: number; fret: number } | null>(null);
   const [lastPluck, setLastPluck] = useState<{ note: number; frequency: number; attack: number } | null>(null);
   const [hz, setHz] = useState(432);
+  const [tempo, setTempo] = useState(100);
   const matte = useId();
   const face = useId();
   const [touchRange, setTouchRange] = useState<number | null>(null);
@@ -206,7 +208,10 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
           onClose();
         }
       }}>
-      <GuitarTuner hz={hz} onChange={setHz} lastPluck={lastPluck} onString={(index) => pluck(index, .35, 0)} />
+      <div className="tarot-guitar-controls" role="group" aria-label="Afinador y metrónomo">
+        <GuitarTuner hz={hz} onChange={setHz} lastPluck={lastPluck} onString={(index) => pluck(index, .35, 0)} />
+        <GuitarMetronome tempo={tempo} onTempoChange={setTempo} />
+      </div>
       <CircleOfFifths onChord={playChord} />
       <div ref={stageRef} className="tarot-full-guitar-stage" hidden={touchRange !== null} data-dragging={drag.current !== null}
         onPointerDown={(event) => {
@@ -414,7 +419,7 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
       )}
       <button type="button" className="tarot-guitar-add-score" aria-label="Añadir partitura" title="Añadir partitura"
         onClick={() => setScoreOpen(true)}>+</button>
-      {scoreOpen && <GuitarScore onPlay={playChord} onExport={(notes, beat) => scoreMp3(notes, beat, scheduleChord)} onClose={() => setScoreOpen(false)} />}
+      {scoreOpen && <GuitarScore tempo={tempo} onTempoChange={setTempo} onPlay={playChord} onExport={(notes, beat) => scoreMp3(notes, beat, scheduleChord)} onClose={() => setScoreOpen(false)} />}
       <div className="tarot-full-guitar-actions">
         <button type="button" aria-pressed={touchRange !== null}
           onClick={() => setTouchRange((range) => range === null ? 1 : null)}>
