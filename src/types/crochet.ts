@@ -230,12 +230,13 @@ export interface DeskNoteItem {
 export type WardrobeSeasonId = 'primavera' | 'verano' | 'otono' | 'invierno';
 
 export interface RunwayColorGrade {
-  hueDeg: number;
-  satScale: number;
-  lightScale: number;
-  contrastScale: number;
+  hueDeg?: number;
+  satScale?: number;
+  lightScale?: number;
+  contrastScale?: number;
   tintHex?: string;
-  tintStrength: number;
+  tintStrength?: number;
+  exactDye?: boolean;
 }
 
 export type DressingRoomCategory =
@@ -319,6 +320,7 @@ export interface DressingRoomGarment {
   season?: WardrobeSeasonId;
   garmentMaskUrl?: string;
   runwayHouseId?: string;
+  runwayHouseName?: string;
   runwayColorGrade?: RunwayColorGrade;
   garmentSlot?: 'top' | 'bottom';
   silhouetteKind?: GarmentSilhouetteKind;
