@@ -1,4 +1,5 @@
 import type { ImageFret } from './scoreImage';
+import { GuitarMetronome } from './GuitarMetronome';
 import { GuitarStaff } from './GuitarStaff';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
@@ -473,6 +474,7 @@ function ScoreSheet({ onClose, onPlay, onExport, page, onChangePage }: GuitarSco
           }}>Insertar nota</button>
           <span>{selectedCell === null ? 'Selecciona una casilla para insertar una nota.' : `Cuerda ${strings[selectedString].label}`}</span>
         </div>
+        <GuitarMetronome tempo={tempo} onTempoChange={setTempo} />
         <details className="tarot-score-import">
           <summary>Importar partitura desde imagen</summary>
           <div>
