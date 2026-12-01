@@ -584,7 +584,7 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
         ref={tarotDialog}
         aria-label="Tarot del Día"
         onClose={() => setTarotOpen(false)}
-        className="m-0 h-full max-h-none w-full max-w-none overflow-y-auto bg-[#140e12] p-3 text-[#f9e8c6] sm:p-5"
+        className="m-0 h-full max-h-none w-full max-w-none overflow-y-auto bg-[#1a130e] p-0 text-[#f9e8c6]"
       >
         {tarotOpen && (
           <Suspense

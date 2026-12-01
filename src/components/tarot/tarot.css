@@ -13,8 +13,6 @@
   z-index: 1;
   padding: 1rem clamp(1rem, 4vw, 2.5rem);
   text-align: center;
-  background: radial-gradient(ellipse 75% 110% at 50% 0%, #1c3b2f 0%, #12261e 72%);
-  border-radius: 1.4rem 1.4rem 0 0;
 }
 
 .tarot-heading h1 {
@@ -44,7 +42,7 @@
   align-items: flex-end;
   justify-content: center;
   overflow: hidden;
-  background: #342313;
+  background: transparent;
 }
 
 .tarot-table::after {
@@ -53,11 +51,7 @@
   z-index: -1;
   content: '';
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 14% 9% at 3.5% 2%, #12261e 0%, #12261ef8 46%, #12261e8c 74%, transparent 100%),
-    radial-gradient(ellipse 12% 7.5% at 96.5% 2%, #12261ec8 0%, #12261e52 60%, transparent 100%),
-    linear-gradient(180deg, #12261e 0%, #12261ecc 2.2%, #12261e40 6%, transparent 11.5%),
-    linear-gradient(transparent 52%, #1e130960 69%, #1e1309ed);
+  background: linear-gradient(transparent 52%, #1e130960 69%, #1e1309ed);
 }
 
 .tarot-reader {
@@ -493,6 +487,8 @@
 .tarot-launch:focus-visible { outline: 2px solid #bb822e; outline-offset: 3px; }
 
 .tarot-sign-setup {
+  width: min(calc(100% - 2rem), 42rem);
+  margin: max(1.5rem, 8dvh) auto;
   padding: clamp(1.1rem, 4vw, 2rem);
   background: radial-gradient(ellipse at 50% 0%, #245344, transparent 74%), #12261e;
 }
@@ -548,33 +544,123 @@
 
 .tarot-reading-room .tarot-reading:empty { display: none; }
 
-@media (min-width: 760px) and (min-height: 510px) {
-  .tarot-reading-room {
-    /* Leave room for the app header, the reading controls and the bottom navigation. */
-    max-width: min(42rem, calc((100vh - 242px) * .8055));
-    max-width: min(42rem, calc((100dvh - 242px) * .8055));
-  }
-
-  .tarot-reading-room .tarot-heading {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    gap: 0 .5rem;
-    padding: .25rem .7rem .4rem;
-    border-radius: 1.4rem 1.4rem 0 0;
-  }
-
-  .tarot-reading-room .tarot-back { order: -2; }
-  .tarot-reading-room .tarot-heading h1,
-  .tarot-reading-room .tarot-heading p { grid-column: 1 / -1; }
-  .tarot-reading-room .tarot-heading h1 { font-size: clamp(1.1rem, 2.6vw, 1.55rem); margin: 0; }
-  .tarot-reading-room .tarot-heading p { font-size: .9rem; }
+/* Seamless full-bleed panoramic room: no dark box or gold frame around the fortune teller. */
+.tarot-room.tarot-reading-room {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-@media (min-width: 1024px) and (min-height: 510px) {
-  .tarot-reading-room {
-    max-width: min(42rem, calc((100vh - 215px) * .8055));
-    max-width: min(42rem, calc((100dvh - 215px) * .8055));
+.tarot-reading-room .tarot-scene {
+  width: min(100vw, calc(100vh * 928 / 1152));
+  width: min(100vw, calc(100dvh * 928 / 1152));
+  margin-top: 0;
+  border-radius: 0;
+  /* Feather side edges into habitacion-laterales.webp and mask out top-left AI badge naturally. */
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0%, #000 6.5%, #000 93.5%, transparent 100%),
+    radial-gradient(ellipse 7.5% 4.6% at 4.1% 2.1%, transparent 0%, transparent 56%, #000 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, transparent 0%, #000 6.5%, #000 93.5%, transparent 100%),
+    radial-gradient(ellipse 7.5% 4.6% at 4.1% 2.1%, transparent 0%, transparent 56%, #000 100%);
+  mask-composite: intersect;
+}
+
+@media (max-width: 759px) {
+  .tarot-reading-room .tarot-scene {
+    width: 100%;
+    -webkit-mask-image:
+      linear-gradient(180deg, transparent 0%, #000 4%, #000 96%, transparent 100%),
+      radial-gradient(ellipse 7.5% 4.6% at 4.1% 2.1%, transparent 0%, transparent 56%, #000 100%);
+    -webkit-mask-composite: source-in;
+    mask-image:
+      linear-gradient(180deg, transparent 0%, #000 4%, #000 96%, transparent 100%),
+      radial-gradient(ellipse 7.5% 4.6% at 4.1% 2.1%, transparent 0%, transparent 56%, #000 100%);
+    mask-composite: intersect;
+  }
+}
+
+.tarot-reading-room .tarot-heading {
+  position: fixed;
+  top: max(.85rem, env(safe-area-inset-top));
+  left: max(1rem, env(safe-area-inset-left));
+  right: max(1rem, env(safe-area-inset-right));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: 0;
+  text-align: left;
+  background: none;
+  pointer-events: none;
+}
+
+.tarot-reading-room .tarot-back {
+  pointer-events: auto;
+  min-height: 40px;
+  padding: .35rem .9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 211, 143, .36);
+  background: rgba(20, 14, 10, .44);
+  color: #fce8be;
+  font-size: .84rem;
+  font-weight: 600;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .28);
+  transition: background 180ms ease, border-color 180ms ease;
+}
+
+.tarot-reading-room .tarot-back:hover {
+  background: rgba(34, 24, 15, .68);
+  border-color: rgba(255, 229, 168, .72);
+}
+
+.tarot-reading-room .tarot-heading h1 {
+  margin: 0;
+  font-size: clamp(1.05rem, 2.1vw, 1.45rem);
+  color: #f8dfa4;
+  text-shadow: 0 2px 12px rgba(10, 6, 3, .9), 0 1px 3px rgba(0, 0, 0, .95);
+}
+
+.tarot-reading-room .tarot-heading p {
+  position: fixed;
+  left: 50%;
+  bottom: max(.5rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  text-align: center;
+  font-size: clamp(.74rem, 1.3vw, .86rem);
+  letter-spacing: .015em;
+  color: rgba(255, 244, 219, .88);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, .95), 0 0 16px rgba(15, 9, 4, .9);
+  pointer-events: none;
+}
+
+@media (min-width: 760px) {
+  .tarot-reading-room .tarot-heading {
+    right: auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .35rem;
+  }
+
+  .tarot-reading-room .tarot-heading h1 {
+    margin-left: .2rem;
   }
 }
 
@@ -680,20 +766,33 @@
 .tarot-room-side {
   position: absolute;
   inset-block: 0;
-  width: max(20%, calc((100% - 42rem) / 2));
+  width: max(20%, calc((100% - min(100vw, 100vh * 928 / 1152)) / 2 + 56px));
+  width: max(20%, calc((100% - min(100vw, 100dvh * 928 / 1152)) / 2 + 56px));
   background: url('./habitacion-laterales.webp') left / 200% 100% no-repeat;
+}
+.tarot-room-side-potions,
+.tarot-room-side-guitar {
+  filter: brightness(.9) saturate(.95);
+}
+.tarot-room-side-potions::after,
+.tarot-room-side-guitar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(transparent 52%, #1e130960 69%, #1e1309ed);
 }
 .tarot-room-side-potions { left: 0; }
 .tarot-room-side-guitar { right: 0; background-position: right; }
 @media (max-width: 899px) {
-  .tarot-room-side { width: 50%; opacity: .78; }
+  .tarot-room-side { width: 50%; opacity: .82; }
 }
 
 .tarot-room-side.tarot-guitar-hover {
   position: fixed;
   right: 0;
   height: 100%;
-  z-index: 1;
+  z-index: 3;
   background: none;
   pointer-events: none;
 }
