@@ -413,6 +413,10 @@ function TarotReading({ date, familyId, sign, onBack }: {
                     onClick={() => openCard(index)}>
                     <span className="tarot-card-flip" data-revealed={isRevealed} aria-hidden="true"
                       ref={(node) => { tableCards.current[index] = node; }}>
+                      <i className="tarot-corner tarot-corner-tl" />
+                      <i className="tarot-corner tarot-corner-tr" />
+                      <i className="tarot-corner tarot-corner-br" />
+                      <i className="tarot-corner tarot-corner-bl" />
                       <span className="tarot-card-face tarot-card-back"><Sparkles size={18} /><span>{positions[index]}</span></span>
                       <span className="tarot-card-face tarot-card-front">
                         {isRevealed && <img src={getArtwork(card)} alt="" />}

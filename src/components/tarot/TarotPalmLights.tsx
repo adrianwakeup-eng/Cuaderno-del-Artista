@@ -35,8 +35,9 @@ interface Spark {
   born: number;
   ttl: number;
   size: number;
-  angle: number;
-  diamond: boolean;
+  phase: number;
+  warmth: number;
+  glint: boolean;
 }
 
 export function TarotPalmLights({ videoRef, burst }: {
@@ -96,45 +97,75 @@ export function TarotPalmLights({ videoRef, burst }: {
       ctx.clearRect(0, 0, width, height);
       ctx.globalCompositeOperation = 'lighter';
 
-      const spawn = now - lastSpawn > (recent > .1 ? 24 : 46);
+      const spawn = now - lastSpawn > (recent > .1 ? 28 : 54);
       sparks = sparks.filter((spark) => now - spark.born < spark.ttl);
       for (const [hand, [px, py]] of palms.entries()) {
         const x = offsetX + px * videoW;
         const y = offsetY + py * videoH;
-        const flicker = .88 + .12 * Math.sin(now / 145 + px * 8);
-        const radius = (35 + 29 * recent) * u;
+        const breathe = .86 + .14 * Math.sin(now / 260 + hand * 1.9);
+
+        // Soft warm candlelight aura cupped inside each palm
+        const radius = (46 + 34 * recent) * u;
         const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
-        glow.addColorStop(0, `rgba(255,235,178,${(.57 + .30 * recent) * flicker})`);
-        glow.addColorStop(.22, `rgba(255,178,68,${.33 + .24 * recent})`);
-        glow.addColorStop(.62, 'rgba(229,133,40,.13)');
-        glow.addColorStop(1, 'rgba(229,103,25,0)');
+        glow.addColorStop(0, `rgba(255, 232, 174, ${(.34 + .26 * recent) * breathe})`);
+        glow.addColorStop(.28, `rgba(255, 184, 78, ${(.22 + .18 * recent) * breathe})`);
+        glow.addColorStop(.64, `rgba(226, 132, 42, ${(.08 + .07 * recent) * breathe})`);
+        glow.addColorStop(1, 'rgba(215, 108, 28, 0)');
         ctx.fillStyle = glow;
         ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
 
-        if (spawn && sparks.length < 230) {
+        // Gentle warm golden light pool reflected downward onto the cards below each palm
+        const poolX = x + (hand === 0 ? 18 : -18) * u;
+        const poolY = y + 36 * u;
+        const poolRx = (58 + 26 * recent) * u;
+        const poolRy = (26 + 12 * recent) * u;
+        ctx.save();
+        ctx.translate(poolX, poolY);
+        ctx.scale(1, poolRy / poolRx);
+        const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, poolRx);
+        pool.addColorStop(0, `rgba(255, 212, 128, ${(.16 + .14 * recent) * breathe})`);
+        pool.addColorStop(.5, `rgba(236, 154, 58, ${(.07 + .06 * recent) * breathe})`);
+        pool.addColorStop(1, 'rgba(220, 120, 32, 0)');
+        ctx.fillStyle = pool;
+        ctx.beginPath();
+        ctx.arc(0, 0, poolRx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        if (spawn && sparks.length < 180) {
           const angle = Math.random() * Math.PI * 2;
-          const velocity = (8 + Math.random() * (26 + 35 * recent)) * u;
+          const speed = (6 + Math.random() * (18 + 26 * recent)) * u;
           sparks.push({
-            x, y, vx: Math.cos(angle) * velocity, vy: Math.sin(angle) * velocity - 12 * u,
-            born: now, ttl: 800 + Math.random() * 900, size: (.7 + Math.random() * 2.3) * u,
-            angle, diamond: Math.random() > .62,
+            x: x + (Math.random() - .5) * 18 * u,
+            y: y + (Math.random() - .5) * 14 * u,
+            vx: Math.cos(angle) * speed * .7,
+            vy: Math.sin(angle) * speed * .5 - (10 + Math.random() * 10) * u,
+            born: now,
+            ttl: 950 + Math.random() * 1150,
+            size: (.65 + Math.random() * 1.65) * u,
+            phase: Math.random() * Math.PI * 2,
+            warmth: Math.random(),
+            glint: Math.random() > .78,
           });
         }
 
         const previous = previousPalms[hand] ?? { x, y };
         const distance = Math.hypot(x - previous.x, y - previous.y);
-        const dustCount = Math.min(4, Math.floor(distance / (1.1 * u)));
+        const dustCount = Math.min(3, Math.floor(distance / (1.8 * u)));
         if (distance < 52 * u) {
-          for (let index = 0; index < dustCount && sparks.length < 230; index++) {
+          for (let index = 0; index < dustCount && sparks.length < 180; index++) {
             const progress = (index + .5) / dustCount;
             sparks.push({
-              x: previous.x + (x - previous.x) * progress + (Math.random() - .5) * 8 * u,
-              y: previous.y + (y - previous.y) * progress + (Math.random() - .5) * 8 * u,
-              vx: (Math.random() - .5) * 8 * u,
-              vy: -7 * u,
-              born: now, ttl: 1000 + Math.random() * 1100,
-              size: (.8 + Math.random() * 1.9) * u,
-              angle: Math.random() * Math.PI, diamond: Math.random() > .78,
+              x: previous.x + (x - previous.x) * progress + (Math.random() - .5) * 11 * u,
+              y: previous.y + (y - previous.y) * progress + (Math.random() - .5) * 9 * u,
+              vx: (Math.random() - .5) * 6 * u,
+              vy: -(6 + Math.random() * 6) * u,
+              born: now,
+              ttl: 1100 + Math.random() * 1100,
+              size: (.6 + Math.random() * 1.45) * u,
+              phase: Math.random() * Math.PI * 2,
+              warmth: Math.random(),
+              glint: Math.random() > .86,
             });
           }
         }
@@ -144,29 +175,41 @@ export function TarotPalmLights({ videoRef, burst }: {
 
       for (const spark of sparks) {
         const life = (now - spark.born) / spark.ttl;
-        const alpha = Math.min(1, life * 8) * (1 - life) ** 1.5;
-        spark.x += spark.vx * delta;
+        const twinkle = .72 + .28 * Math.sin(now / 120 + spark.phase);
+        const alpha = Math.min(1, life * 6) * (1 - life) ** 1.7 * twinkle;
+        spark.x += (spark.vx + Math.sin(now / 380 + spark.phase) * 3.5 * u) * delta;
         spark.y += spark.vy * delta;
-        spark.vy += delta * 13 * u;
-        ctx.save();
-        ctx.translate(spark.x, spark.y);
-        ctx.rotate(spark.angle + life * .85);
-        ctx.fillStyle = `rgba(255,222,145,${alpha})`;
-        ctx.shadowColor = '#ffb862';
-        ctx.shadowBlur = spark.size * 2;
+        spark.vy += delta * 5.5 * u;
+
+        const r = spark.size * 2.4;
+        const ember = ctx.createRadialGradient(spark.x, spark.y, 0, spark.x, spark.y, r);
+        const core = spark.warmth > .5
+          ? `rgba(255, 244, 206, ${alpha * .92})`
+          : `rgba(255, 224, 152, ${alpha * .88})`;
+        const mid = `rgba(255, 178, 72, ${alpha * .45})`;
+        ember.addColorStop(0, core);
+        ember.addColorStop(.38, mid);
+        ember.addColorStop(1, 'rgba(232, 130, 36, 0)');
+        ctx.fillStyle = ember;
         ctx.beginPath();
-        if (spark.diamond) {
-          const r = spark.size * 2;
-          ctx.moveTo(0, -r);
-          ctx.quadraticCurveTo(r * .18, -r * .20, r, 0);
-          ctx.quadraticCurveTo(r * .18, r * .20, 0, r);
-          ctx.quadraticCurveTo(-r * .18, r * .20, -r, 0);
-          ctx.quadraticCurveTo(-r * .18, -r * .20, 0, -r);
-        } else {
-          ctx.arc(0, 0, spark.size * .55, 0, Math.PI * 2);
-        }
+        ctx.arc(spark.x, spark.y, r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
+
+        // Delicate optical cross-glint on select embers only
+        if (spark.glint && alpha > .22) {
+          const arm = spark.size * 2.9;
+          ctx.save();
+          ctx.translate(spark.x, spark.y);
+          ctx.strokeStyle = `rgba(255, 240, 198, ${alpha * .52})`;
+          ctx.lineWidth = Math.max(.55, spark.size * .34);
+          ctx.beginPath();
+          ctx.moveTo(-arm, 0);
+          ctx.lineTo(arm, 0);
+          ctx.moveTo(0, -arm);
+          ctx.lineTo(0, arm);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     };
     frame = requestAnimationFrame(draw);
