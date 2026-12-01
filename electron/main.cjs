@@ -110,13 +110,51 @@ function registerAppProtocol() {
         fileToServe = path.join(distDir, 'index.html');
       }
 
-      const data = await fs.promises.readFile(fileToServe);
+      const stat = await fs.promises.stat(fileToServe);
+      const totalSize = stat.size;
       const ext = path.extname(fileToServe).toLowerCase();
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=31536000';
+
+      const rangeHeader = request.headers.get('range');
+      if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+        const parts = rangeHeader.replace(/bytes=/, '').split('-');
+        const start = parts[0] ? parseInt(parts[0], 10) : 0;
+        const end = parts[1] ? Math.min(parseInt(parts[1], 10), totalSize - 1) : totalSize - 1;
+        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= totalSize) {
+          return new Response(null, {
+            status: 416,
+            headers: { 'Content-Range': `bytes */${totalSize}` },
+          });
+        }
+        const chunkLen = end - start + 1;
+        const buf = Buffer.allocUnsafe(chunkLen);
+        const fh = await fs.promises.open(fileToServe, 'r');
+        try {
+          await fh.read(buf, 0, chunkLen, start);
+        } finally {
+          await fh.close();
+        }
+        return new Response(buf, {
+          status: 206,
+          headers: {
+            'Content-Type': contentType,
+            'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(chunkLen),
+            'Cache-Control': cacheControl,
+          },
+        });
+      }
+
+      const data = await fs.promises.readFile(fileToServe);
       return new Response(data, {
         status: 200,
         headers: {
-          'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-          'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000',
+          'Content-Type': contentType,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(totalSize),
+          'Cache-Control': cacheControl,
         },
       });
     } catch (err) {

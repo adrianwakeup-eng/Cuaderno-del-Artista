@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Minimize2, SlidersHorizontal } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { User } from 'firebase/auth';
@@ -6,16 +6,13 @@ import { CoverScreen } from './components/CoverScreen';
 import { BackgroundTurntablePill } from './components/CoverTurntable';
 import { CrochetTransition } from './components/CrochetTransition';
 import { CrochetVestidorTransition } from './components/CrochetVestidorTransition';
-import { RoyalWardrobeRoomView } from './components/RoyalWardrobeRoomView';
 import {
   RightStudioDock,
   type LayerAction,
   type LayerVisibility,
   type StackableLayerId,
 } from './components/RightToolPanels';
-import { NotebookSpread, type NotebookSpreadHandle } from './components/NotebookSpread';
-import { PatternsView } from './components/PatternsView';
-import { GoogleDriveModal } from './components/GoogleDriveModal';
+import type { NotebookSpreadHandle } from './components/NotebookSpread';
 import {
   BrushesQuickView,
   FontsView,
@@ -23,9 +20,26 @@ import {
   SettingsView,
   StickersAndImagesView,
 } from './components/StudioUtilityViews';
-import { FramesGalleryView } from './components/FramesGalleryView';
-import { GoldenDressingRoomView } from './components/GoldenDressingRoomView';
 import { ElectronTitleBar, OfflineIndicator } from './components/WindowsDesktopControls';
+
+const NotebookSpread = lazy(() =>
+  import('./components/NotebookSpread').then((m) => ({ default: m.NotebookSpread }))
+);
+const RoyalWardrobeRoomView = lazy(() =>
+  import('./components/RoyalWardrobeRoomView').then((m) => ({ default: m.RoyalWardrobeRoomView }))
+);
+const GoldenDressingRoomView = lazy(() =>
+  import('./components/GoldenDressingRoomView').then((m) => ({ default: m.GoldenDressingRoomView }))
+);
+const PatternsView = lazy(() =>
+  import('./components/PatternsView').then((m) => ({ default: m.PatternsView }))
+);
+const FramesGalleryView = lazy(() =>
+  import('./components/FramesGalleryView').then((m) => ({ default: m.FramesGalleryView }))
+);
+const GoogleDriveModal = lazy(() =>
+  import('./components/GoogleDriveModal').then((m) => ({ default: m.GoogleDriveModal }))
+);
 import { DEFAULT_WORKSPACE, INITIAL_DESK_NOTES } from './data/seedData';
 import { CROCHET_ALPHABET } from './data/crochetAlphabet';
 import type {
@@ -1008,6 +1022,13 @@ export default function App() {
 
           {/* LEFT MAIN STAGE: Huge Open Notebook or Utility Section */}
           <main className="relative z-10 flex-1 flex min-w-0 min-h-0 overflow-hidden">
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center bg-[#1b1109] text-sm font-display tracking-wide text-[#f5d598]">
+                  Preparando estudio…
+                </div>
+              }
+            >
             {activeSection === 'cuaderno' && (
               <NotebookSpread
                 ref={notebookRef}
@@ -1345,6 +1366,7 @@ export default function App() {
                 }}
               />
             )}
+            </Suspense>
           </main>
 
           {/* UNIFIED RIGHT STUDIO DOCK (hidden in full-screen Royal Wardrobe & Atelier Vestidor) */}
@@ -1659,25 +1681,29 @@ export default function App() {
 
       {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
 
-      <GoogleDriveModal
-        isOpen={driveModalOpen}
-        initialTab={driveInitialTab}
-        onClose={() => setDriveModalOpen(false)}
-        workspace={workspace}
-        needsAuth={driveNeedsAuth}
-        user={driveUser}
-        onAuthChanged={(u, needs) => {
-          setDriveUser(u);
-          setDriveNeedsAuth(needs);
-        }}
-        onRestoreWorkspace={(data) => {
-          setWorkspace({ ...DEFAULT_WORKSPACE, ...data });
-          setCurrentSpreadIndex(0);
-          setActiveSection('cuaderno');
-        }}
-        onInsertDriveImage={handleNotebookImageFile}
-        onNotify={showToast}
-      />
+      {driveModalOpen && (
+        <Suspense fallback={null}>
+          <GoogleDriveModal
+            isOpen={driveModalOpen}
+            initialTab={driveInitialTab}
+            onClose={() => setDriveModalOpen(false)}
+            workspace={workspace}
+            needsAuth={driveNeedsAuth}
+            user={driveUser}
+            onAuthChanged={(u, needs) => {
+              setDriveUser(u);
+              setDriveNeedsAuth(needs);
+            }}
+            onRestoreWorkspace={(data) => {
+              setWorkspace({ ...DEFAULT_WORKSPACE, ...data });
+              setCurrentSpreadIndex(0);
+              setActiveSection('cuaderno');
+            }}
+            onInsertDriveImage={handleNotebookImageFile}
+            onNotify={showToast}
+          />
+        </Suspense>
+      )}
 
       <CrochetVestidorTransition
         active={vestidorTransitionActive}

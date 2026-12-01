@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { Suspense, lazy, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   BookOpen,
@@ -20,7 +20,10 @@ import type { DeskNoteItem } from '../types/crochet';
 import { audioEngine } from '../utils/audioEngine';
 import { ButterflyWingsIcon, CoverMagicFairy } from './CoverMagicFairy';
 import { CoverTurntable } from './CoverTurntable';
-import { TarotView } from './tarot/TarotView';
+
+const TarotView = lazy(() =>
+  import('./tarot/TarotView').then((m) => ({ default: m.TarotView }))
+);
 
 interface CoverScreenProps {
   sfxEnabled: boolean;
@@ -583,7 +586,17 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
         onClose={() => setTarotOpen(false)}
         className="m-0 h-full max-h-none w-full max-w-none overflow-y-auto bg-[#140e12] p-3 text-[#f9e8c6] sm:p-5"
       >
-        {tarotOpen && <TarotView onBack={() => tarotDialog.current?.close()} />}
+        {tarotOpen && (
+          <Suspense
+            fallback={
+              <div className="flex h-full min-h-[320px] items-center justify-center text-sm font-display tracking-wide text-[#f5d598]">
+                Cargando Tarot y Estudio de Guitarra…
+              </div>
+            }
+          >
+            <TarotView onBack={() => tarotDialog.current?.close()} />
+          </Suspense>
+        )}
       </dialog>
     </div>
   );

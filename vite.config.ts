@@ -50,8 +50,16 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}', 'assets/modelo-*.webp', 'ocr/eng.traineddata.gz'],
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'ocr/eng.traineddata.gz'],
+          globIgnores: [
+            '**/assets/aistudio/**',
+            '**/vestidor/**',
+            '**/marcos/**',
+            '**/models/**',
+            '**/tesseract-core*',
+            '**/ort-wasm*',
+          ],
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -82,12 +90,12 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /\.(?:webp|png|jpg|jpeg|svg|gif)$/i,
+              urlPattern: /\.(?:webp|png|jpg|jpeg|svg|gif|glb|mp3|mp4)$/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'studio-media-cache',
                 expiration: {
-                  maxEntries: 320,
+                  maxEntries: 450,
                   maxAgeSeconds: 60 * 60 * 24 * 90,
                 },
                 cacheableResponse: {
