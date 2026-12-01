@@ -21,6 +21,9 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
   '.wasm': 'application/wasm',
+  '.glb': 'model/gltf-binary',
+  '.mp4': 'video/mp4',
+  '.gz': 'application/gzip',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
 };
