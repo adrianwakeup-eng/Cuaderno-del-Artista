@@ -3,7 +3,7 @@ name: Empaquetar Cuaderno del Artista para Windows
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main, master, aistudio-cuaderno-del-artista]
 
 permissions:
   contents: read
@@ -21,10 +21,7 @@ jobs:
           node-version: '22'
 
       - name: Instalar dependencias del proyecto
-        run: npm install --legacy-peer-deps --no-audit --no-fund
-
-      - name: Instalar Electron y electron-builder
-        run: npm install --save-dev --legacy-peer-deps --no-audit --no-fund electron electron-builder
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
 
       - name: Compilar aplicación web
         run: npm run build
