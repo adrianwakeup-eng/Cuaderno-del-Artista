@@ -96,12 +96,14 @@ function uint8ToBase64(u8: Uint8Array): string {
   return btoa(chunks.join(''));
 }
 
+export const MAX_STANDARD_GIF_BYTES = 950 * 1024; // Strictly under 1 MB for instant Windows .exe & mobile loading
+
 export function encodeCrochetGif(
   gif: CrochetGifDef,
   options?: { size?: number; frames?: number; transparentBg?: boolean }
 ): EncodedCrochetGif {
-  const size = options?.size ?? 128;
-  const framesCount = options?.frames ?? 12;
+  const size = Math.min(options?.size ?? 128, 160);
+  const framesCount = Math.min(options?.frames ?? 12, 12);
   const transparentBg = options?.transparentBg ?? true;
   const cacheKey = `${gif.id}:${size}:${framesCount}:${transparentBg ? 't' : 'o'}`;
 
@@ -256,6 +258,17 @@ export function encodeCrochetGif(
   out.push(0x3b);
 
   const u8 = new Uint8Array(out);
+  // Guarantee every encoded animated GIF stays strictly under 1 MB (standard lightweight quality)
+  if (u8.byteLength > MAX_STANDARD_GIF_BYTES && size > 96) {
+    const smaller = encodeCrochetGif(gif, {
+      size: Math.max(96, Math.round(size * 0.78)),
+      frames: Math.max(8, framesCount - 2),
+      transparentBg,
+    });
+    gifCache.set(cacheKey, smaller);
+    return smaller;
+  }
+
   const blob = new Blob([u8], { type: 'image/gif' });
   const dataUrl = `data:image/gif;base64,${uint8ToBase64(u8)}`;
   const result: EncodedCrochetGif = { dataUrl, blob, width: size, height: size };

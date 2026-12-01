@@ -259,7 +259,7 @@ export const CrochetGifsView: React.FC<{
       setPreviewEncodedUrl(null);
       return;
     }
-    const encoded = encodeCrochetGif(previewGif, { size: 160, frames: 12, transparentBg: true });
+    const encoded = encodeCrochetGif(previewGif, { size: 144, frames: 12, transparentBg: true });
     setPreviewEncodedUrl(encoded.dataUrl);
   }, [previewGif]);
 
@@ -329,7 +329,7 @@ export const CrochetGifsView: React.FC<{
   const handleDownload = useCallback(
     (gif: CrochetGifDef) => {
       audioEngine.playSaveChime();
-      const encoded = encodeCrochetGif(gif, { size: 160, frames: 12, transparentBg: true });
+      const encoded = encodeCrochetGif(gif, { size: 144, frames: 12, transparentBg: true });
       const url = URL.createObjectURL(encoded.blob);
       const a = document.createElement('a');
       a.href = url;

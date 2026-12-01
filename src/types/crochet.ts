@@ -14,7 +14,7 @@ export type StudioSection =
 
 export type PaperStyle = 'grid' | 'dots' | 'plain';
 
-export type FontChoice = 'lora' | 'cormorant' | 'caveat' | 'cinzel' | 'pinyon';
+export type FontChoice = string;
 
 export type BrushCategory = 'pinceles' | 'tizas' | 'difuminados' | 'luz';
 
