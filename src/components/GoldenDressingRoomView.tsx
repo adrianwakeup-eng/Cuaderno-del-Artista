@@ -239,10 +239,8 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
   const [decorItems, setDecorItems] = useState<VestidorDecorElement[]>(() =>
     createDefaultStageDecorations()
   );
-  // Framing Luxury Haute-Couture Crochet/Lace/Macramé Curtains & Animated Vintage Sewing Machine
+  // Framing Luxury Macramé Dorado Curtain & Animated Vintage Sewing Machine
   const [curtainsOpen, setCurtainsOpen] = useState<boolean>(true);
-  const [activeCurtainId, setActiveCurtainId] = useState<string>(ATELIER_CURTAIN_DESIGNS[0].id);
-  const [curtainPickerOpen, setCurtainPickerOpen] = useState<boolean>(false);
   const [copyingCurtain, setCopyingCurtain] = useState<boolean>(false);
   const [sewingPaused, setSewingPaused] = useState<boolean>(false);
 
@@ -250,10 +248,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     () => MODEL_SKIN_TONES.find((t) => t.id === activeSkinToneId) ?? MODEL_SKIN_TONES[0],
     [activeSkinToneId]
   );
-  const activeCurtain = useMemo(
-    () => ATELIER_CURTAIN_DESIGNS.find((c) => c.id === activeCurtainId) ?? ATELIER_CURTAIN_DESIGNS[0],
-    [activeCurtainId]
-  );
+  const activeCurtain = ATELIER_CURTAIN_DESIGNS[0];
 
   const effectiveReducedMotion =
     systemReducedMotion || preferences.reduceMotion || preferences.performanceMode === 'ahorro';
@@ -1133,26 +1128,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                playSfx('click');
-                setCurtainPickerOpen((v) => !v);
-              }}
-              title="Cambiar diseño de cortinas de encaje, crochet y macramé"
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full border-2 text-[11px] font-bold shadow-md cursor-pointer transition-colors whitespace-nowrap ${
-                curtainPickerOpen
-                  ? 'bg-[#6b3416] border-[#f4c76b] text-[#fff4d4]'
-                  : 'bg-[#fff5e4]/95 hover:bg-white border-[#c8945e] text-[#5c2f12]'
-              }`}
-            >
-              <span
-                className="w-3 h-3 rounded-full border border-[#6e4218]/60 shrink-0"
-                style={{ backgroundColor: activeCurtain.swatchHex }}
-              />
-              <span className="hidden md:inline">Cortinas ({ATELIER_CURTAIN_DESIGNS.length})</span>
-            </button>
-
-            <button
-              type="button"
               disabled={copyingCurtain}
               onClick={() => void handleCopyActiveCurtain()}
               title={`Copiar imagen transparente de la cortina «${activeCurtain.name}»`}
@@ -1161,89 +1136,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
               <Copy className="w-3 h-3 shrink-0" />
               <span className="hidden lg:inline">Copiar cortina</span>
             </button>
-
-            {curtainPickerOpen && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="absolute right-0 top-10 z-50 w-[300px] sm:w-[340px] rounded-2xl border-2 border-[#d49e52] bg-[#2a1509]/96 text-[#fae7c2] p-3 shadow-[0_18px_42px_rgba(0,0,0,0.72)] backdrop-blur-md space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-[#b98241]/40 pb-1.5">
-                  <div>
-                    <p className="font-display text-xs font-bold text-[#ffebc2]">
-                      Cortinas de Encaje y Crochet Alta Costura
-                    </p>
-                    <p className="text-[10px] text-[#d9b885]">
-                      Selecciona un diseño o copia la cortina en PNG transparente
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setCurtainPickerOpen(false)}
-                    className="p-1 rounded hover:bg-white/10 text-[#e7c587] cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  {ATELIER_CURTAIN_DESIGNS.map((curtain) => {
-                    const selected = curtain.id === activeCurtain.id;
-                    return (
-                      <button
-                        key={curtain.id}
-                        type="button"
-                        onClick={() => {
-                          playSfx('click');
-                          setActiveCurtainId(curtain.id);
-                          onNotify(`Cortina cambiada a «${curtain.name}»`);
-                        }}
-                        className={`flex items-center gap-2 p-1.5 rounded-xl border text-left transition-all cursor-pointer ${
-                          selected
-                            ? 'border-[#ffd978] bg-[#522911] ring-1 ring-[#f2c464]'
-                            : 'border-[#9e6f38]/45 bg-[#1b0d05]/85 hover:bg-[#381c0c]'
-                        }`}
-                      >
-                        <img
-                          src={curtain.src}
-                          alt={curtain.name}
-                          className="w-9 h-12 rounded-md object-cover object-top bg-[#f5e6d2]/20 border border-[#d6a25e]/45 shrink-0"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[10.5px] font-bold text-[#fff2d2] leading-tight truncate">
-                            {curtain.name}
-                          </p>
-                          <p className="text-[9px] text-[#d5b27e] leading-snug line-clamp-2 mt-0.5">
-                            {curtain.subtitle}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#b98241]/35">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx(curtainsOpen ? 'toggleOff' : 'toggleOn');
-                      setCurtainsOpen((v) => !v);
-                    }}
-                    className="flex-1 py-1.5 px-2 rounded-lg bg-[#4a2611] hover:bg-[#613318] border border-[#d6a25e]/55 text-[11px] font-semibold text-[#ffebc2] cursor-pointer"
-                  >
-                    {curtainsOpen ? 'Cerrar cortinas' : 'Abrir cortinas'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={copyingCurtain}
-                    onClick={() => void handleCopyActiveCurtain()}
-                    className="flex-1 py-1.5 px-2 rounded-lg bg-gradient-to-b from-[#e0a83e] to-[#a66d14] hover:brightness-105 border border-[#ffe39a]/75 text-[11px] font-extrabold text-[#2b1204] inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" />
-                    <span>{copyingCurtain ? 'Copiando...' : 'Copiar imagen'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
             <button
               type="button"
               onClick={() => {

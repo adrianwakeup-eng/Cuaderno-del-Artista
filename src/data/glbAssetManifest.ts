@@ -128,11 +128,6 @@ export interface AtelierCurtainDesign {
 
 export const ATELIER_CURTAIN_DESIGNS: AtelierCurtainDesign[] = [
   { id: 'macrame-dorado', name: 'Macramé Dorado', subtitle: 'Macramé artesanal en hilos de oro y cuentas', src: '/vestidor/cortinas/macrame-dorado.webp', swatchHex: '#DFBE78', accentHex: '#9E7428', showDreamcatcher: true },
-  { id: 'encaje-marfil', name: 'Encaje Marfil', subtitle: 'Encaje francés de alta costura calado', src: '/vestidor/cortinas/encaje-marfil-alta-costura.webp', swatchHex: '#F8F0DF', accentHex: '#CBB183' },
-  { id: 'puntilla-oro', name: 'Puntilla Oro 24k', subtitle: 'Puntilla veneciana real con flecos dorados', src: '/vestidor/cortinas/puntilla-veneciana-oro.webp', swatchHex: '#E5B958', accentHex: '#A6721A' },
-  { id: 'encaje-rosa', name: 'Encaje Rosa Antiguo', subtitle: 'Puntilla romántica rosa empolvado de taller', src: '/vestidor/cortinas/encaje-rosa-romantico.webp', swatchHex: '#EBC2C8', accentHex: '#B66F7D' },
-  { id: 'crochet-esmeralda', name: 'Crochet Esmeralda', subtitle: 'Crochet irlandés verde bosque con borlas oro', src: '/vestidor/cortinas/crochet-esmeralda-real.webp', swatchHex: '#3A7B5A', accentHex: '#D8AF52' },
-  { id: 'lino-macrame', name: 'Lino Artesanal', subtitle: 'Macramé bohemio en algodón y lino crudo', src: '/vestidor/cortinas/lino-macrame-artesanal.webp', swatchHex: '#DEC7A4', accentHex: '#9C7A52', showDreamcatcher: true },
 ];
 
 /**
