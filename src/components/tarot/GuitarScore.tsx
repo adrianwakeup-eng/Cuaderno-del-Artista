@@ -228,21 +228,29 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
   const selectedString = selectedCell === null ? 0 : Math.floor(selectedCell / columns) % strings.length;
   const draft = score.marks.find((mark) => mark.id === draftId && mark.kind === 'text');
 
+  const onPlayRef = useRef(onPlay);
+  onPlayRef.current = onPlay;
+
   useEffect(() => {
-    dialog.current?.showModal();
+    const el = dialog.current;
+    if (!el) return;
+    if (!el.open) el.showModal();
+    return () => {
+      if (el.open) el.close();
+    };
   }, []);
 
   useEffect(() => {
     if (!reader?.playing) return;
     const notes = notesAt(score.frets, reader.position, columns);
-    if (notes.length) onPlay(notes);
+    if (notes.length) onPlayRef.current(notes);
     const system = Math.floor(reader.position / columns);
     dialog.current?.querySelectorAll('.tarot-score-system')[system]?.scrollIntoView({ block: 'nearest' });
     const timer = window.setTimeout(() => {
       setReader(reader.position + 1 < reader.end ? { ...reader, position: reader.position + 1 } : null);
     }, 60000 / Math.max(30, Math.min(240, tempo)));
     return () => window.clearTimeout(timer);
-  }, [reader, tempo, onPlay, score.frets, columns]);
+  }, [reader, tempo, score.frets, columns]);
 
   function scoreRange() {
     const positions = Object.keys(score.frets).map((key) => {

@@ -390,9 +390,6 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       )}
-      <button type="button" className="tarot-guitar-add-score" aria-label="Añadir partitura" title="Añadir partitura"
-        onClick={() => setScoreOpen(true)}>+</button>
-      {scoreOpen && <GuitarScore tempo={tempo} onTempoChange={setTempo} onPlay={playChord} onExport={(notes, beat) => scoreMp3(notes, beat, scheduleChord)} onClose={() => setScoreOpen(false)} />}
       <div className="tarot-full-guitar-actions">
         <button type="button" aria-pressed={touchRange !== null}
           onClick={() => setTouchRange((range) => range === null ? 1 : null)}>
@@ -416,6 +413,9 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
         </>}
         <button ref={close} type="button" onClick={onClose}>Volver a la lectura</button>
       </div>
+      <button type="button" className="tarot-guitar-add-score" aria-label="Abrir lector de partituras" title="Abrir lector de partituras"
+        onClick={() => setScoreOpen(true)}>+</button>
+      {scoreOpen && <GuitarScore tempo={tempo} onTempoChange={setTempo} onPlay={playChord} onExport={(notes, beat) => scoreMp3(notes, beat, scheduleChord)} onClose={() => setScoreOpen(false)} />}
     </section>
   );
 }
