@@ -225,7 +225,7 @@ function TarotReading({ date, familyId, sign, onBack }: {
     if (!from || !to || !to.width || !to.height) return null;
     const x = from.left + from.width / 2 - to.left - to.width / 2;
     const y = from.top + from.height / 2 - to.top - to.height / 2;
-    const angle = [-7, 1, 8][index];
+    const angle = [-7, 1, 9.2][index];
     return `translate3d(${x}px,${y}px,0) perspective(850px) rotateX(62deg) rotateZ(${angle}deg) scale(${from.width / to.width})`;
   };
 

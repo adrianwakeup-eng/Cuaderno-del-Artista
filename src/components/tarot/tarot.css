@@ -9,8 +9,12 @@
 }
 
 .tarot-heading {
+  position: relative;
+  z-index: 1;
   padding: 1rem clamp(1rem, 4vw, 2.5rem);
   text-align: center;
+  background: radial-gradient(ellipse 75% 110% at 50% 0%, #1c3b2f 0%, #12261e 72%);
+  border-radius: 1.4rem 1.4rem 0 0;
 }
 
 .tarot-heading h1 {
@@ -48,7 +52,12 @@
   inset: 0;
   z-index: -1;
   content: '';
-  background: linear-gradient(transparent 52%, #1e130960 69%, #1e1309ed);
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 14% 9% at 3.5% 2%, #12261e 0%, #12261ef8 46%, #12261e8c 74%, transparent 100%),
+    radial-gradient(ellipse 12% 7.5% at 96.5% 2%, #12261ec8 0%, #12261e52 60%, transparent 100%),
+    linear-gradient(180deg, #12261e 0%, #12261ecc 2.2%, #12261e40 6%, transparent 11.5%),
+    linear-gradient(transparent 52%, #1e130960 69%, #1e1309ed);
 }
 
 .tarot-reader {
@@ -145,12 +154,12 @@
   position: absolute;
   z-index: 1;
   left: 50%;
-  bottom: 4.8%;
-  width: 57%;
+  bottom: 4.6%;
+  width: 58.8%;
   transform: translateX(-50%);
   display: flex;
   justify-content: center;
-  gap: 8%;
+  gap: 7.4%;
 }
 
 .tarot-card {
@@ -165,7 +174,7 @@
 }
 
 .tarot-card:nth-child(2) { --table-angle: 1deg; }
-.tarot-card:nth-child(3) { --table-angle: 8deg; }
+.tarot-card:nth-child(3) { --table-angle: 9.2deg; }
 .tarot-card[data-lifted='true'] { opacity: 0; }
 
 .tarot-card-flip {
@@ -376,6 +385,7 @@
 
 .tarot-scene {
   position: relative;
+  margin-top: -1px;
   overflow: hidden;
   isolation: isolate;
   border-radius: 0 0 1.42rem 1.42rem;
