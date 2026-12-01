@@ -130,6 +130,20 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
+              { name: 'vendor-motion', test: /node_modules[\\/](motion|framer-motion)[\\/]/, priority: 25 },
+              { name: 'vendor-three', test: /node_modules[\\/]three[\\/]/, priority: 25 },
+              { name: 'vendor-firebase', test: /node_modules[\\/](firebase|@firebase)[\\/]/, priority: 25 },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname ?? process.cwd(), '.'),

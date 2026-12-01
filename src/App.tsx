@@ -5,23 +5,37 @@ import type { User } from 'firebase/auth';
 import { CoverScreen } from './components/CoverScreen';
 import { BackgroundTurntablePill } from './components/CoverTurntable';
 import { CrochetTransition } from './components/CrochetTransition';
-import { CrochetVestidorTransition } from './components/CrochetVestidorTransition';
-import {
-  RightStudioDock,
-  type LayerAction,
-  type LayerVisibility,
-  type StackableLayerId,
+import type {
+  LayerAction,
+  LayerVisibility,
+  StackableLayerId,
 } from './components/RightToolPanels';
 import type { NotebookSpreadHandle } from './components/NotebookSpread';
-import {
-  BrushesQuickView,
-  FontsView,
-  HelpModal,
-  SettingsView,
-  StickersAndImagesView,
-} from './components/StudioUtilityViews';
 import { ElectronTitleBar, OfflineIndicator } from './components/WindowsDesktopControls';
 
+const RightStudioDock = lazy(() =>
+  import('./components/RightToolPanels').then((m) => ({ default: m.RightStudioDock }))
+);
+const BrushesQuickView = lazy(() =>
+  import('./components/StudioUtilityViews').then((m) => ({ default: m.BrushesQuickView }))
+);
+const FontsView = lazy(() =>
+  import('./components/StudioUtilityViews').then((m) => ({ default: m.FontsView }))
+);
+const HelpModal = lazy(() =>
+  import('./components/StudioUtilityViews').then((m) => ({ default: m.HelpModal }))
+);
+const SettingsView = lazy(() =>
+  import('./components/StudioUtilityViews').then((m) => ({ default: m.SettingsView }))
+);
+const StickersAndImagesView = lazy(() =>
+  import('./components/StudioUtilityViews').then((m) => ({ default: m.StickersAndImagesView }))
+);
+const CrochetVestidorTransition = lazy(() =>
+  import('./components/CrochetVestidorTransition').then((m) => ({
+    default: m.CrochetVestidorTransition,
+  }))
+);
 const NotebookSpread = lazy(() =>
   import('./components/NotebookSpread').then((m) => ({ default: m.NotebookSpread }))
 );
@@ -66,13 +80,7 @@ import {
   saveExtractedMandalas,
   saveWorkspace,
 } from './utils/storage';
-import {
-  enhanceUploadedImageToUltraHD,
-  exportNotebookSpreadAt8K,
-  exportNotebookSpreadAsVectorSvg,
-} from './utils/ultraHdImageEngine';
 import { getFontMeta } from './data/calligraphyFonts';
-import { getDriveAccessToken, initDriveAuth } from './utils/googleDrive';
 
 export default function App() {
   const [workspace, setWorkspace] = useState<NotebookWorkspaceData>(DEFAULT_WORKSPACE);
@@ -226,16 +234,24 @@ export default function App() {
   const [driveInitialTab, setDriveInitialTab] = useState<'backups' | 'images' | 'all'>('backups');
 
   useEffect(() => {
-    const unsubscribe = initDriveAuth(
-      (u) => {
-        setDriveUser(u);
-        setDriveNeedsAuth(!getDriveAccessToken());
-      },
-      () => {
-        setDriveNeedsAuth(true);
-      }
-    );
-    return unsubscribe;
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    void import('./utils/googleDrive').then(({ initDriveAuth, getDriveAccessToken }) => {
+      if (cancelled) return;
+      unsubscribe = initDriveAuth(
+        (u) => {
+          setDriveUser(u);
+          setDriveNeedsAuth(!getDriveAccessToken());
+        },
+        () => {
+          setDriveNeedsAuth(true);
+        }
+      );
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, []);
 
   const totalRawCatalogSpreads = Math.ceil(
@@ -708,6 +724,7 @@ export default function App() {
 
   const handleNotebookImageFile = async (file: File) => {
     showToast('Mejorando imagen a Ultra-HD con mayor detalle...');
+    const { enhanceUploadedImageToUltraHD } = await import('./utils/ultraHdImageEngine');
     const enhanced = await enhanceUploadedImageToUltraHD(file, {
       minLongEdge: 2400,
       maxLongEdge: 3840,
@@ -737,6 +754,7 @@ export default function App() {
     }
     showToast('Super-renderizando hoja en 8K Ultra-HD (sin pixelar)...');
     try {
+      const { exportNotebookSpreadAt8K } = await import('./utils/ultraHdImageEngine');
       const res = await exportNotebookSpreadAt8K(target);
       showToast(`Hoja guardada en 8K Ultra-HD (${res.width}×${res.height} px)`);
     } catch {
@@ -752,6 +770,7 @@ export default function App() {
     }
     showToast('Generando hoja vectorizada SVG...');
     try {
+      const { exportNotebookSpreadAsVectorSvg } = await import('./utils/ultraHdImageEngine');
       await exportNotebookSpreadAsVectorSvg(target);
       showToast('Hoja exportada en formato Vectorial SVG');
     } catch {
@@ -1219,6 +1238,9 @@ export default function App() {
                 }}
                 onInsertFramedPhotoFile={async (file, frame) => {
                   showToast(`Mejorando foto en Ultra-HD y enmarcando con ${frame.name}...`);
+                  const { enhanceUploadedImageToUltraHD } = await import(
+                    './utils/ultraHdImageEngine'
+                  );
                   const enhanced = await enhanceUploadedImageToUltraHD(file, {
                     minLongEdge: 2400,
                     maxLongEdge: 3840,
@@ -1371,7 +1393,7 @@ export default function App() {
 
           {/* UNIFIED RIGHT STUDIO DOCK (hidden in full-screen Royal Wardrobe & Atelier Vestidor) */}
           {!focusMode && activeSection !== 'vestidor' && activeSection !== 'armario' && (
-            <>
+            <Suspense fallback={null}>
               {/* Desktop Unified Right Studio Dock */}
               <div className="relative z-30 hidden lg:flex h-full shrink-0">
                 <RightStudioDock
@@ -1674,12 +1696,16 @@ export default function App() {
                   </div>
                 )}
               </AnimatePresence>
-            </>
+            </Suspense>
           )}
         </motion.div>
       )}
 
-      {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
+      {showHelp && (
+        <Suspense fallback={null}>
+          <HelpModal onClose={() => setShowHelp(false)} />
+        </Suspense>
+      )}
 
       {driveModalOpen && (
         <Suspense fallback={null}>
@@ -1705,11 +1731,15 @@ export default function App() {
         </Suspense>
       )}
 
-      <CrochetVestidorTransition
-        active={vestidorTransitionActive}
-        onRevealWardrobe={() => setActiveSection('armario')}
-        onComplete={() => setVestidorTransitionActive(false)}
-      />
+      {vestidorTransitionActive && (
+        <Suspense fallback={null}>
+          <CrochetVestidorTransition
+            active={vestidorTransitionActive}
+            onRevealWardrobe={() => setActiveSection('armario')}
+            onComplete={() => setVestidorTransitionActive(false)}
+          />
+        </Suspense>
+      )}
 
       {bookState !== 'cover' && <BackgroundTurntablePill />}
       <OfflineIndicator />
