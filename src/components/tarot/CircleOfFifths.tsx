@@ -1,6 +1,13 @@
 import { useId, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import wood from './madera-circulo.webp';
+import type { ChordPlayStyle } from './guitarAudio';
+
+const chordStyles: Array<{ id: ChordPlayStyle; label: string }> = [
+  { id: 'arpa', label: 'Arpa' },
+  { id: 'rasgueo', label: 'Rasgueo' },
+  { id: 'balada', label: 'Balada' },
+];
 
 const rings = [
   { label: 'Menores', inner: 55, outer: 68, root: 9, intervals: [0, 3, 7], notes: 'Am Em Bm F♯m C♯m G♯m D♯m B♭m Fm Cm Gm Dm'.split(' ') },
@@ -31,7 +38,15 @@ function pointerAngle(event: PointerEvent<SVGSVGElement>) {
 
 type Gesture = { id: number; ring: number; chord: number | null; angle: number; value: number; travel: number };
 
-export function CircleOfFifths({ onChord }: { onChord: (pitches: number[]) => void }) {
+export function CircleOfFifths({
+  onChord,
+  playStyle = 'arpa',
+  onChangePlayStyle,
+}: {
+  onChord: (pitches: number[], style?: ChordPlayStyle) => void;
+  playStyle?: ChordPlayStyle;
+  onChangePlayStyle?: (style: ChordPlayStyle) => void;
+}) {
   const woodId = useId();
   const maskId = useId();
   const [selector, setSelector] = useState(0);
@@ -71,7 +86,7 @@ export function CircleOfFifths({ onChord }: { onChord: (pitches: number[]) => vo
     const ring = rings[windows[windowIndex].ring];
     const index = visible[windowIndex];
     const root = 48 + (ring.root + index * 7) % 12;
-    onChord(ring.intervals.map((interval) => root + interval));
+    onChord(ring.intervals.map((interval) => root + interval), playStyle);
     setPlayed(ring.notes[index]);
   }
 
@@ -176,6 +191,20 @@ export function CircleOfFifths({ onChord }: { onChord: (pitches: number[]) => vo
         </g>
       </svg>
       <span className="tarot-fifths-label">↑ Tonalidad mayor · {rings[1].notes[visible[4]]}</span>
+      {onChangePlayStyle && (
+        <div className="tarot-fifths-styles" role="group" aria-label="Estilo de acorde">
+          {chordStyles.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={playStyle === item.id}
+              onClick={() => onChangePlayStyle(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="tarot-fifths-note-viewer" role="group" aria-label={`Notas del grado séptimo, ${seventh}`}>
         <span>vii° · {seventh}</span>
         <div>{viewer.map(({ pitch, name }) => <button key={pitch} type="button" aria-label={`Tocar nota ${name}`}

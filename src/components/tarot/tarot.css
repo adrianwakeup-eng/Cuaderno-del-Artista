@@ -786,6 +786,45 @@
   justify-content: center;
   gap: .35rem;
 }
+.tarot-guitar-echo {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  padding: .25rem .75rem;
+  border: 1px solid #cfaa67;
+  border-radius: 999px;
+  background: #182b20;
+  color: #ffebbd;
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+.tarot-guitar-echo input[type="range"] {
+  width: 4.8rem;
+  accent-color: #f3c86c;
+  cursor: pointer;
+}
+.tarot-fifths-styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .15rem;
+}
+.tarot-fifths-styles button {
+  min-height: 1.7rem;
+  padding: .1rem .2rem;
+  border: 1px solid #7e5a3b;
+  border-radius: .35rem;
+  background: #281a14;
+  color: #f7deb0;
+  font-size: .68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tarot-fifths-styles button[aria-pressed="true"] {
+  background: #f3d28e;
+  border-color: #ffe8b5;
+  color: #24160c;
+}
 
 .tarot-room-side {
   position: absolute;

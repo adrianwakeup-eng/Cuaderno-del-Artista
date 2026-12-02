@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 const names = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
-const strings = [40, 45, 50, 55, 59, 64];
+const defaultStrings = [40, 45, 50, 55, 59, 64] as const;
 const hzFormatter = new Intl.NumberFormat('es', {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
@@ -39,8 +39,12 @@ function detectPitch(samples: Float32Array, rate: number, differences: Float32Ar
   return null;
 }
 
-export function GuitarTuner({ hz, onChange, lastPluck, onString }: {
-  hz: number; onChange: (hz: number) => void; lastPluck: { note: number; frequency: number; attack: number } | null; onString: (index: number) => void;
+export function GuitarTuner({ hz, onChange, lastPluck, onString, openStrings = defaultStrings }: {
+  hz: number;
+  onChange: (hz: number) => void;
+  lastPluck: { note: number; frequency: number; attack: number } | null;
+  onString: (index: number) => void;
+  openStrings?: readonly number[];
 }) {
   const [listening, setListening] = useState(false);
   const [frequency, setFrequency] = useState<number | null>(null);
@@ -137,8 +141,8 @@ export function GuitarTuner({ hz, onChange, lastPluck, onString }: {
         ))}
       </div>
       <div className="tarot-tuner-strings" role="group" aria-label="Cuerdas al aire del afinador">
-        {strings.map((pitch, index) => (
-          <button key={pitch} type="button" aria-label={`Tocar referencia ${names[pitch % 12]} ${Math.floor(pitch / 12) - 1}`}
+        {openStrings.map((pitch, index) => (
+          <button key={`${index}-${pitch}`} type="button" aria-label={`Tocar referencia ${names[pitch % 12]} ${Math.floor(pitch / 12) - 1}`}
             data-current={note === pitch} onClick={() => onString(index)}>
             {names[pitch % 12]}<sub>{Math.floor(pitch / 12) - 1}</sub>
           </button>

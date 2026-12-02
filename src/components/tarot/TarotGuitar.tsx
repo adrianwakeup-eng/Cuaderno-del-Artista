@@ -4,9 +4,16 @@ import { formatGuitarFrequency, GuitarTuner } from './GuitarTuner';
 import { GuitarMetronome } from './GuitarMetronome';
 import { CircleOfFifths } from './CircleOfFifths';
 import {
+  buildChordPattern,
+  dampGuitarStrings,
   GUITAR_TONE_PRESETS,
+  GUITAR_TUNINGS,
   playAcousticGuitarNote,
+  updateAcousticBusSettings,
+  type ChordPlayStyle,
+  type GuitarPlayOptions,
   type GuitarTonePreset,
+  type GuitarTuningId,
 } from './guitarAudio';
 import { Lock, Unlock } from 'lucide-react';
 import headstock from './clavijero-atrapasuenos.webp';
@@ -56,14 +63,22 @@ export function playGuitarNote(
   frequency: number,
   attack: number,
   start = context.currentTime,
-  preset: GuitarTonePreset = 'arpa-eco'
+  options: GuitarTonePreset | GuitarPlayOptions = 'arpa-eco'
 ) {
-  playAcousticGuitarNote(context, frequency, attack, start, preset);
+  playAcousticGuitarNote(context, frequency, attack, start, options);
 }
 
 export function TarotGuitar({ onClose }: { onClose: () => void }) {
   const [scoreOpen, setScoreOpen] = useState(false);
   const [tonePreset, setTonePreset] = useState<GuitarTonePreset>('arpa-eco');
+  const [tuningId, setTuningId] = useState<GuitarTuningId>('standard');
+  const [echoAmount, setEchoAmount] = useState<number>(62);
+  const [harmonicMode, setHarmonicMode] = useState(false);
+  const [sustainPedal, setSustainPedal] = useState(true);
+  const [chordStyle, setChordStyle] = useState<ChordPlayStyle>('arpa');
+  const activeTuning = GUITAR_TUNINGS.find((t) => t.id === tuningId) ?? GUITAR_TUNINGS[0];
+  const activeMidi = activeTuning.midi;
+  const activeStringLabels = activeTuning.stringLabels;
   const [lastTouch, setLastTouch] = useState<{ string: number; fret: number } | null>(null);
   const [lastPluck, setLastPluck] = useState<{ note: number; frequency: number; attack: number } | null>(null);
   const [hz, setHz] = useState(432);
@@ -138,26 +153,57 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
     return fret;
   }
 
-  function playChord(notes: number[]) {
+  useEffect(() => {
+    if (audioRef.current) {
+      updateAcousticBusSettings(audioRef.current, tonePreset, echoAmount);
+    }
+  }, [tonePreset, echoAmount]);
+
+  function getPlayOptions(): GuitarPlayOptions {
+    return {
+      preset: tonePreset,
+      echoAmount,
+      harmonic: harmonicMode,
+      sustain: sustainPedal,
+    };
+  }
+
+  function playChord(pitches: number[], style?: ChordPlayStyle) {
     const context = audioRef.current ??= new AudioContext();
     if (context.state === 'suspended') void context.resume().catch(() => {});
     const start = context.currentTime;
-    scheduleChord(context, notes, start);
+    if (style) {
+      const pattern = buildChordPattern(pitches, style);
+      const opts = getPlayOptions();
+      pattern.forEach(({ note, delaySec, attack }) =>
+        playGuitarNote(context, hz * 2 ** ((note - 69) / 12), attack, start + delaySec, opts)
+      );
+      return;
+    }
+    scheduleChord(context, pitches, start);
   }
 
-  function scheduleChord(context: BaseAudioContext, notes: number[], start: number) {
-    notes.forEach((note, index) =>
-      playGuitarNote(context, hz * 2 ** ((note - 69) / 12), .22, start + index * .032, tonePreset)
+  function scheduleChord(context: BaseAudioContext, pitches: number[], start: number) {
+    const opts = getPlayOptions();
+    pitches.forEach((note, index) =>
+      playGuitarNote(context, hz * 2 ** ((note - 69) / 12), .22, start + index * .032, opts)
     );
   }
 
   function pluck(index: number, attack: number, fret = heldFret(index), touchX?: number) {
-    const note = midi[index] + fret;
+    const note = activeMidi[index] + fret;
+    const displayedNote = harmonicMode ? note + 12 : note;
     const frequency = hz * 2 ** ((note - 69) / 12);
-    setLastPluck({ note, frequency, attack });
+    setLastPluck({ note: displayedNote, frequency: harmonicMode ? frequency * 2 : frequency, attack });
     setLastTouch({ string: index, fret });
     const x = touchX ?? (fret ? frets[fret - 1].x : (bridgeX + neckJoinX) / 2);
-    const flash = { note, frequency, x, y: stringPosition(index, x), id: ++nextFlash.current };
+    const flash = {
+      note: displayedNote,
+      frequency: harmonicMode ? frequency * 2 : frequency,
+      x,
+      y: stringPosition(index, x),
+      id: ++nextFlash.current,
+    };
     setFlashes((current) => [...current.slice(-23), flash]);
     const path = vibrations.current[index];
     path?.getAnimations().forEach((animation) => animation.cancel());
@@ -168,12 +214,12 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
     path?.animate(offsets.map((offset, frame) => ({
       d: `path("${offset ? stringPath(index, offset * (3 + 10 * attack), fret) : rest}")`,
       opacity: 1 - frame / (offsets.length - 1),
-      stroke: noteColor(note),
+      stroke: noteColor(displayedNote),
     })), { duration: 260 });
 
     const context = audioRef.current ??= new AudioContext();
     if (context.state === 'suspended') void context.resume().catch(() => {});
-    playGuitarNote(context, frequency, attack, context.currentTime, tonePreset);
+    playGuitarNote(context, frequency, attack, context.currentTime, getPlayOptions());
   }
 
   function strumPoint(clientX: number, clientY: number, time: number) {
@@ -197,10 +243,10 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
         }
       }}>
       <div className="tarot-guitar-controls" role="group" aria-label="Afinador y metrónomo">
-        <GuitarTuner hz={hz} onChange={setHz} lastPluck={lastPluck} onString={(index) => pluck(index, .35, 0)} />
+        <GuitarTuner hz={hz} onChange={setHz} lastPluck={lastPluck} openStrings={activeMidi} onString={(index) => pluck(index, .35, 0)} />
         <GuitarMetronome tempo={tempo} onTempoChange={setTempo} />
       </div>
-      <CircleOfFifths onChord={playChord} />
+      <CircleOfFifths onChord={playChord} playStyle={chordStyle} onChangePlayStyle={setChordStyle} />
       <div ref={stageRef} className="tarot-full-guitar-stage" hidden={touchRange !== null}
         data-dragging={drag.current !== null} data-locked={guitarLocked}
         onPointerDown={(event) => {
@@ -272,7 +318,7 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
               ))}
               {[0, 1, 2, 3, 4, 5].map((index) => (
                 <line key={index} x1={nutX} y1={nutY(index)} x2={923.1 + (index % 3) * 18.5}
-                  y2={index < 3 ? 150 : 203.2} stroke={noteColor(midi[index])} strokeWidth="1.4" />
+                  y2={index < 3 ? 150 : 203.2} stroke={noteColor(activeMidi[index])} strokeWidth="1.4" />
               ))}
               {frets.map(({ number, distance, x }) => (
                 <g key={number} data-fret={number}>
@@ -281,12 +327,12 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
                   <text x={x} y="238" fontSize="10" textAnchor="middle" fill="#ffe6aa" stroke="#3b2515" strokeWidth="2" paintOrder="stroke">{number}</text>
                 </g>
               ))}
-              {notes.map((note, index) => (
-                <g key={note} fill="none">
+              {activeStringLabels.map((note, index) => (
+                <g key={`${index}-${note}`} fill="none">
                   <path d={`M${bridgeX} ${bridgeY(index)} H${neckJoinX} L${nutX} ${nutY(index)}`}
                     transform="translate(0 1.1)" stroke="#20150c" strokeWidth={3.5 - index * .18} opacity=".65" />
                   <path d={`M${bridgeX} ${bridgeY(index)} H${neckJoinX} L${nutX} ${nutY(index)}`}
-                    stroke={noteColor(midi[index])} strokeWidth={3.1 - index * .22} strokeLinecap="round" />
+                    stroke={noteColor(activeMidi[index])} strokeWidth={3.1 - index * .22} strokeLinecap="round" />
                   <path d={`M${bridgeX} ${bridgeY(index)} H${neckJoinX} L${nutX} ${nutY(index)}`}
                     transform="translate(0 -.55)" stroke="#fef0d4" strokeWidth=".65"
                     opacity=".58" strokeDasharray={index < 3 ? '1 .6' : undefined} />
@@ -300,7 +346,7 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
                     <text className="tarot-guitar-note-flash" y="-7" textAnchor="middle" fill={noteColor(note)}
                       stroke="#130e0a" strokeWidth="2.8" paintOrder="stroke"
                       onAnimationEnd={() => setFlashes((current) => current.filter((flash) => flash.id !== id))}>
-                      {note === midi[0] ? 'Mi grave' : note === midi[5] ? 'Mi agudo' : pitchNames[note % 12]}
+                      {note === activeMidi[0] ? activeStringLabels[0] : note === activeMidi[5] ? activeStringLabels[5] : pitchNames[note % 12]}
                       <tspan dx="5" fontSize="12">{formatGuitarFrequency(frequency)}</tspan>
                     </text>
                   </g>
@@ -339,8 +385,8 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
               onPointerUp={(event) => pointers.current.delete(event.pointerId)}
               onPointerCancel={(event) => pointers.current.delete(event.pointerId)}
               onLostPointerCapture={(event) => pointers.current.delete(event.pointerId)}>
-              {notes.map((note, index) => (
-                <button key={note} type="button" style={{ top: `${nutY(index) / 3.6}%`, color: noteColor(midi[index]), pointerEvents: 'none' }}
+              {activeStringLabels.map((note, index) => (
+                <button key={`${index}-${note}`} type="button" style={{ top: `${nutY(index) / 3.6}%`, color: noteColor(activeMidi[index]), pointerEvents: 'none' }}
                   onClick={() => pluck(index, .35, 0)}>{note}</button>
               ))}
             </div>
@@ -359,9 +405,9 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
               {pitchNames[lastPluck.note % 12]} · {formatGuitarFrequency(lastPluck.frequency)}
             </output>
           )}
-          {notes.map((label, string) => (
-            <div key={label} className="tarot-touch-fret-row">
-              <button type="button" style={{ color: noteColor(midi[string]) }}
+          {activeStringLabels.map((label, string) => (
+            <div key={`${string}-${label}`} className="tarot-touch-fret-row">
+              <button type="button" style={{ color: noteColor(activeMidi[string]) }}
                 data-current={lastTouch?.string === string && lastTouch.fret === 0}
                 aria-label={`Tocar ${label} al aire`}
                 onPointerDown={(event) => { if (event.button === 0) pluck(string, .35, 0); }}
@@ -369,7 +415,7 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
                 <strong className="tarot-touch-open-label">{label}</strong><span>Al aire</span>
               </button>
               {frets.slice(touchRange - 1, touchRange + 4).map(({ number }) => {
-                const note = midi[string] + number;
+                const note = activeMidi[string] + number;
                 return (
                   <button key={number} type="button" style={{ color: noteColor(note) }}
                     data-current={lastTouch?.string === string && lastTouch.fret === number}
@@ -396,9 +442,56 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
             const idx = GUITAR_TONE_PRESETS.findIndex((p) => p.id === tonePreset);
             const next = GUITAR_TONE_PRESETS[(idx + 1) % GUITAR_TONE_PRESETS.length];
             setTonePreset(next.id);
+            setEchoAmount(next.defaultEcho);
           }}
         >
           Tono: {GUITAR_TONE_PRESETS.find((p) => p.id === tonePreset)?.label}
+        </button>
+        <button
+          type="button"
+          title={`${activeTuning.description} (${activeTuning.shortLabel})`}
+          onClick={() => {
+            const idx = GUITAR_TUNINGS.findIndex((t) => t.id === tuningId);
+            const next = GUITAR_TUNINGS[(idx + 1) % GUITAR_TUNINGS.length];
+            setTuningId(next.id);
+          }}
+        >
+          {activeTuning.label} · {activeTuning.shortLabel}
+        </button>
+        <label className="tarot-guitar-echo" title="Cantidad de eco y reverberación de sala">
+          <span>Eco</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={echoAmount}
+            aria-label="Cantidad de eco y reverberación"
+            onChange={(event) => setEchoAmount(Number(event.target.value))}
+          />
+          <span>{echoAmount}%</span>
+        </label>
+        <button
+          type="button"
+          aria-pressed={harmonicMode}
+          title="Activar armónicos naturales cristalinos estilo arpa (octava superior)"
+          onClick={() => setHarmonicMode((v) => !v)}
+        >
+          Armónico
+        </button>
+        <button
+          type="button"
+          aria-pressed={sustainPedal}
+          title={sustainPedal ? 'Pedal de resonancia largo activo' : 'Resonancia corta activa'}
+          onClick={() => setSustainPedal((v) => !v)}
+        >
+          Pedal
+        </button>
+        <button
+          type="button"
+          title="Silenciar suavemente las cuerdas que siguen vibrando"
+          onClick={() => dampGuitarStrings(audioRef.current)}
+        >
+          Silenciar
         </button>
         <button type="button" aria-pressed={touchRange !== null}
           onClick={() => setTouchRange((range) => range === null ? 1 : null)}>
