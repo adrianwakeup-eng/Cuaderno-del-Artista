@@ -57,6 +57,7 @@ import type {
   BrushCategory,
   BrushPresetId,
   BrushSettings,
+  DrawingLayer,
   PaperStyle,
   ShapeKind,
   StudioSection,
@@ -119,11 +120,12 @@ export interface LayerVisibility {
   background: boolean;
 }
 
-export type StackableLayerId = 'notes' | 'drawing' | 'images';
+export type StackableLayerId = string;
 
 export type LayerAction =
   | { type: 'select-layer'; layer: StackableLayerId }
-  | { type: 'add-note' }
+  | { type: 'add-layer' }
+  | { type: 'toggle-custom-layer'; layerId: string }
   | { type: 'delete-active' }
   | { type: 'bring-front' }
   | { type: 'send-back' };
@@ -167,6 +169,7 @@ export interface RightStudioDockProps {
   allRotateAngle: number;
   layerVisibility: LayerVisibility;
   layerOrder?: StackableLayerId[];
+  customLayers?: DrawingLayer[];
   selectedLayer?: StackableLayerId;
   canUndo: boolean;
   canRedo: boolean;
@@ -899,6 +902,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
   allRotateAngle,
   layerVisibility,
   layerOrder = ['notes', 'drawing', 'images'],
+  customLayers = [],
   selectedLayer,
   canUndo,
   canRedo,
@@ -1747,19 +1751,20 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
             <div className="flex-1 grid grid-cols-2 gap-0.5 p-0.5 rounded-lg bg-[#160a04]/85 border border-[#b98241]/35 text-[10px]">
               <button
                 type="button"
+                disabled={catalogCount <= 0}
                 onClick={() => {
                   audioEngine.playPageFlip();
                   onOpenBookSection?.();
                   onGoToSection('cuaderno');
                   onChangeSpreadIndex(0);
                 }}
-                className={`py-0.5 px-1.5 rounded-md transition-colors cursor-pointer truncate ${
-                  notebookMode !== 'mandalas' && isCatalogSpread
+                className={`py-0.5 px-1.5 rounded-md transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed truncate ${
+                  notebookMode !== 'mandalas' && isCatalogSpread && catalogCount > 0
                     ? 'bg-gradient-to-b from-[#d1974c] to-[#8c5422] text-white font-medium shadow'
                     : 'text-[#dec39c] hover:text-white'
                 }`}
               >
-                Patrones (1–{catalogCount})
+                {catalogCount > 0 ? `Patrones (1–${catalogCount})` : 'Patrones (0)'}
               </button>
               <button
                 type="button"
@@ -2204,6 +2209,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                   whileTap={{ scale: 0.92 }}
                   onClick={() => {
                     audioEngine.playRetroPop(2);
+                    onGoToSection('cuaderno');
                     onSelectTool(activeTool === 'eyedropper' ? 'draw' : 'eyedropper');
                   }}
                   title="Gotero: capturar color de la página o foto"
@@ -2395,6 +2401,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                               type="button"
                               onClick={() => {
                                 audioEngine.playYarnPluck(lightOpt.primary ? 5 : 3);
+                                onGoToSection('cuaderno');
                                 onSelectColor(lightOpt.hex);
                                 onChangeBrush({
                                   category: 'luz',
@@ -2557,6 +2564,7 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                               type="button"
                               onClick={() => {
                                 audioEngine.playYarnPluck(idx % 6);
+                                onGoToSection('cuaderno');
                                 onChangeBrush({
                                   category: chalkMode,
                                   preset: preset.id,
@@ -2679,25 +2687,63 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
           )}
 
           {(paletteFocus === 'todo' || paletteFocus === 'capas') && (() => {
-            const derivedLayer: StackableLayerId =
+            const customLayerMap = new Map(customLayers.map((l) => [l.id, l]));
+            const baseOrder = layerOrder.filter(
+              (id) =>
+                id === 'notes' ||
+                id === 'drawing' ||
+                id === 'images' ||
+                customLayerMap.has(id)
+            );
+            const missingCustomIds = customLayers
+              .map((l) => l.id)
+              .filter((id) => !baseOrder.includes(id));
+            const effectiveLayerOrder: StackableLayerId[] = [
+              ...missingCustomIds,
+              ...baseOrder,
+            ];
+            for (const builtin of ['notes', 'drawing', 'images'] as const) {
+              if (!effectiveLayerOrder.includes(builtin)) {
+                effectiveLayerOrder.push(builtin);
+              }
+            }
+
+            const rawDerivedLayer: StackableLayerId =
               selectedLayer ||
               (activeTool === 'text' || activeTool === 'read'
                 ? 'notes'
                 : activeTool === 'draw' || activeTool === 'eraser'
                   ? 'drawing'
                   : 'images');
-            const activeLayerIdx = layerOrder.indexOf(derivedLayer);
+            const derivedLayer: StackableLayerId = effectiveLayerOrder.includes(rawDerivedLayer)
+              ? rawDerivedLayer
+              : 'drawing';
+            const isCustomLayerSelected = customLayerMap.has(derivedLayer);
+            const activeLayerIdx = effectiveLayerOrder.indexOf(derivedLayer);
             const canMoveUp =
-              !isCatalogSpread &&
-              (hasSelectedElement || activeLayerIdx > 0);
+              !isCatalogSpread && (hasSelectedElement || activeLayerIdx > 0);
             const canMoveDown =
               !isCatalogSpread &&
-              (hasSelectedElement || (activeLayerIdx >= 0 && activeLayerIdx < layerOrder.length - 1));
+              (hasSelectedElement ||
+                (activeLayerIdx >= 0 && activeLayerIdx < effectiveLayerOrder.length - 1));
+            const canDelete =
+              !isCatalogSpread &&
+              (hasSelectedElement || isCustomLayerSelected || hasDrawings);
 
             return (
-              <DockSectionCard key="dock-layers" title="Capas">
-                <div className="flex flex-col gap-1">
-                  {layerOrder.map((layerId) => {
+              <DockSectionCard
+                key="dock-layers"
+                title="Capas"
+                headerRight={
+                  customLayers.length > 0 ? (
+                    <span className="text-[9.5px] font-mono-tab px-1.5 py-0.5 rounded bg-[#180c05]/85 border border-[#b98241]/40 text-[#f2cf8c]">
+                      {3 + customLayers.length} capas
+                    </span>
+                  ) : undefined
+                }
+              >
+                <div className="flex flex-col gap-1 max-h-[210px] overflow-y-auto studio-scroll pr-0.5">
+                  {effectiveLayerOrder.map((layerId) => {
                     if (layerId === 'notes') {
                       return (
                         <LayerRow
@@ -2708,7 +2754,10 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                           visible={layerVisibility.notes}
                           onSelect={() => {
                             audioEngine.playStitchClick();
-                            onSelectTool('text');
+                            onGoToSection('cuaderno');
+                            if (activeTool !== 'select' && activeTool !== 'read') {
+                              onSelectTool('select');
+                            }
                             onLayerAction({ type: 'select-layer', layer: 'notes' });
                           }}
                           onToggleVisible={() => {
@@ -2728,7 +2777,10 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                           visible={layerVisibility.drawing}
                           onSelect={() => {
                             audioEngine.playStitchClick();
-                            onSelectTool('draw');
+                            onGoToSection('cuaderno');
+                            if (activeTool !== 'draw' && activeTool !== 'eraser') {
+                              onSelectTool('draw');
+                            }
                             onLayerAction({ type: 'select-layer', layer: 'drawing' });
                           }}
                           onToggleVisible={() => {
@@ -2738,21 +2790,51 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                         />
                       );
                     }
+                    if (layerId === 'images') {
+                      return (
+                        <LayerRow
+                          key="images"
+                          label="Imágenes"
+                          thumb="images"
+                          active={derivedLayer === 'images'}
+                          visible={layerVisibility.images}
+                          onSelect={() => {
+                            audioEngine.playStitchClick();
+                            onGoToSection('cuaderno');
+                            onSelectTool('select');
+                            onLayerAction({ type: 'select-layer', layer: 'images' });
+                          }}
+                          onToggleVisible={() => {
+                            audioEngine.playToggleChime(!layerVisibility.images);
+                            onToggleLayerVisibility('images');
+                          }}
+                        />
+                      );
+                    }
+                    const customLayer = customLayerMap.get(layerId);
+                    if (!customLayer) return null;
                     return (
                       <LayerRow
-                        key="images"
-                        label="Imágenes"
-                        thumb="images"
-                        active={derivedLayer === 'images'}
-                        visible={layerVisibility.images}
+                        key={customLayer.id}
+                        label={customLayer.name}
+                        thumb="custom-drawing"
+                        previewDataUrl={customLayer.dataUrl}
+                        active={derivedLayer === customLayer.id}
+                        visible={customLayer.visible}
                         onSelect={() => {
                           audioEngine.playStitchClick();
-                          onSelectTool('select');
-                          onLayerAction({ type: 'select-layer', layer: 'images' });
+                          onGoToSection('cuaderno');
+                          if (activeTool !== 'draw' && activeTool !== 'eraser') {
+                            onSelectTool('draw');
+                          }
+                          onLayerAction({ type: 'select-layer', layer: customLayer.id });
                         }}
                         onToggleVisible={() => {
-                          audioEngine.playToggleChime(!layerVisibility.images);
-                          onToggleLayerVisibility('images');
+                          audioEngine.playToggleChime(!customLayer.visible);
+                          onLayerAction({
+                            type: 'toggle-custom-layer',
+                            layerId: customLayer.id,
+                          });
                         }}
                       />
                     );
@@ -2769,7 +2851,9 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                     active={false}
                     visible={layerVisibility.background}
                     onSelect={() => {
+                      if (isCatalogSpread) return;
                       audioEngine.playToggleChime(true);
+                      onGoToSection('cuaderno');
                       onCyclePaperStyle();
                     }}
                     onToggleVisible={() => {
@@ -2785,25 +2869,35 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                     whileTap={{ scale: 0.9 }}
                     onClick={() => {
                       audioEngine.playRetroPop(2);
-                      onLayerAction({ type: 'add-note' });
+                      onGoToSection('cuaderno');
+                      onLayerAction({ type: 'add-layer' });
                     }}
-                    title="Añadir nota de texto"
+                    title="Añadir nueva capa de dibujo"
+                    aria-label="Añadir nueva capa de dibujo"
                     className="py-1.5 rounded-lg bg-[#2b160a] hover:bg-[#4e2a14] border border-[#b98241]/35 flex items-center justify-center text-[#f3d49a] cursor-pointer transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </motion.button>
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.9 }}
-                    disabled={isCatalogSpread || (!hasSelectedElement && !hasDrawings)}
+                    whileTap={canDelete ? { scale: 0.9 } : undefined}
+                    disabled={!canDelete}
                     onClick={() => {
-                      audioEngine.playEraseBrush();
                       onLayerAction({ type: 'delete-active' });
                     }}
                     title={
                       hasSelectedElement
                         ? 'Eliminar objeto seleccionado'
-                        : 'Limpiar trazos de la página'
+                        : isCustomLayerSelected
+                          ? `Eliminar capa «${customLayerMap.get(derivedLayer)?.name ?? 'seleccionada'}»`
+                          : 'Limpiar trazos de la capa Dibujo'
+                    }
+                    aria-label={
+                      hasSelectedElement
+                        ? 'Eliminar objeto seleccionado'
+                        : isCustomLayerSelected
+                          ? 'Eliminar capa seleccionada'
+                          : 'Limpiar trazos de la página'
                     }
                     className="py-1.5 rounded-lg bg-[#2b160a] hover:bg-[#6e212a] border border-[#b98241]/35 flex items-center justify-center text-[#f3d49a] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
                   >
@@ -2822,6 +2916,11 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                         ? 'Traer objeto al frente'
                         : 'Subir capa seleccionada'
                     }
+                    aria-label={
+                      hasSelectedElement
+                        ? 'Traer objeto al frente'
+                        : 'Subir capa seleccionada'
+                    }
                     className="py-1.5 rounded-lg bg-[#2b160a] hover:bg-[#4e2a14] border border-[#b98241]/35 flex items-center justify-center text-[#f3d49a] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
                   >
                     <ArrowUp className="w-3.5 h-3.5" />
@@ -2835,6 +2934,11 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                       onLayerAction({ type: 'send-back' });
                     }}
                     title={
+                      hasSelectedElement
+                        ? 'Enviar objeto atrás'
+                        : 'Bajar capa seleccionada'
+                    }
+                    aria-label={
                       hasSelectedElement
                         ? 'Enviar objeto atrás'
                         : 'Bajar capa seleccionada'
@@ -2912,12 +3016,13 @@ const StudioToolTile: React.FC<{
 
 const LayerRow: React.FC<{
   label: string;
-  thumb: 'notes' | 'drawing' | 'images' | 'background';
+  thumb: 'notes' | 'drawing' | 'custom-drawing' | 'images' | 'background';
+  previewDataUrl?: string;
   active: boolean;
   visible: boolean;
   onSelect: () => void;
   onToggleVisible: () => void;
-}> = ({ label, thumb, active, visible, onSelect, onToggleVisible }) => (
+}> = ({ label, thumb, previewDataUrl, active, visible, onSelect, onToggleVisible }) => (
   <div
     className={`flex items-center justify-between gap-2 px-1.5 py-1 rounded-lg border transition-colors ${
       active
@@ -2943,6 +3048,32 @@ const LayerRow: React.FC<{
             <path d="M4 14 Q11 4, 17 12 T28 7" stroke="#7a202a" strokeWidth="2" strokeLinecap="round" />
           </svg>
         )}
+        {thumb === 'custom-drawing' &&
+          (previewDataUrl ? (
+            <img
+              src={previewDataUrl}
+              alt=""
+              className="w-full h-full object-contain bg-[#f8edd6]"
+            />
+          ) : (
+            <svg viewBox="0 0 32 20" className="w-full h-full" fill="none">
+              <rect width="32" height="20" fill="#f7ebd2" />
+              <path
+                d="M7 13 L16 8 L25 13 L16 17 Z"
+                stroke="#8d5724"
+                strokeWidth="1.3"
+                fill="#e8c88c"
+                fillOpacity="0.45"
+              />
+              <path
+                d="M7 9 L16 4 L25 9 L16 13 Z"
+                stroke="#6b3e17"
+                strokeWidth="1.4"
+                fill="#f6dfb0"
+                fillOpacity="0.8"
+              />
+            </svg>
+          ))}
         {thumb === 'images' && (
           <svg viewBox="0 0 32 20" className="w-full h-full" fill="none">
             <rect width="32" height="20" fill="#e6cfa3" />

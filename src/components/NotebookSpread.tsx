@@ -52,6 +52,7 @@ import type {
   BrushSettings,
   CopiedPatternData,
   CrochetPattern,
+  DrawingLayer,
   ElementEraseStroke,
   ExtractedMandalaRecord,
   FontChoice,
@@ -163,6 +164,7 @@ interface NotebookSpreadProps {
   onToggleFocusMode?: () => void;
   layerVisibility?: LayerVisibility;
   layerOrder?: StackableLayerId[];
+  activeDrawingLayerId?: string;
   onStepLayerOrder?: (layer: StackableLayerId, dir: 'up' | 'down') => void;
   layerActionSignal?: { id: number; action: LayerAction } | null;
   cyclePaperSignal?: number;
@@ -253,6 +255,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
   onToggleFocusMode,
   layerVisibility = { notes: true, drawing: true, images: true, background: true },
   layerOrder = ['notes', 'drawing', 'images'],
+  activeDrawingLayerId = 'drawing',
   onStepLayerOrder,
   layerActionSignal = null,
   cyclePaperSignal = 0,
@@ -930,11 +933,37 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
 
   const confirmAndClearSpreadStrokes = useCallback(async () => {
     if (!activeUserSpread) return;
+    if (activeDrawingLayerId !== 'drawing') {
+      const targetLayer = (activeUserSpread.drawingLayers ?? []).find(
+        (l) => l.id === activeDrawingLayerId
+      );
+      if (targetLayer) {
+        if (!targetLayer.dataUrl) return;
+        const ok = await requestConfirm({
+          title: `¿Limpiar los trazos de ${targetLayer.name}?`,
+          itemName: targetLayer.name,
+          message: `Se borrarán todos los trazos dibujados en «${targetLayer.name}».`,
+          detail: 'Tus demás capas, textos, imágenes, stickers y maniquíes se mantendrán intactos.',
+          confirmLabel: 'Sí, limpiar capa',
+        });
+        if (!ok) return;
+        audioEngine.playEraseBrush();
+        onUpdateSpread({
+          ...activeUserSpread,
+          drawingLayers: (activeUserSpread.drawingLayers ?? []).map((l) =>
+            l.id === targetLayer.id ? { ...l, dataUrl: undefined } : l
+          ),
+          updatedAt: new Date().toISOString(),
+        });
+        onNotify?.(`Trazos de «${targetLayer.name}» limpiados`);
+        return;
+      }
+    }
     if (!activeUserSpread.leftDrawingDataUrl && !activeUserSpread.rightDrawingDataUrl) return;
     const ok = await requestConfirm({
-      title: '¿Limpiar todos los trazos de la hoja?',
+      title: '¿Limpiar los trazos de la capa Dibujo?',
       itemName: activeUserSpread.title || 'Hoja actual',
-      message: 'Se borrarán todos los trazos dibujados en esta hoja.',
+      message: 'Se borrarán los trazos dibujados en la capa Dibujo de esta hoja.',
       detail: 'Tus textos, imágenes, stickers y maniquíes se mantendrán intactos.',
       confirmLabel: 'Sí, limpiar trazos',
     });
@@ -945,8 +974,8 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       leftDrawingDataUrl: undefined,
       rightDrawingDataUrl: undefined,
     });
-    onNotify?.('Trazos de la página limpiados');
-  }, [activeUserSpread, onUpdateSpread, onNotify]);
+    onNotify?.('Trazos de la capa Dibujo limpiados');
+  }, [activeUserSpread, activeDrawingLayerId, onUpdateSpread, onNotify]);
 
   const toggleElementLock = useCallback(
     (el: PageElement) => {
@@ -1788,6 +1817,22 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
   const sheetSizeClass =
     dockedMode && !focusMode ? 'notebook-sheet-docked' : 'notebook-sheet-maximized';
 
+  const activeCustomDrawingLayer = useMemo(
+    () =>
+      activeDrawingLayerId !== 'drawing'
+        ? (activeUserSpread?.drawingLayers ?? []).find(
+            (l) => l.id === activeDrawingLayerId
+          ) ?? null
+        : null,
+    [activeUserSpread?.drawingLayers, activeDrawingLayerId]
+  );
+
+  const activeLayerHasDrawings = activeCustomDrawingLayer
+    ? Boolean(activeCustomDrawingLayer.dataUrl)
+    : Boolean(
+        activeUserSpread?.leftDrawingDataUrl || activeUserSpread?.rightDrawingDataUrl
+      );
+
   // Sync metadata with RightStudioDock
   useEffect(() => {
     onSpreadMetaChange?.({
@@ -1795,7 +1840,9 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       paperStyle: activeUserSpread?.paperStyle || 'grid',
       hasSelected: Boolean(selectedElement),
       hasDrawings: Boolean(
-        activeUserSpread?.leftDrawingDataUrl || activeUserSpread?.rightDrawingDataUrl
+        activeUserSpread?.leftDrawingDataUrl ||
+          activeUserSpread?.rightDrawingDataUrl ||
+          activeUserSpread?.drawingLayers?.some((l) => Boolean(l.dataUrl))
       ),
       hasElements: Boolean(activeUserSpread && activeUserSpread.elements.length > 0),
       title: activeTitle,
@@ -1863,27 +1910,17 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     rotateAllElements(rotateAllSignal.mode, rotateAllSignal.value);
   }, [rotateAllSignal, rotateAllElements]);
 
-  // Respond to Capas dock action buttons (+, Trash, Up, Down)
+  // Respond to Capas dock action buttons (Trash, Up, Down)
   const prevLayerActionIdRef = useRef<number | null>(null);
   useEffect(() => {
     if (!layerActionSignal || layerActionSignal.id === prevLayerActionIdRef.current) return;
     prevLayerActionIdRef.current = layerActionSignal.id;
     const { action } = layerActionSignal;
 
-    if (action.type === 'add-note') {
-      if (isCatalogSpread) {
-        onChangeSpreadIndex(catalogCount);
-      }
-      const target = spreads[0];
-      if (!isCatalogSpread && activeUserSpread) {
-        insertPresetText('note', lastActiveSideRef.current);
-      } else if (target) {
-        onSelectTool('text');
-      }
-    } else if (action.type === 'delete-active' && !isCatalogSpread && activeUserSpread) {
+    if (action.type === 'delete-active' && !isCatalogSpread && activeUserSpread) {
       if (selectedElementId) {
         void confirmAndDeleteElement(selectedElementId);
-      } else if (activeUserSpread.leftDrawingDataUrl || activeUserSpread.rightDrawingDataUrl) {
+      } else if (activeLayerHasDrawings) {
         void confirmAndClearSpreadStrokes();
       }
     } else if (action.type === 'bring-front' && selectedElementId && !isCatalogSpread && activeUserSpread) {
@@ -1942,6 +1979,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     onStepLayerOrder,
     confirmAndDeleteElement,
     confirmAndClearSpreadStrokes,
+    activeLayerHasDrawings,
     onNotify,
   ]);
 
@@ -1979,6 +2017,18 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
         setEditingTextId(null);
       }
 
+      if (activeCustomDrawingLayer) {
+        onUpdateSpread({
+          ...activeUserSpread,
+          drawingLayers: (activeUserSpread.drawingLayers ?? []).map((l) =>
+            l.id === activeCustomDrawingLayer.id ? { ...l, dataUrl: drawingDataUrl } : l
+          ),
+          elements: nextElements,
+          updatedAt: new Date().toISOString(),
+        });
+        return;
+      }
+
       onUpdateSpread({
         ...activeUserSpread,
         ...(side === 'unified'
@@ -1990,7 +2040,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
         updatedAt: new Date().toISOString(),
       });
     },
-    [activeUserSpread, onUpdateSpread, selectedElementId]
+    [activeUserSpread, activeCustomDrawingLayer, onUpdateSpread, selectedElementId]
   );
 
   return (
@@ -2001,7 +2051,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
           (!isCatalogView && (activeTool === 'text' || activeTool === 'read')) ||
           (!isCatalogView &&
             activeUserSpread &&
-            (activeUserSpread.leftDrawingDataUrl || activeUserSpread.rightDrawingDataUrl) &&
+            (activeLayerHasDrawings || Boolean(activeCustomDrawingLayer)) &&
             (activeTool === 'draw' || activeTool === 'eraser')) ||
           activeTool === 'eyedropper') && (
           <motion.div
@@ -3237,16 +3287,29 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
 
           {!isCatalogSpread &&
             activeUserSpread &&
-            (activeUserSpread.leftDrawingDataUrl || activeUserSpread.rightDrawingDataUrl) &&
             (activeTool === 'draw' || activeTool === 'eraser') && (
-              <button
-                type="button"
-                onClick={() => void confirmAndClearSpreadStrokes()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/40 text-xs text-[#f3dcb3] hover:bg-[#522f18] cursor-pointer"
-              >
-                <Eraser className="w-3.5 h-3.5" />
-                <span>Limpiar trazos</span>
-              </button>
+              <>
+                {activeCustomDrawingLayer && (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#42230f]/95 border border-[#e3b261]/55 text-[11px] font-medium text-[#ffebc2]">
+                    <span>Capa activa:</span>
+                    <strong className="text-[#ffd878]">{activeCustomDrawingLayer.name}</strong>
+                  </span>
+                )}
+                {activeLayerHasDrawings && (
+                  <button
+                    type="button"
+                    onClick={() => void confirmAndClearSpreadStrokes()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/40 text-xs text-[#f3dcb3] hover:bg-[#522f18] cursor-pointer"
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                    <span>
+                      {activeCustomDrawingLayer
+                        ? `Limpiar ${activeCustomDrawingLayer.name}`
+                        : 'Limpiar trazos'}
+                    </span>
+                  </button>
+                )}
+              </>
             )}
 
           <AnimatePresence>
@@ -3804,15 +3867,35 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                     pageSizeClass={sheetSizeClass}
                     layerVisibility={layerVisibility}
                     layerOrder={layerOrder}
-                    drawingDataUrl={activeUserSpread.leftDrawingDataUrl}
-                    legacyRightDrawingDataUrl={activeUserSpread.rightDrawingDataUrl}
-                    onSaveDrawing={(url) =>
+                    activeDrawingLayerId={activeCustomDrawingLayer ? activeCustomDrawingLayer.id : 'drawing'}
+                    customLayers={activeUserSpread.drawingLayers ?? []}
+                    baseDrawingDataUrl={activeUserSpread.leftDrawingDataUrl}
+                    baseLegacyRightDrawingDataUrl={activeUserSpread.rightDrawingDataUrl}
+                    drawingDataUrl={
+                      activeCustomDrawingLayer
+                        ? activeCustomDrawingLayer.dataUrl
+                        : activeUserSpread.leftDrawingDataUrl
+                    }
+                    legacyRightDrawingDataUrl={
+                      activeCustomDrawingLayer ? undefined : activeUserSpread.rightDrawingDataUrl
+                    }
+                    onSaveDrawing={(url) => {
+                      if (activeCustomDrawingLayer) {
+                        onUpdateSpread({
+                          ...activeUserSpread,
+                          drawingLayers: (activeUserSpread.drawingLayers ?? []).map((l) =>
+                            l.id === activeCustomDrawingLayer.id ? { ...l, dataUrl: url } : l
+                          ),
+                          updatedAt: new Date().toISOString(),
+                        });
+                        return;
+                      }
                       onUpdateSpread({
                         ...activeUserSpread,
                         leftDrawingDataUrl: url,
                         rightDrawingDataUrl: undefined,
-                      })
-                    }
+                      });
+                    }}
                     onCommitEraseResults={(url, elUpdates, removedIds) =>
                       commitPageEraseResults('unified', url, elUpdates, removedIds)
                     }
@@ -5669,6 +5752,10 @@ interface SinglePageProps {
   pageSizeClass: string;
   layerVisibility: LayerVisibility;
   layerOrder: StackableLayerId[];
+  activeDrawingLayerId?: string;
+  customLayers?: DrawingLayer[];
+  baseDrawingDataUrl?: string;
+  baseLegacyRightDrawingDataUrl?: string;
   drawingDataUrl?: string;
   legacyRightDrawingDataUrl?: string;
   onSaveDrawing: (dataUrl: string) => void;
@@ -5708,6 +5795,10 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     pageSizeClass,
     layerVisibility,
     layerOrder,
+    activeDrawingLayerId = 'drawing',
+    customLayers = [],
+    baseDrawingDataUrl,
+    baseLegacyRightDrawingDataUrl,
     drawingDataUrl,
     legacyRightDrawingDataUrl,
     onSaveDrawing,
@@ -5815,13 +5906,18 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     const canvasW = isUnified ? PAGE_W * 2 : PAGE_W;
     const canvasH = PAGE_H;
 
-    // Sync canvas image ONLY when spread switches or external undo/clear changed drawingDataUrl
+    const activeCustomLayer =
+      activeDrawingLayerId !== 'drawing'
+        ? customLayers.find((l) => l.id === activeDrawingLayerId) ?? null
+        : null;
+    const isActiveDrawingVisible = activeCustomLayer
+      ? activeCustomLayer.visible
+      : layerVisibility.drawing;
+
+    // Sync canvas image ONLY when spread switches, active drawing layer switches, or external undo/clear changed drawingDataUrl
     useEffect(() => {
-      const compositeKey = `${drawingDataUrl || ''}|${legacyRightDrawingDataUrl || ''}`;
-      if (
-        (drawingDataUrl !== undefined || legacyRightDrawingDataUrl !== undefined) &&
-        compositeKey === lastCommittedUrlRef.current
-      ) {
+      const compositeKey = `${activeDrawingLayerId}|${drawingDataUrl || ''}|${legacyRightDrawingDataUrl || ''}`;
+      if (compositeKey === lastCommittedUrlRef.current) {
         return;
       }
       lastCommittedUrlRef.current = compositeKey;
@@ -5877,7 +5973,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
       return () => {
         cancelled = true;
       };
-    }, [spreadId, drawingDataUrl, legacyRightDrawingDataUrl, isUnified, canvasW, canvasH]);
+    }, [spreadId, activeDrawingLayerId, drawingDataUrl, legacyRightDrawingDataUrl, isUnified, canvasW, canvasH]);
 
     const getCanvasPoint = (e: React.PointerEvent) => {
       const canvas = canvasRef.current;
@@ -6060,7 +6156,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
       ctx.save();
 
       if (isErasing || brush.preset === 'borrador-suave') {
-        if (!layerVisibility.drawing) {
+        if (!isActiveDrawingVisible) {
           ctx.restore();
           return;
         }
@@ -6344,7 +6440,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         }
 
         const dataUrl = canvasRef.current.toDataURL('image/png');
-        lastCommittedUrlRef.current = `${dataUrl}|`;
+        lastCommittedUrlRef.current = `${activeDrawingLayerId}|${dataUrl}|`;
 
         if (eraseDirtyRef.current) {
           eraseDirtyRef.current = false;
@@ -6444,7 +6540,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
       groupDrag.current = [];
       liveTransformRef.current = null;
       setLiveTransform(null);
-    }, [onSaveDrawing, onCommitEraseResults, onUpdateElement, onMoveElements, side, isUnified]);
+    }, [onSaveDrawing, onCommitEraseResults, onUpdateElement, onMoveElements, side, isUnified, activeDrawingLayerId]);
 
     useEffect(() => {
       const onWindowMove = (e: PointerEvent) => {
@@ -6602,7 +6698,8 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     const isDrawLocked = activeTool === 'draw' || activeTool === 'eraser';
     const getLayerZ = (layer: StackableLayerId) => {
       const idx = layerOrder.indexOf(layer);
-      return idx === 0 ? 24 : idx === 1 ? 18 : 12;
+      if (idx === -1) return 10;
+      return Math.max(6, 28 - idx);
     };
     const draggingInNotes =
       liveTransform !== null && notesElements.some((m) => m.id === liveTransform.id);
@@ -6817,17 +6914,60 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           ))}
         </div>
 
-        {/* Drawing Canvas Layer */}
+        {/* Inactive Visible Base Drawing Layer (when editing a custom drawing layer) */}
+        {activeDrawingLayerId !== 'drawing' && layerVisibility.drawing && (
+          <>
+            {baseDrawingDataUrl && (
+              <img
+                src={baseDrawingDataUrl}
+                alt=""
+                aria-hidden="true"
+                style={{ zIndex: getLayerZ('drawing') }}
+                className={`pointer-events-none absolute top-0 bottom-0 left-0 h-full object-fill select-none ${
+                  baseLegacyRightDrawingDataUrl ? 'w-1/2' : 'w-full'
+                }`}
+              />
+            )}
+            {baseLegacyRightDrawingDataUrl && (
+              <img
+                src={baseLegacyRightDrawingDataUrl}
+                alt=""
+                aria-hidden="true"
+                style={{ zIndex: getLayerZ('drawing') }}
+                className="pointer-events-none absolute top-0 bottom-0 right-0 w-1/2 h-full object-fill select-none"
+              />
+            )}
+          </>
+        )}
+
+        {/* Inactive Visible Custom Drawing Layers */}
+        {customLayers.map((layer) => {
+          if (layer.id === activeDrawingLayerId || !layer.visible || !layer.dataUrl) {
+            return null;
+          }
+          return (
+            <img
+              key={layer.id}
+              src={layer.dataUrl}
+              alt=""
+              aria-hidden="true"
+              style={{ zIndex: getLayerZ(layer.id) }}
+              className="pointer-events-none absolute inset-0 w-full h-full object-fill select-none"
+            />
+          );
+        })}
+
+        {/* Active Drawing Canvas Layer (bound to Dibujo or active custom Capa) */}
         <canvas
           ref={canvasRef}
           width={canvasW}
           height={canvasH}
           onPointerDown={handleCanvasPointerDown}
-          style={{ zIndex: getLayerZ('drawing') }}
+          style={{ zIndex: getLayerZ(activeDrawingLayerId) }}
           className={`absolute inset-0 w-full h-full touch-none transition-opacity ${
             isDrawLocked ? '' : 'pointer-events-none'
           } ${
-            layerVisibility.drawing
+            isActiveDrawingVisible
               ? 'opacity-100'
               : activeTool === 'eraser'
                 ? 'opacity-0'

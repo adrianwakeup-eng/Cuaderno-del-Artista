@@ -153,12 +153,20 @@ export interface PageElement {
   permanent?: boolean;
 }
 
+export interface DrawingLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  dataUrl?: string;
+}
+
 export interface NotebookSpread {
   id: string;
   title: string;
   paperStyle: PaperStyle;
   leftDrawingDataUrl?: string;
   rightDrawingDataUrl?: string;
+  drawingLayers?: DrawingLayer[];
   elements: PageElement[];
   updatedAt: string;
 }

@@ -340,6 +340,16 @@ export const EditableSpreadMiniature = memo<{ spread: NotebookSpread }>(({ sprea
             className="absolute inset-0 w-full h-full object-fill pointer-events-none"
           />
         )}
+        {spread.drawingLayers?.map((layer) =>
+          layer.visible && layer.dataUrl ? (
+            <img
+              key={layer.id}
+              src={layer.dataUrl}
+              alt=""
+              className="absolute inset-0 w-full h-full object-fill pointer-events-none"
+            />
+          ) : null
+        )}
         {leftEls.map((el) => (
           <MiniElementView key={el.id} el={el} />
         ))}

@@ -69,6 +69,7 @@ import type {
   CopiedPatternData,
   CrochetPattern,
   DeskNoteItem,
+  DrawingLayer,
   DressingRoomGarment,
   ExtractedMandalaRecord,
   FontChoice,
@@ -198,41 +199,6 @@ export default function App() {
   } | null>(null);
   const notebookRef = useRef<NotebookSpreadHandle>(null);
   const imageUploadRef = useRef<HTMLInputElement>(null);
-
-  const layerLabels: Record<StackableLayerId, string> = {
-    notes: 'Notas',
-    drawing: 'Dibujo',
-    images: 'Imágenes',
-  };
-
-  const handleStepLayerOrder = (layer: StackableLayerId, dir: 'up' | 'down') => {
-    setLayerOrder((prev) => {
-      const idx = prev.indexOf(layer);
-      if (idx === -1) return prev;
-      const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
-      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
-      const next = [...prev];
-      [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
-      return next;
-    });
-    showToast(
-      dir === 'up'
-        ? `Capa "${layerLabels[layer]}" subida`
-        : `Capa "${layerLabels[layer]}" bajada`
-    );
-  };
-
-  const handleDockLayerAction = (action: LayerAction) => {
-    if (action.type === 'select-layer') {
-      setSelectedLayer(action.layer);
-      return;
-    }
-    if ((action.type === 'bring-front' || action.type === 'send-back') && !spreadMeta.hasSelected) {
-      handleStepLayerOrder(selectedLayer, action.type === 'bring-front' ? 'up' : 'down');
-      return;
-    }
-    setLayerActionSignal({ id: Date.now(), action });
-  };
 
   // Google Drive Auth & Modal state (in-memory token only)
   const [driveUser, setDriveUser] = useState<User | null>(null);
@@ -614,7 +580,180 @@ export default function App() {
     notebookMode === 'book' && currentSpreadIndex >= catalogSpreadCount
       ? workspace.spreads[currentSpreadIndex - catalogSpreadCount] ?? null
       : null;
+  const activeCustomLayers: DrawingLayer[] = useMemo(
+    () => activeEditableSpread?.drawingLayers ?? [],
+    [activeEditableSpread?.drawingLayers]
+  );
   const canDeleteCurrentSpread = Boolean(activeEditableSpread && workspace.spreads.length > 1);
+
+  // Keep layerOrder synchronized with the active spread's custom drawing layers
+  useEffect(() => {
+    const customIds = activeCustomLayers.map((l) => l.id);
+    const customIdSet = new Set(customIds);
+    setLayerOrder((prev) => {
+      const filtered = prev.filter(
+        (id) =>
+          id === 'notes' || id === 'drawing' || id === 'images' || customIdSet.has(id)
+      );
+      const missing = customIds.filter((id) => !filtered.includes(id));
+      const next: StackableLayerId[] = [...missing, ...filtered];
+      for (const builtin of ['notes', 'drawing', 'images'] as const) {
+        if (!next.includes(builtin)) next.push(builtin);
+      }
+      if (next.length === prev.length && next.every((v, i) => v === prev[i])) {
+        return prev;
+      }
+      return next;
+    });
+    setSelectedLayer((prev) => {
+      if (prev === 'notes' || prev === 'drawing' || prev === 'images') return prev;
+      return customIdSet.has(prev) ? prev : 'drawing';
+    });
+  }, [activeEditableSpread?.id, activeCustomLayers]);
+
+  const activeDrawingLayerId: string = useMemo(() => {
+    if (
+      selectedLayer === 'drawing' ||
+      activeCustomLayers.some((l) => l.id === selectedLayer)
+    ) {
+      return selectedLayer;
+    }
+    return 'drawing';
+  }, [selectedLayer, activeCustomLayers]);
+
+  const getLayerDisplayName = useCallback(
+    (layer: StackableLayerId): string => {
+      if (layer === 'notes') return 'Notas';
+      if (layer === 'drawing') return 'Dibujo';
+      if (layer === 'images') return 'Imágenes';
+      return activeCustomLayers.find((l) => l.id === layer)?.name ?? 'Capa';
+    },
+    [activeCustomLayers]
+  );
+
+  const handleStepLayerOrder = useCallback(
+    (layer: StackableLayerId, dir: 'up' | 'down') => {
+      setLayerOrder((prev) => {
+        const idx = prev.indexOf(layer);
+        if (idx === -1) return prev;
+        const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
+        if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+        const next = [...prev];
+        [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+        return next;
+      });
+      const label = getLayerDisplayName(layer);
+      showToast(dir === 'up' ? `Capa "${label}" subida` : `Capa "${label}" bajada`);
+    },
+    [getLayerDisplayName, showToast]
+  );
+
+  const handleDockLayerAction = useCallback(
+    (action: LayerAction) => {
+      if (action.type === 'select-layer') {
+        setSelectedLayer(action.layer);
+        return;
+      }
+      if (action.type === 'add-layer') {
+        const target =
+          currentSpreadIndex >= catalogSpreadCount
+            ? workspace.spreads[currentSpreadIndex - catalogSpreadCount] ??
+              workspace.spreads[0] ??
+              null
+            : workspace.spreads[0] ?? null;
+        if (!target) {
+          showToast('Crea una hoja editable primero');
+          return;
+        }
+        setActiveSection('cuaderno');
+        if (notebookMode === 'mandalas') setNotebookMode('book');
+        if (currentSpreadIndex < catalogSpreadCount) {
+          setCurrentSpreadIndex(catalogSpreadCount);
+        }
+        const existing = target.drawingLayers ?? [];
+        const usedNames = new Set(existing.map((l) => l.name.trim().toLowerCase()));
+        let nextNum = 2;
+        while (usedNames.has(`capa ${nextNum}`)) {
+          nextNum += 1;
+        }
+        const newLayer: DrawingLayer = {
+          id: `layer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: `Capa ${nextNum}`,
+          visible: true,
+        };
+        updateCurrentSpread({
+          ...target,
+          drawingLayers: [newLayer, ...existing],
+          updatedAt: new Date().toISOString(),
+        });
+        setLayerOrder((prev) => [newLayer.id, ...prev.filter((id) => id !== newLayer.id)]);
+        setSelectedLayer(newLayer.id);
+        setActiveTool('draw');
+        showToast(`Nueva capa creada: ${newLayer.name}`);
+        return;
+      }
+      if (action.type === 'toggle-custom-layer') {
+        if (!activeEditableSpread) return;
+        const nextLayers = (activeEditableSpread.drawingLayers ?? []).map((l) =>
+          l.id === action.layerId ? { ...l, visible: !l.visible } : l
+        );
+        updateCurrentSpread({
+          ...activeEditableSpread,
+          drawingLayers: nextLayers,
+          updatedAt: new Date().toISOString(),
+        });
+        return;
+      }
+      if (action.type === 'delete-active' && !spreadMeta.hasSelected && activeEditableSpread) {
+        const customTarget = (activeEditableSpread.drawingLayers ?? []).find(
+          (l) => l.id === selectedLayer
+        );
+        if (customTarget) {
+          void (async () => {
+            const ok = await requestConfirm({
+              title: '¿Eliminar esta capa?',
+              itemName: customTarget.name,
+              message:
+                'Se eliminará esta capa de dibujo junto con todos los trazos que contenga.',
+              detail:
+                'Las demás capas, textos e imágenes se conservarán intactos. Podrás deshacerlo con Ctrl+Z.',
+              confirmLabel: 'Sí, eliminar capa',
+            });
+            if (!ok) return;
+            audioEngine.playEraseBrush();
+            updateCurrentSpread({
+              ...activeEditableSpread,
+              drawingLayers: (activeEditableSpread.drawingLayers ?? []).filter(
+                (l) => l.id !== customTarget.id
+              ),
+              updatedAt: new Date().toISOString(),
+            });
+            setLayerOrder((prev) => prev.filter((id) => id !== customTarget.id));
+            setSelectedLayer('drawing');
+            showToast(`Capa eliminada: ${customTarget.name}`);
+          })();
+          return;
+        }
+      }
+      if ((action.type === 'bring-front' || action.type === 'send-back') && !spreadMeta.hasSelected) {
+        handleStepLayerOrder(selectedLayer, action.type === 'bring-front' ? 'up' : 'down');
+        return;
+      }
+      setLayerActionSignal({ id: Date.now(), action });
+    },
+    [
+      currentSpreadIndex,
+      catalogSpreadCount,
+      workspace.spreads,
+      notebookMode,
+      activeEditableSpread,
+      spreadMeta.hasSelected,
+      selectedLayer,
+      updateCurrentSpread,
+      handleStepLayerOrder,
+      showToast,
+    ]
+  );
 
   const handleUndo = useCallback(() => {
     if (undoStack.length === 0) return;
@@ -681,6 +820,15 @@ export default function App() {
         setActiveTool('select');
         setAddTextSignal(Date.now());
         return;
+      }
+      if (tool === 'draw' || tool === 'eraser' || tool === 'shape') {
+        setActiveSection('cuaderno');
+        if (notebookMode === 'mandalas') {
+          setNotebookMode('book');
+        }
+        if (currentSpreadIndex < catalogSpreadCount) {
+          setCurrentSpreadIndex(catalogSpreadCount);
+        }
       }
       setActiveTool(tool);
     },
@@ -920,20 +1068,50 @@ export default function App() {
   );
 
   const handleClearPageStrokes = async () => {
-    if (currentSpreadIndex < catalogSpreadCount) {
+    if (notebookMode === 'mandalas' || currentSpreadIndex < catalogSpreadCount) {
       showToast('El catálogo inicial no tiene trazos; ve a Mis Hojas para dibujar');
       return;
     }
     const target = getActiveEditableSpread();
     if (!target) return;
-    if (!target.leftDrawingDataUrl && !target.rightDrawingDataUrl) {
+    if (activeDrawingLayerId !== 'drawing') {
+      const customLayer = (target.drawingLayers ?? []).find(
+        (l) => l.id === activeDrawingLayerId
+      );
+      if (customLayer) {
+        if (!customLayer.dataUrl) {
+          showToast(`La capa «${customLayer.name}» no tiene trazos dibujados`);
+          return;
+        }
+        const ok = await requestConfirm({
+          title: `¿Limpiar los trazos de ${customLayer.name}?`,
+          itemName: customLayer.name,
+          message: `Se borrarán todos los trazos dibujados en «${customLayer.name}».`,
+          detail: 'Las demás capas, imágenes, stickers y textos se conservarán intactos.',
+          confirmLabel: 'Sí, limpiar capa',
+        });
+        if (!ok) return;
+        audioEngine.playEraseBrush();
+        updateCurrentSpread({
+          ...target,
+          drawingLayers: (target.drawingLayers ?? []).map((l) =>
+            l.id === customLayer.id ? { ...l, dataUrl: undefined } : l
+          ),
+          updatedAt: new Date().toISOString(),
+        });
+        showToast(`Trazos de «${customLayer.name}» limpiados`);
+        return;
+      }
+    }
+    const hasCustomStrokes = Boolean(target.drawingLayers?.some((l) => Boolean(l.dataUrl)));
+    if (!target.leftDrawingDataUrl && !target.rightDrawingDataUrl && !hasCustomStrokes) {
       showToast('Esta hoja no tiene trazos dibujados');
       return;
     }
     const ok = await requestConfirm({
       title: '¿Limpiar todos los trazos de la hoja?',
       itemName: target.title || 'Hoja actual',
-      message: 'Se borrarán todos los trazos dibujados a mano alzada en ambas páginas de esta hoja.',
+      message: 'Se borrarán todos los trazos dibujados a mano alzada en esta hoja.',
       detail: 'Las imágenes, stickers y textos colocados se conservarán intactos.',
       confirmLabel: 'Sí, limpiar trazos',
     });
@@ -943,6 +1121,7 @@ export default function App() {
       ...target,
       leftDrawingDataUrl: undefined,
       rightDrawingDataUrl: undefined,
+      drawingLayers: target.drawingLayers?.map((l) => ({ ...l, dataUrl: undefined })),
     });
     showToast('Trazos de la página limpiados');
   };
@@ -1148,6 +1327,7 @@ export default function App() {
                 onToggleFocusMode={() => setFocusMode((v) => !v)}
                 layerVisibility={layerVisibility}
                 layerOrder={layerOrder}
+                activeDrawingLayerId={activeDrawingLayerId}
                 onStepLayerOrder={handleStepLayerOrder}
                 layerActionSignal={layerActionSignal}
                 cyclePaperSignal={cyclePaperSignal}
@@ -1513,6 +1693,7 @@ export default function App() {
                   allRotateAngle={spreadMeta.allRotateAngle}
                   layerVisibility={layerVisibility}
                   layerOrder={layerOrder}
+                  customLayers={activeCustomLayers}
                   selectedLayer={selectedLayer}
                   canUndo={undoStack.length > 0}
                   canRedo={redoStack.length > 0}
@@ -1672,6 +1853,7 @@ export default function App() {
                         allRotateAngle={spreadMeta.allRotateAngle}
                         layerVisibility={layerVisibility}
                         layerOrder={layerOrder}
+                        customLayers={activeCustomLayers}
                         selectedLayer={selectedLayer}
                         canUndo={undoStack.length > 0}
                         canRedo={redoStack.length > 0}

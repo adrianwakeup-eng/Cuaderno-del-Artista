@@ -795,6 +795,13 @@ export async function exportNotebookSpreadAt8K(
   } else if (spread.rightDrawingDataUrl) {
     await drawLayerUrl(spread.rightDrawingDataUrl, 0, W);
   }
+  if (spread.drawingLayers?.length) {
+    for (const layer of spread.drawingLayers) {
+      if (layer.visible && layer.dataUrl) {
+        await drawLayerUrl(layer.dataUrl, 0, W);
+      }
+    }
+  }
 
   // 5. Render all page elements natively at 8K (images, shapes, vector typography)
   for (const el of spread.elements) {
@@ -1044,6 +1051,15 @@ export async function exportNotebookSpreadAsVectorSvg(spread: NotebookSpread): P
     parts.push(
       `  <image x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" href="${spread.rightDrawingDataUrl}" />`
     );
+  }
+  if (spread.drawingLayers?.length) {
+    for (const layer of spread.drawingLayers) {
+      if (layer.visible && layer.dataUrl) {
+        parts.push(
+          `  <image x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" href="${layer.dataUrl}" />`
+        );
+      }
+    }
   }
 
   // Vector elements & sharpened embedded images
