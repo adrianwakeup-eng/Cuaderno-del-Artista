@@ -1,5 +1,22 @@
 import type { ImageFret } from './scoreImage';
 import { GuitarStaff } from './GuitarStaff';
+import {
+  CLASSIC_MELODIES,
+  CUSTOM_COLUMNS,
+  CUSTOM_STAVE_COUNT,
+  createEmptyCustomScore,
+  deleteCustomMelodyScore,
+  loadCustomMelodies,
+  loadMelodyScore,
+  resetPresetScore,
+  saveCustomMelodies,
+  saveMelodyScore,
+  type CustomMelodyEntry,
+  type MelodyPreset,
+  type ScoreMark,
+  type ScorePoint,
+  type StoredScore,
+} from './guitarMelodies';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
 
@@ -11,9 +28,6 @@ const strings = [
   { label: 'La', name: 'La', color: '#ffad65' },
   { label: 'Mi grave', name: 'Mi', color: '#3977d7' },
 ];
-const storageKey = 'cuaderno-artista-partitura-guitarra';
-const staveCount = 9;
-const columns = 19;
 const openPitches = [64, 59, 55, 50, 45, 40];
 const pitchNames = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
 
@@ -21,7 +35,7 @@ function noteName(pitch: number) {
   return `${pitchNames[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
 }
 
-function notesAt(frets: Score['frets'], position: number, columns: number) {
+function notesAt(frets: StoredScore['frets'], position: number, columns: number) {
   const stave = Math.floor(position / columns);
   const column = position % columns;
   return openPitches.flatMap((pitch, string) => {
@@ -32,119 +46,10 @@ function notesAt(frets: Score['frets'], position: number, columns: number) {
 
 const modes = { lines: 'Trastes', text: 'Texto libre', ink: 'Lápiz', move: 'Mover' };
 
-type Point = { x: number; y: number };
-type Mark = Point & { id: string } & ({ kind: 'text'; text: string } | { kind: 'ink'; points: Point[] });
-type Boundary = { stave: number; column: number };
 type BoundaryKind = 'tabStart' | 'tabEnd';
-type Score = { title: string; tabStart?: Boundary; tabEnd?: Boundary; lines: string[]; frets: Record<number, string>; marks: Mark[] };
-type Gesture = { pointer: number; id: string; start: Point; origin: Point; mode: 'ink' | 'move' };
+type Gesture = { pointer: number; id: string; start: ScorePoint; origin: ScorePoint; mode: 'ink' | 'move' };
 
-function readBoundary(value: unknown, staveCount: number, columns: number): Boundary | undefined {
-  if (!value || typeof value !== 'object' || !('stave' in value) || !('column' in value)) return;
-  const { stave, column } = value;
-  if (typeof stave === 'number' && Number.isInteger(stave) && stave >= 0 && stave < staveCount &&
-      typeof column === 'number' && Number.isInteger(column) && column >= 0 && column <= columns) {
-    return { stave, column };
-  }
-}
-
-// Traditional melody with an arpeggiated accompaniment for solo guitar.
-type Pluck = [string: number, fret: number];
-const minor = [
-  [7, 7, 7], [7, 5, 3], [3, 2, 0], [0, 3, 7],
-  [12, 12, 12], [12, 10, 8], [8, 7, 5], [5, 7, 8],
-  [7, 8, 7], [11, 8, 7], [7, 5, 3], [3, 2, 0],
-  [2, 2, 2], [2, 3, 2], [0, 0, 0], [0],
-];
-const major = [
-  [4, 4, 4], [4, 2, 0], [5, 4, 4], [4, 3, 4],
-  [9, 9, 9], [9, 11, 9], [9, 7, 7], [7, 9, 11],
-  [12, 12, 12], [12, 11, 10], [9, 9, 9], [9, 7, 5],
-  [4, 4, 4], [5, 4, 2], [0, 0, 0], [0],
-];
-const romanceSystems = (minor.length + major.length) / 2;
-const romanceColumns = 18;
-
-function scoreLayout(page: ScorePage) {
-  return page === 'example'
-    ? { staveCount: romanceSystems, columns: romanceColumns }
-    : { staveCount, columns };
-}
-
-function romanceExample(): Score {
-  const frets: Score['frets'] = {};
-  function addBar(bar: number, melody: number[], melodyString: number, inner: [Pluck, Pluck], bass: Pluck) {
-    const system = Math.floor(bar / 2);
-    const firstColumn = (bar % 2) * 9;
-    function write(column: number, [string, fret]: Pluck) {
-      frets[(system * strings.length + string) * romanceColumns + firstColumn + column] = String(fret);
-    }
-    write(0, bass);
-    melody.forEach((fret, beat) => {
-      write(beat * 3, [melodyString, fret]);
-      inner.forEach((pluck, index) => write(melody.length === 1 ? 0 : beat * 3 + index + 1, pluck));
-    });
-  }
-
-  minor.forEach((melody, bar) => {
-    if (bar === 6 || bar === 7) addBar(bar, melody, 0, [[1, 5], [2, 5]], [5, 5]);
-    else if (bar === 8 || bar === 9) addBar(bar, melody, 0, [[1, 7], [2, 8]], [5, 7]);
-    else if (bar === 12 || bar === 13) addBar(bar, melody, 0, [[1, 0], [2, 2]], [4, 2]);
-    else addBar(bar, melody, 0, [[1, 0], [2, 0]], bar === 14 ? [3, 2] : [5, 0]);
-  });
-
-  major.forEach((melody, bar) => {
-    const index = minor.length + bar;
-    if (bar === 2 || bar === 3) addBar(index, melody, 1, [[2, 2], [3, 4]], [4, 0]);
-    else if (bar === 4 || bar === 5) addBar(index, melody, 0, [[1, 7], [2, 8]], [5, 7]);
-    else if (bar >= 6 && bar <= 9) addBar(index, melody, 0, [[1, 9], [2, 9]], [5, 0]);
-    else if (bar === 10 || bar === 11) addBar(index, melody, 0, [[1, 5], [2, 6]], [4, 0]);
-    else if (bar === 12 || bar === 13) addBar(index, melody, 0, [[1, 4], [2, 2]], [4, 2]);
-    else addBar(index, melody, 0, [[1, 0], [2, 1]], [5, 0]);
-  });
-
-  return {
-    title: 'Romance anónimo', lines: Array<string>(romanceSystems * strings.length).fill(''), frets, marks: [],
-    tabStart: { stave: 0, column: 0 }, tabEnd: { stave: romanceSystems - 1, column: romanceColumns },
-  };
-}
-
-type ScorePage = 'example' | 'personal';
-
-function loadScore(page: ScorePage): Score {
-  const { staveCount, columns } = scoreLayout(page);
-  const lineCount = staveCount * strings.length;
-  const empty: Score = { title: '', lines: Array<string>(lineCount).fill(''), frets: {}, marks: [] };
-  try {
-    const value = JSON.parse(localStorage.getItem(scoreStorageKey(page)) ?? 'null');
-    const lines = Array.isArray(value) ? value : value?.lines;
-    if (Array.isArray(lines) && lines.length === lineCount && lines.every((line) => typeof line === 'string')) {
-      const frets: Score['frets'] = {};
-      if (value?.frets && typeof value.frets === 'object') {
-        for (const [key, fret] of Object.entries(value.frets)) {
-          const index = Number(key);
-          if (Number.isInteger(index) && index >= 0 && index < lineCount * columns && typeof fret === 'string' && /^(?:[0-9]|1[0-9])$/.test(fret)) {
-            frets[index] = fret;
-          }
-        }
-      }
-      const remaining = lines.map((line, index) => {
-        const numbers = line.trim().split(/[\s,–—-]+/);
-        if (value?.frets || numbers.length > columns || !numbers.every((fret) => /^(?:[0-9]|1[0-9])$/.test(fret))) return line;
-        numbers.forEach((fret, column) => { frets[index * columns + column] = fret; });
-        return '';
-      });
-      const tabEnd = value?.tabEnd;
-      return { title: typeof value?.title === 'string' ? value.title : '', tabStart: value?.tabStart === true ? { stave: 0, column: 0 } : readBoundary(value?.tabStart, staveCount, columns),
-        tabEnd: readBoundary(typeof tabEnd === 'number' ? { stave: tabEnd, column: columns } : tabEnd, staveCount, columns), lines: remaining, frets, marks: Array.isArray(value?.marks) ? value.marks : [] };
-    }
-  } catch {
-    // The sheet can still be edited when storage is unavailable.
-  }
-  return page === 'example' ? romanceExample() : empty;
-}
-
-function pagePoint(event: PointerEvent<SVGSVGElement>): Point {
+function pagePoint(event: PointerEvent<SVGSVGElement>): ScorePoint {
   const bounds = event.currentTarget.getBoundingClientRect();
   return {
     x: Math.max(0, Math.min(420, (event.clientX - bounds.left) * 420 / bounds.width)),
@@ -160,23 +65,121 @@ type GuitarScoreProps = {
   onTempoChange: (value: number) => void;
 };
 
-function scoreStorageKey(page: ScorePage) {
-  return page === 'example' ? `${storageKey}-romance-completo` : storageKey;
-}
-
 export function GuitarScore(props: GuitarScoreProps) {
-  const [page, setPage] = useState<ScorePage>('example');
-  return <ScoreSheet key={page} {...props} page={page} onChangePage={setPage} />;
+  const [customMelodies, setCustomMelodies] = useState<CustomMelodyEntry[]>(() => loadCustomMelodies());
+  const [activeId, setActiveId] = useState<string>(CLASSIC_MELODIES[0].id);
+  const [libraryOpen, setLibraryOpen] = useState<boolean>(true);
+  const [newTitle, setNewTitle] = useState('');
+
+  const activePreset = CLASSIC_MELODIES.find((item) => item.id === activeId);
+  const activeCustom = customMelodies.find((item) => item.id === activeId);
+
+  function selectMelody(id: string) {
+    const preset = CLASSIC_MELODIES.find((item) => item.id === id);
+    const custom = customMelodies.find((item) => item.id === id);
+    setActiveId(id);
+    if (preset) props.onTempoChange(preset.tempo);
+    else if (custom) props.onTempoChange(custom.tempo);
+    setLibraryOpen(false);
+  }
+
+  function handleCreateCustom(requestedTitle?: string) {
+    const cleanTitle = (requestedTitle ?? newTitle).trim() || `Partitura ${customMelodies.length + 1}`;
+    const entry: CustomMelodyEntry = {
+      id: `custom-${Date.now()}`,
+      title: cleanTitle,
+      createdAt: new Date().toISOString(),
+      tempo: props.tempo,
+    };
+    const nextList = [entry, ...customMelodies];
+    setCustomMelodies(nextList);
+    saveCustomMelodies(nextList);
+    saveMelodyScore(entry.id, createEmptyCustomScore(cleanTitle));
+    setNewTitle('');
+    setActiveId(entry.id);
+    setLibraryOpen(false);
+  }
+
+  function handleRenameCustom(id: string, title: string) {
+    setCustomMelodies((current) => {
+      const next = current.map((item) =>
+        item.id === id ? { ...item, title: title.trim() || 'Sin título' } : item
+      );
+      saveCustomMelodies(next);
+      return next;
+    });
+  }
+
+  function handleDeleteCustom(id: string) {
+    if (customMelodies.length <= 1) return;
+    deleteCustomMelodyScore(id);
+    const nextList = customMelodies.filter((item) => item.id !== id);
+    setCustomMelodies(nextList);
+    saveCustomMelodies(nextList);
+    if (activeId === id) {
+      setActiveId(nextList[0]?.id ?? CLASSIC_MELODIES[0].id);
+    }
+  }
+
+  return (
+    <ScoreSheet
+      key={activeId}
+      {...props}
+      melodyId={activeId}
+      preset={activePreset}
+      customMeta={activeCustom}
+      customMelodies={customMelodies}
+      libraryOpen={libraryOpen}
+      onToggleLibrary={() => setLibraryOpen((open) => !open)}
+      onSelectMelody={selectMelody}
+      newTitle={newTitle}
+      onChangeNewTitle={setNewTitle}
+      onCreateCustom={handleCreateCustom}
+      onRenameCustom={handleRenameCustom}
+      onDeleteCustom={handleDeleteCustom}
+    />
+  );
 }
 
-function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onChangePage }: GuitarScoreProps & {
-  page: ScorePage;
-  onChangePage: (page: ScorePage) => void;
+function ScoreSheet({
+  onClose,
+  onPlay,
+  onExport,
+  tempo,
+  onTempoChange,
+  melodyId,
+  preset,
+  customMeta,
+  customMelodies,
+  libraryOpen,
+  onToggleLibrary,
+  onSelectMelody,
+  newTitle,
+  onChangeNewTitle,
+  onCreateCustom,
+  onRenameCustom,
+  onDeleteCustom,
+}: GuitarScoreProps & {
+  melodyId: string;
+  preset?: MelodyPreset;
+  customMeta?: CustomMelodyEntry;
+  customMelodies: CustomMelodyEntry[];
+  libraryOpen: boolean;
+  onToggleLibrary: () => void;
+  onSelectMelody: (id: string) => void;
+  newTitle: string;
+  onChangeNewTitle: (value: string) => void;
+  onCreateCustom: (title?: string) => void;
+  onRenameCustom: (id: string, title: string) => void;
+  onDeleteCustom: (id: string) => void;
 }) {
-  const { staveCount, columns } = scoreLayout(page);
+  const staveCount = preset ? preset.staveCount : CUSTOM_STAVE_COUNT;
+  const columns = preset ? preset.columns : CUSTOM_COLUMNS;
   const dialog = useRef<HTMLDialogElement>(null);
   const gesture = useRef<Gesture | null>(null);
-  const [score, setScore] = useState(() => loadScore(page));
+  const [score, setScore] = useState<StoredScore>(() =>
+    loadMelodyScore(melodyId, preset, customMeta?.title ?? 'Mi partitura')
+  );
   const [placement, setPlacement] = useState<BoundaryKind | null>(null);
   const [mode, setMode] = useState<keyof typeof modes>('lines');
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -223,11 +226,11 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
       setSelectionEnd(Number(hit.dataset.tabCell));
     }
   }
+
   const [insertFret, setInsertFret] = useState(0);
   const [reader, setReader] = useState<{ position: number; end: number; playing: boolean } | null>(null);
   const selectedString = selectedCell === null ? 0 : Math.floor(selectedCell / columns) % strings.length;
   const draft = score.marks.find((mark) => mark.id === draftId && mark.kind === 'text');
-
   const onPlayRef = useRef(onPlay);
   onPlayRef.current = onPlay;
 
@@ -259,7 +262,13 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
     });
     const start = score.tabStart ? score.tabStart.stave * columns + score.tabStart.column : 0;
     const end = score.tabEnd ? score.tabEnd.stave * columns + score.tabEnd.column : Math.max(-1, ...positions) + 1;
-    return { start, end, notes: Array.from({ length: Math.max(0, end - start) }, (_, index) => notesAt(score.frets, start + index, columns)) };
+    return {
+      start,
+      end,
+      notes: Array.from({ length: Math.max(0, end - start) }, (_, index) =>
+        notesAt(score.frets, start + index, columns)
+      ),
+    };
   }
 
   function importStart() {
@@ -361,23 +370,18 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
   }
 
   function save() {
-    try {
-      localStorage.setItem(scoreStorageKey(page), JSON.stringify(score));
-      return true;
-    } catch {
-      return false;
-    }
+    return saveMelodyScore(melodyId, score);
   }
 
   useEffect(() => {
     setStatus(save() ? '' : 'El navegador no pudo guardar la partitura.');
   }, [score]);
 
-  function editMark(id: string, update: (mark: Mark) => Mark) {
+  function editMark(id: string, update: (mark: ScoreMark) => ScoreMark) {
     setScore((current) => ({ ...current, marks: current.marks.map((mark) => mark.id === id ? update(mark) : mark) }));
   }
 
-  function addMark(mark: Mark) {
+  function addMark(mark: ScoreMark) {
     setScore((current) => ({ ...current, marks: [...current.marks, mark] }));
   }
 
@@ -419,6 +423,8 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
       : { ...mark, x: active.origin.x + dx, y: active.origin.y + dy });
   }
 
+  const totalMelodies = CLASSIC_MELODIES.length + customMelodies.length;
+
   return (
     <dialog ref={dialog} className="tarot-guitar-score-dialog" aria-labelledby="tarot-score-title"
       onCancel={(event) => { event.preventDefault(); onClose(); }}
@@ -426,12 +432,22 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
       <header className="tarot-guitar-score-toolbar">
         <h2 id="tarot-score-title">Notas de guitarra</h2>
         <div className="tarot-score-tools" role="group" aria-label="Herramientas de la partitura">
-          <button type="button" aria-pressed={page === 'example'} onClick={() => {
-            if (page !== 'example' && save()) onChangePage('example');
-          }}>1 · Romance anónimo</button>
-          <button type="button" aria-pressed={page === 'personal'} onClick={() => {
-            if (page !== 'personal' && save()) onChangePage('personal');
-          }}>2 · Mi partitura</button>
+          <button
+            type="button"
+            aria-pressed={libraryOpen}
+            onClick={onToggleLibrary}
+          >
+            ♪ Mis Melodías ({totalMelodies})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              save();
+              onCreateCustom();
+            }}
+          >
+            + Nueva partitura
+          </button>
           {Object.entries(modes).map(([value, label]) => (
             <button key={value} type="button" aria-pressed={mode === value}
               onClick={() => { setMode(value as keyof typeof modes); setDraftId(null); setPlacement(null); }}>{label}</button>
@@ -454,6 +470,20 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
               </div>
             );
           })}
+          {preset && (
+            <button
+              type="button"
+              title="Restaurar arreglo original de esta obra"
+              onClick={() => {
+                resetPresetScore(preset.id);
+                setScore(preset.build());
+                setReader(null);
+                setStatus(`Partitura «${preset.title}» restaurada.`);
+              }}
+            >
+              Restaurar
+            </button>
+          )}
           <button type="button" onClick={() => setStatus(save() ? 'Partitura guardada.' : 'El navegador no pudo guardar la partitura.')}>Guardar</button>
           <button type="button" onClick={downloadMp3} disabled={exporting}>{exporting ? 'Generando MP3…' : 'Exportar MP3'}</button>
           <button type="button" onClick={onClose} autoFocus>Cerrar</button>
@@ -463,6 +493,96 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
             ? 'Elige la casilla donde comienza la tablatura.'
             : 'Elige la última casilla. La doble barra quedará después de ella.'}</p>
         ) : status && <p role="status">{status}</p>}
+
+        {libraryOpen && (
+          <section className="tarot-melodies-library" aria-label="Mis Melodías">
+            <div className="tarot-melodies-header">
+              <div>
+                <h3>Mis Melodías · Biblioteca de Partituras</h3>
+                <p>Elige una obra clásica o cinematográfica, o crea tus propias partituras editables.</p>
+              </div>
+              <form
+                className="tarot-melodies-create"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  save();
+                  onCreateCustom(newTitle);
+                }}
+              >
+                <input
+                  type="text"
+                  value={newTitle}
+                  onChange={(event) => onChangeNewTitle(event.target.value)}
+                  placeholder="Nombre de nueva partitura..."
+                  maxLength={80}
+                />
+                <button type="submit">+ Añadir partitura</button>
+              </form>
+            </div>
+
+            <div className="tarot-melodies-section">
+              <h4>Obras Clásicas y Cinematográficas ({CLASSIC_MELODIES.length})</h4>
+              <div className="tarot-melodies-grid">
+                {CLASSIC_MELODIES.map((item) => {
+                  const isActive = item.id === melodyId;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="tarot-melody-card"
+                      data-active={isActive}
+                      onClick={() => {
+                        save();
+                        onSelectMelody(item.id);
+                      }}
+                    >
+                      <span className="tarot-melody-title">{item.title}</span>
+                      <span className="tarot-melody-meta">{item.composer} · {item.tempo} BPM</span>
+                      <span className="tarot-melody-sub">{item.subtitle}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="tarot-melodies-section">
+              <h4>Mis Partituras Propias ({customMelodies.length})</h4>
+              <div className="tarot-melodies-grid">
+                {customMelodies.map((item) => {
+                  const isActive = item.id === melodyId;
+                  return (
+                    <div key={item.id} className="tarot-melody-card-wrap" data-active={isActive}>
+                      <button
+                        type="button"
+                        className="tarot-melody-card"
+                        data-active={isActive}
+                        onClick={() => {
+                          save();
+                          onSelectMelody(item.id);
+                        }}
+                      >
+                        <span className="tarot-melody-title">{item.title}</span>
+                        <span className="tarot-melody-meta">Hoja personal editable · 9 sistemas</span>
+                      </button>
+                      {customMelodies.length > 1 && (
+                        <button
+                          type="button"
+                          className="tarot-melody-delete"
+                          aria-label={`Eliminar ${item.title}`}
+                          title="Eliminar partitura"
+                          onClick={() => onDeleteCustom(item.id)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
         <div className="tarot-score-reader" role="group" aria-label="Lector de tablatura">
           <button type="button" onClick={startReader}>{reader?.playing ? 'Pausar' : reader ? 'Continuar' : 'Reproducir'}</button>
           <button type="button" disabled={!reader} onClick={() => setReader(null)}>Detener</button>
@@ -495,7 +615,7 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
           <p>Usa una imagen nítida de tablatura numérica de seis cuerdas. Revisa los trastes reconocidos después de importarla.</p>
         </details>
       </header>
-      <div className="tarot-guitar-score-sheet" data-score-page={page}
+      <div className="tarot-guitar-score-sheet" data-score-page={preset ? 'example' : 'personal'}
         onPointerDown={startSelection} onPointerMove={extendSelection}
         onPointerUp={(event) => {
           if (selectionDrag.current?.pointer !== event.pointerId) return;
@@ -503,21 +623,22 @@ function ScoreSheet({ onClose, onPlay, onExport, tempo, onTempoChange, page, onC
           selectionDrag.current = null;
         }}
         onLostPointerCapture={(event) => { if (selectionDrag.current?.pointer === event.pointerId) selectionDrag.current = null; }}
-        aria-label={page === 'example' ? 'Partitura completa de Romance anónimo' : 'Hoja A4 con nueve diagramas de mástil'}>
+        aria-label={preset ? `Partitura de ${preset.title}` : 'Hoja A4 con nueve diagramas de mástil'}>
         <div className="tarot-score-paper-title">
           <input type="text" aria-label="Título de la tablatura" title="Haz clic para editar el título"
             placeholder="Partitura para guitarra" value={score.title} maxLength={100}
             onChange={(event) => {
               const title = event.target.value;
               setScore((current) => ({ ...current, title }));
+              if (!preset) onRenameCustom(melodyId, title);
             }} />
-          {page === 'example' && <small>Versión para guitarra sola · 32 compases</small>}
+          {preset && <small>{preset.composer} · {preset.subtitle}</small>}
           <small>Pentagrama y tablatura · Cada columna equivale a un pulso · 0 = cuerda al aire</small>
         </div>
         {Array.from({ length: staveCount }, (_, stave) => (
           <Fragment key={stave}>
-          {page === 'example' && (stave === 0 || stave === minor.length / 2) && (
-            <h3>{stave === 0 ? 'A · Mi menor' : 'B · Mi mayor'}</h3>
+          {preset?.sectionHeadings?.[stave] && (
+            <h3>{preset.sectionHeadings[stave]}</h3>
           )}
           <div className="tarot-score-system" style={{ '--score-columns': columns } as CSSProperties}>
           {score.tabStart?.stave === stave && (

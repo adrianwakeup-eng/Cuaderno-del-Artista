@@ -1469,3 +1469,113 @@
   color: #173c2d;
   box-shadow: inset 0 0 0 1px #52775c;
 }
+
+.tarot-melodies-library {
+  flex: 1 0 100%;
+  display: grid;
+  gap: .8rem;
+  padding: .85rem 1rem;
+  border: 1px solid #cdb287;
+  border-radius: .7rem;
+  background: linear-gradient(160deg, #fbf4e4, #efe2c8);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65);
+}
+.tarot-melodies-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .6rem;
+}
+.tarot-melodies-header h3 {
+  font: 700 1.05rem Georgia, serif;
+  color: #1c392a;
+}
+.tarot-melodies-header p {
+  font-size: .78rem;
+  color: #5b452f;
+}
+.tarot-melodies-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+.tarot-melodies-create input {
+  min-width: 12rem;
+  padding: .38rem .6rem;
+  border: 1px solid #b59769;
+  border-radius: .4rem;
+  background: #fffdf8;
+  color: #2c1e12;
+  font-size: .82rem;
+}
+.tarot-melodies-section {
+  display: grid;
+  gap: .4rem;
+}
+.tarot-melodies-section h4 {
+  font: 700 .78rem system-ui, sans-serif;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #6b4e2f;
+}
+.tarot-melodies-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+  gap: .45rem;
+}
+.tarot-melody-card-wrap {
+  position: relative;
+  display: flex;
+}
+.tarot-melody-card {
+  width: 100%;
+  display: grid;
+  gap: .15rem;
+  padding: .55rem .7rem;
+  border: 1px solid #cbb189;
+  border-radius: .55rem;
+  background: #fffaf0 !important;
+  color: #2f2014 !important;
+  text-align: left;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+.tarot-melody-card:hover {
+  border-color: #9e6c24;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(48, 30, 12, .12);
+}
+.tarot-melody-card[data-active="true"] {
+  border-color: #1b4331;
+  background: #e5efe7 !important;
+  box-shadow: inset 0 0 0 1px #275a42;
+}
+.tarot-melody-title {
+  font: 700 .88rem Georgia, serif;
+  color: #1a3527;
+}
+.tarot-melody-meta {
+  font-size: .72rem;
+  font-weight: 600;
+  color: #7c5624;
+}
+.tarot-melody-sub {
+  font-size: .7rem;
+  color: #5c4936;
+  line-height: 1.25;
+}
+.tarot-melody-delete {
+  position: absolute;
+  top: .3rem;
+  right: .3rem;
+  width: 1.45rem;
+  height: 1.45rem;
+  padding: 0 !important;
+  display: grid;
+  place-items: center;
+  border-radius: 50% !important;
+  background: #7c2d23 !important;
+  color: #fff4e8 !important;
+  font-size: .85rem;
+  line-height: 1;
+}
