@@ -255,7 +255,11 @@ export async function renderSkinSafeRunwayImage(
     if (mCtx) {
       mCtx.imageSmoothingEnabled = true;
       mCtx.imageSmoothingQuality = 'high';
+      // Soft optical feather (~1.4px at preview scale) eliminates jagged edges along collars, cuffs & hems
+      const featherPx = Math.max(1.0, Math.min(3.2, w / 460));
+      mCtx.filter = `blur(${featherPx.toFixed(2)}px)`;
       mCtx.drawImage(maskImg, 0, 0, w, h);
+      mCtx.filter = 'none';
       maskData = mCtx.getImageData(0, 0, w, h).data;
     }
   }
@@ -270,26 +274,57 @@ export async function renderSkinSafeRunwayImage(
   const tintStrength = Math.max(0, Math.min(1, grade?.tintStrength ?? 0));
   const exactDye = Boolean(grade?.exactDye && grade?.tintHex);
   const [tr, tg, tb] = grade?.tintHex ? hexToRgb(grade.tintHex) : [0, 0, 0];
-  const [targetH, targetS, targetL] = grade?.tintHex ? rgbToHsl(tr, tg, tb) : [0, 0, 0.5];
+  const targetR = tr / 255;
+  const targetG = tg / 255;
+  const targetB = tb / 255;
+  const targetY = 0.2126 * targetR + 0.7152 * targetG + 0.0722 * targetB;
+  // Exact zero-luminance chromaticity offset vector (0.2126*dR + 0.7152*dG + 0.0722*dB === 0)
+  const targetDR = targetR - targetY;
+  const targetDG = targetG - targetY;
+  const targetDB = targetB - targetY;
 
-  // Pass 1 (when exact yarn dyeing is active): measure true garment average luminance
-  // so stitch shadows & yarn specular highlights remap cleanly to ANY light, pastel, or dark target color!
-  let garmentMeanLum = 0.52;
-  if (hasGarmentGrade && exactDye) {
-    let sumL = 0;
+  // Pass 1 (when exact yarn dyeing is active): build a Rec.709 luminance histogram across the masked
+  // garment so stitch shadows (p05), main yarn midtones (p50), and highlights (p95) remap with full
+  // 3D knit relief and exact swatch fidelity across light, pastel, vibrant, and dark yarn balls.
+  let garmentP05 = 0.16;
+  let garmentP50 = 0.54;
+  let garmentP95 = 0.86;
+  if (hasGarmentGrade && exactDye && maskData) {
+    const lumHist = new Uint32Array(256);
     let countL = 0;
     for (let i = 0; i < data.length; i += 16) {
       if (data[i + 3] < 40) continue;
-      const mw = maskData ? maskData[i] / 255 * maskData[i + 3] / 255 : 0;
-      if (mw < 0.6) continue;
-      const l = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
-      sumL += l;
+      const mw = (maskData[i] / 255) * (maskData[i + 3] / 255);
+      if (mw < 0.75) continue;
+      const yBin = Math.min(
+        255,
+        Math.max(0, Math.round(0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]))
+      );
+      lumHist[yBin]++;
       countL++;
     }
     if (countL > 25) {
-      garmentMeanLum = Math.max(0.18, Math.min(0.84, sumL / countL));
+      const readPct = (p: number) => {
+        const goal = countL * p;
+        let acc = 0;
+        for (let b = 0; b < 256; b++) {
+          acc += lumHist[b];
+          if (acc >= goal) return b / 255;
+        }
+        return 0.5;
+      };
+      garmentP05 = readPct(0.05);
+      garmentP50 = Math.max(0.16, Math.min(0.84, readPct(0.5)));
+      garmentP95 = readPct(0.95);
     }
   }
+  const shadowSpan = Math.max(0.16, garmentP50 - garmentP05);
+  const highlightSpan = Math.max(0.14, garmentP95 - garmentP50);
+  const shadowFloor = Math.max(0.018, targetY * 0.18);
+  const highlightCeiling = Math.min(
+    0.975,
+    targetY + (1 - targetY) * (targetY < 0.34 ? 0.44 : targetY < 0.65 ? 0.62 : 0.78)
+  );
 
   // Normalized chromaticity ratio of the target skin tone for natural subsurface scattering
   const [skinTr, skinTg, skinTb] = skinTone ? hexToRgb(skinTone.targetHex) : [216, 162, 118];
@@ -328,49 +363,76 @@ export async function renderSkinSafeRunwayImage(
     const mWeightRaw = maskData ? maskData[i] / 255 * maskData[i + 3] / 255 : 0;
 
     // 1. EXACT HYPERREALISTIC GARMENT YARN DYEING
-    if (hasGarmentGrade && mWeightRaw > 0.02) {
-      // Soften recoloring on skin-toned pixels along the mask boundary.
+    if (hasGarmentGrade && mWeightRaw > 0.015) {
+      // Protect skin strictly along the soft outer feather boundary (never punch holes inside warm cream/terracotta fabric!)
       let mWeight = mWeightRaw;
-      if (maskData) {
-        const skin = computeSkinLikelihood(r0, g0, b0);
-        const [hue, , lightness] = rgbToHsl(r0, g0, b0);
-        const warmSkin = hue < .102 && lightness < .79 && r0 - g0 > 19;
-        if (warmSkin) mWeight *= (1 - skin) ** 3;
-        else if (mWeight < .8) mWeight *= 1 - skin * .8;
-
-        // Feather warm skin where a garment silhouette includes part of an arm or neck.
-        const x = (i / 4) % w;
-        const y = Math.floor(i / 4 / w);
-        const inset = Math.max(2, Math.round(w / 180));
-        if (skin > .15 && x >= inset && x < w - inset && y >= inset && y < h - inset) {
-          const horizontal = 4 * inset;
-          const vertical = horizontal * w;
-          const nearbyMask = Math.min(maskData[i - horizontal], maskData[i + horizontal],
-            maskData[i - vertical], maskData[i + vertical]) / 255;
-          mWeight *= 1 - (1 - nearbyMask) * skin;
+      if (maskData && mWeight < 0.82) {
+        const edgeSkin = computeSkinLikelihood(r0, g0, b0);
+        if (edgeSkin > 0.12) {
+          const edgeFactor = (0.82 - mWeight) / 0.82;
+          mWeight *= 1 - edgeSkin * edgeFactor * 0.88;
         }
       }
-      if (mWeight > 0.02) {
-        const [h0, s0, l0] = rgbToHsl(r0, g0, b0);
+      if (mWeight > 0.015) {
         let r1: number;
         let g1: number;
         let b1: number;
 
         if (exactDye) {
-          // Exact luminance-preserving fabric dye with crisp crochet yarn stitch relief & specular sheen
-          const lum0 = (0.299 * r0 + 0.587 * g0 + 0.114 * b0) / 255;
-          const delta = lum0 - garmentMeanLum;
-          const relief = delta / (.55 + Math.abs(delta));
-          const highlightRoom = Math.min(.28, (1 - targetL) * .7);
-          const shadowRoom = Math.min(.44, targetL * .75);
-          const mappedL = Math.max(.025, Math.min(.96, targetL + relief * (delta > 0 ? highlightRoom : shadowRoom)));
-          const mappedS = targetS * (.86 + .12 * Math.min(1, s0 * 2));
-          [r1, g1, b1] = hslToRgb(targetH, mappedS, mappedL);
-          const dyeAmt = Math.max(0.88, Math.min(0.97, tintStrength));
-          r1 = Math.round(r0 * (1 - dyeAmt) + r1 * dyeAmt);
-          g1 = Math.round(g0 * (1 - dyeAmt) + g1 * dyeAmt);
-          b1 = Math.round(b0 * (1 - dyeAmt) + b1 * dyeAmt);
+          // Studio perceptual-luminance yarn dyeing: preserves 100% of crochet stitch micro-contrast,
+          // granny-square tonal depth, and natural cotton/wool highlight sheen while locking to the
+          // exact yarn-ball swatch chromaticity (zero muddy bleed-through or blotches).
+          const y0 = (0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0) / 255;
+          let yMapped: number;
+          if (y0 <= garmentP50) {
+            const t = Math.max(-1.35, (y0 - garmentP50) / shadowSpan);
+            yMapped = targetY + t * (targetY - shadowFloor) * 0.84;
+          } else {
+            const t = Math.min(1.35, (y0 - garmentP50) / highlightSpan);
+            yMapped = targetY + t * (highlightCeiling - targetY) * 0.86;
+          }
+          yMapped = Math.max(0.018, Math.min(0.975, yMapped));
+
+          // Natural dyed-yarn physics: folds deepen subtly in chroma, bright cotton loops catch soft specular sheen
+          const shadowRichness =
+            yMapped < targetY ? 1 + ((targetY - yMapped) / Math.max(0.18, targetY)) * 0.14 : 1;
+          const highlightSoften =
+            yMapped > targetY
+              ? 1 - ((yMapped - targetY) / Math.max(0.2, 1 - targetY)) * 0.34
+              : 1;
+          const chromaScale = Math.max(0.45, Math.min(1.16, shadowRichness * highlightSoften));
+
+          let fr = yMapped + targetDR * chromaScale;
+          let fg = yMapped + targetDG * chromaScale;
+          let fb = yMapped + targetDB * chromaScale;
+
+          // Luminance-preserving gamut clip (same math as Photoshop 'Color' blend mode)
+          const minC = Math.min(fr, fg, fb);
+          if (minC < 0) {
+            const denom = yMapped - minC;
+            if (denom > 1e-6) {
+              const k = yMapped / denom;
+              fr = yMapped + (fr - yMapped) * k;
+              fg = yMapped + (fg - yMapped) * k;
+              fb = yMapped + (fb - yMapped) * k;
+            }
+          }
+          const maxC = Math.max(fr, fg, fb);
+          if (maxC > 1) {
+            const denom = maxC - yMapped;
+            if (denom > 1e-6) {
+              const k = (1 - yMapped) / denom;
+              fr = yMapped + (fr - yMapped) * k;
+              fg = yMapped + (fg - yMapped) * k;
+              fb = yMapped + (fb - yMapped) * k;
+            }
+          }
+
+          r1 = Math.max(0, Math.min(255, Math.round(fr * 255)));
+          g1 = Math.max(0, Math.min(255, Math.round(fg * 255)));
+          b1 = Math.max(0, Math.min(255, Math.round(fb * 255)));
         } else {
+          const [h0, s0, l0] = rgbToHsl(r0, g0, b0);
           const h1 = (h0 + hueShift + 1) % 1;
           const s1 = Math.max(0, Math.min(1, s0 * satScale));
           let l1 = Math.max(0, Math.min(1, l0 * lightScale));
@@ -379,10 +441,10 @@ export async function renderSkinSafeRunwayImage(
           }
           [r1, g1, b1] = hslToRgb(h1, s1, l1);
           if (tintStrength > 0) {
-            const lum = (0.299 * r1 + 0.587 * g1 + 0.114 * b1) / 255;
-            const dyedR = Math.min(255, tr * (0.35 + lum * 0.95));
-            const dyedG = Math.min(255, tg * (0.35 + lum * 0.95));
-            const dyedB = Math.min(255, tb * (0.35 + lum * 0.95));
+            const lum = (0.2126 * r1 + 0.7152 * g1 + 0.0722 * b1) / 255;
+            const dyedR = Math.min(255, tr * (0.32 + lum * 0.96));
+            const dyedG = Math.min(255, tg * (0.32 + lum * 0.96));
+            const dyedB = Math.min(255, tb * (0.32 + lum * 0.96));
             r1 = Math.round(r1 * (1 - tintStrength) + dyedR * tintStrength);
             g1 = Math.round(g1 * (1 - tintStrength) + dyedG * tintStrength);
             b1 = Math.round(b1 * (1 - tintStrength) + dyedB * tintStrength);
