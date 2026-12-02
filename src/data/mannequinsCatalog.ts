@@ -2,9 +2,7 @@ export type MannequinCategory =
   | 'bustos'
   | 'pasarela'
   | 'masculino'
-  | 'articulados'
-  | 'curvy'
-  | 'detalles';
+  | 'articulados';
 
 export type MannequinFinishId =
   | 'marfil-oro'
@@ -18,13 +16,10 @@ export interface MannequinFinish {
   subtitle: string;
   swatchBody: string;
   swatchGold: string;
-  bodyLight: string;
-  bodyMid: string;
-  bodyShadow: string;
-  bodyStroke: string;
-  goldLight: string;
-  goldMid: string;
-  goldDeep: string;
+  /** CSS filter applied to photorealistic mannequin previews */
+  previewFilter: string;
+  /** Optional tint color passed to 3D sculpted GLB mannequins */
+  model3DColor: string;
   isSketch?: boolean;
 }
 
@@ -35,6 +30,15 @@ export interface MannequinItem {
   category: MannequinCategory;
   idealFor: string;
   defaultWidthPx: number;
+  /** Photorealistic studio transparent WebP cutout */
+  imageSrc?: string;
+  /** Sculpted 3D studio mannequin rendered via WebGL PBR */
+  model3D?: {
+    gender: 'male' | 'female';
+    yawDeg: number;
+  };
+  /** Small badge shown on the luxury card */
+  badge?: string;
 }
 
 export const MANNEQUIN_CATEGORIES: Array<{
@@ -45,273 +49,255 @@ export const MANNEQUIN_CATEGORIES: Array<{
   { id: 'bustos', label: 'Bustos Alta Costura' },
   { id: 'pasarela', label: 'Pasarela Femenina' },
   { id: 'masculino', label: 'Editorial Masculino' },
-  { id: 'articulados', label: 'Articulados & Oro' },
-  { id: 'curvy', label: 'Curvy Couture' },
-  { id: 'detalles', label: 'Infantil & Accesorios' },
+  { id: 'articulados', label: 'Articulados & 3D' },
 ];
 
 export const MANNEQUIN_FINISHES: MannequinFinish[] = [
   {
     id: 'marfil-oro',
-    name: 'Marfil & Oro 24k',
-    subtitle: 'Lino marfil luminoso con herrajes dorados',
-    swatchBody: '#F4E8D4',
+    name: 'Atelier Original',
+    subtitle: 'Fotografía real de lino marfil, madera tallada y oro 24k',
+    swatchBody: '#EFE1CA',
     swatchGold: '#E6BD63',
-    bodyLight: '#FFF9EE',
-    bodyMid: '#EBD9BC',
-    bodyShadow: '#B99A72',
-    bodyStroke: '#7B5A33',
-    goldLight: '#FFF3C4',
-    goldMid: '#E3B44E',
-    goldDeep: '#8E5B13',
+    previewFilter: 'none',
+    model3DColor: 'natural',
   },
   {
     id: 'obsidiana-oro',
     name: 'Obsidiana & Oro',
-    subtitle: 'Terciopelo negro imperial con costuras doradas',
+    subtitle: 'Acabado ébano aterciopelado conservando brillos dorados',
     swatchBody: '#24201E',
     swatchGold: '#F2C96B',
-    bodyLight: '#49413B',
-    bodyMid: '#241F1C',
-    bodyShadow: '#0F0C0A',
-    bodyStroke: '#D5A74A',
-    goldLight: '#FFF5CC',
-    goldMid: '#F0C35B',
-    goldDeep: '#996414',
+    previewFilter: 'brightness(0.42) contrast(1.38) saturate(0.72)',
+    model3DColor: '#251E1B',
   },
   {
     id: 'nogal-laton',
     name: 'Nogal & Latón',
-    subtitle: 'Madera satinada de atelier con juntas de latón',
-    swatchBody: '#9B6B43',
+    subtitle: 'Tono cálido de madera nogal con herrajes de latón antiguo',
+    swatchBody: '#8E5C36',
     swatchGold: '#E8C26E',
-    bodyLight: '#C99568',
-    bodyMid: '#8F5D37',
-    bodyShadow: '#4D2C16',
-    bodyStroke: '#381D0D',
-    goldLight: '#FFF0BD',
-    goldMid: '#DEB04B',
-    goldDeep: '#7D4D10',
+    previewFilter: 'sepia(0.42) brightness(0.84) contrast(1.12) saturate(1.22)',
+    model3DColor: '#7D4F2D',
   },
   {
     id: 'boceto-oro',
     name: 'Boceto Calco Oro',
-    subtitle: 'Plantilla translúcida en líneas doradas para dibujar encima',
-    swatchBody: 'rgba(246, 224, 178, 0.25)',
+    subtitle: 'Plantilla dorada translúcida para diseñar prendas encima',
+    swatchBody: 'rgba(246, 224, 178, 0.28)',
     swatchGold: '#D8A648',
-    bodyLight: 'rgba(255, 245, 222, 0.28)',
-    bodyMid: 'rgba(235, 206, 152, 0.16)',
-    bodyShadow: 'rgba(180, 134, 62, 0.22)',
-    bodyStroke: '#C58E2E',
-    goldLight: '#FFEAA0',
-    goldMid: '#D89F38',
-    goldDeep: '#8D5A12',
+    previewFilter: 'sepia(0.88) saturate(1.35) brightness(1.06) contrast(0.92)',
+    model3DColor: '#D6B174',
     isSketch: true,
   },
 ];
 
 export const MANNEQUINS_CATALOG: MannequinItem[] = [
-  // 1. Bustos de Alta Costura (4)
+  // 1. Bustos de Alta Costura (4 — Fotografías de estudio con herrajes oro 24k)
   {
     id: 'busto-imperial',
     name: 'Busto Imperial Francés',
-    pose: 'Frontal clásico · Pedestal trípode',
+    pose: 'Frontal clásico · Pedestal trípode oro 24k',
     category: 'bustos',
-    idealFor: 'Blusas, tops y escotes tejidos',
-    defaultWidthPx: 205,
+    idealFor: 'Blusas, tops, corsés y escotes tejidos',
+    defaultWidthPx: 210,
+    imageSrc: '/maniquies/busto-imperial.webp',
+    badge: 'Lino & Oro 24k',
   },
   {
     id: 'busto-tres-cuartos',
     name: 'Busto Esculpido ¾',
-    pose: 'Giro tres cuartos · Cinta dorada',
+    pose: 'Giro tres cuartos · Cinta métrica dorada',
     category: 'bustos',
-    idealFor: 'Chales, capas y cuellos drapeados',
-    defaultWidthPx: 205,
+    idealFor: 'Chales, capas, cuellos drapeados y bufandas',
+    defaultWidthPx: 210,
+    imageSrc: '/maniquies/busto-tres-cuartos.webp',
+    badge: 'Seda & Latón',
   },
   {
     id: 'busto-corse',
     name: 'Busto Corsé Victoriano',
-    pose: 'Cintura entallada · Corona filigrana',
+    pose: 'Cintura entallada · Corona de filigrana',
     category: 'bustos',
     idealFor: 'Corsés crochet, corpiños y vestidos de gala',
-    defaultWidthPx: 205,
+    defaultWidthPx: 210,
+    imageSrc: '/maniquies/busto-corse.webp',
+    badge: 'Corona 24k',
   },
   {
     id: 'busto-sastre',
     name: 'Busto Sastre Masculino',
-    pose: 'Hombros estructurados · Pie latón',
+    pose: 'Madera tallada · Líneas doradas y trípode',
     category: 'bustos',
-    idealFor: 'Camisas, chalecos y cárdigans masculinos',
+    idealFor: 'Camisas, chalecos, guayaberas y cárdigans',
     defaultWidthPx: 215,
+    imageSrc: '/maniquies/busto-sastre.webp',
+    badge: 'Roble & Oro',
   },
 
-  // 2. Pasarela Femenina (6)
+  // 2. Pasarela Femenina (5 — Fotografías de estudio cuerpo completo)
   {
     id: 'pasarela-clasica',
     name: 'Pasarela Clásica',
-    pose: 'Contrapposto · Mano en cadera',
+    pose: 'Contrapposto · Mano en cadera y juntas oro',
     category: 'pasarela',
     idealFor: 'Vestidos midi, conjuntos y siluetas de gala',
-    defaultWidthPx: 200,
-  },
-  {
-    id: 'pasarela-desfile',
-    name: 'Paso de Desfile',
-    pose: 'Caminando · Pierna cruzada',
-    category: 'pasarela',
-    idealFor: 'Vestidos largos con caída y flecos',
-    defaultWidthPx: 200,
-  },
-  {
-    id: 'pasarela-perfil',
-    name: 'Perfil Escultural',
-    pose: 'Vista lateral elegante',
-    category: 'pasarela',
-    idealFor: 'Capas, mangas abullonadas y escotes laterales',
-    defaultWidthPx: 190,
-  },
-  {
-    id: 'pasarela-espalda',
-    name: 'Espalda Alta Costura',
-    pose: 'Vista posterior · Línea dorsal oro',
-    category: 'pasarela',
-    idealFor: 'Espaldas descubiertas, lazos y trenzas crochet',
-    defaultWidthPx: 200,
+    defaultWidthPx: 205,
+    imageSrc: '/maniquies/pasarela-clasica.webp',
+    badge: 'Porcelana & Oro',
   },
   {
     id: 'pasarela-danza',
     name: 'Silueta Fluida Editorial',
-    pose: 'Brazo elevado · Movimiento',
+    pose: 'Brazo elevado · Filigrana y juntas 24k',
     category: 'pasarela',
-    idealFor: 'Mangas acampanadas, ponchos y kimonos',
+    idealFor: 'Mangas acampanadas, ponchos, kimonos y flecos',
     defaultWidthPx: 215,
+    imageSrc: '/maniquies/pasarela-danza.webp',
+    badge: 'Editorial 24k',
+  },
+  {
+    id: 'pasarela-perfil',
+    name: 'Perfil Escultural',
+    pose: 'Vista lateral elegante · Costuras doradas',
+    category: 'pasarela',
+    idealFor: 'Capas, mangas abullonadas y caída lateral',
+    defaultWidthPx: 195,
+    imageSrc: '/maniquies/pasarela-perfil.webp',
+    badge: 'Perfil HD',
+  },
+  {
+    id: 'pasarela-espalda',
+    name: 'Espalda Alta Costura',
+    pose: 'Vista posterior · Columna dorsal en oro 24k',
+    category: 'pasarela',
+    idealFor: 'Espaldas descubiertas, lazos y trenzas crochet',
+    defaultWidthPx: 205,
+    imageSrc: '/maniquies/pasarela-espalda.webp',
+    badge: 'Dorsal Oro',
   },
   {
     id: 'pasarela-sentada',
     name: 'Pose Sentada Atelier',
-    pose: 'Sentada sobre taburete dorado',
+    pose: 'Sentada sobre taburete dorado parisino',
     category: 'pasarela',
     idealFor: 'Faldas amplias, mantas y cárdigans largos',
     defaultWidthPx: 215,
+    imageSrc: '/maniquies/pasarela-sentada.webp',
+    badge: 'Taburete 24k',
   },
 
-  // 3. Editorial Masculino (4)
-  {
-    id: 'hombre-clasico',
-    name: 'Porte Clásico Frontal',
-    pose: 'Frontal equilibrado · 8 cabezas',
-    category: 'masculino',
-    idealFor: 'Suéteres, camisas botánicas y pantalones',
-    defaultWidthPx: 210,
-  },
+  // 3. Editorial Masculino (5 — Fotografía madera/oro + 4 vistas 3D esculpidas)
   {
     id: 'hombre-paso',
-    name: 'Paso Editorial ¾',
-    pose: 'Giro relajado · Mano en cadera',
+    name: 'Paso Editorial ¾ Madera & Oro',
+    pose: 'Nogal tallado · Mano en cadera y juntas 24k',
     category: 'masculino',
-    idealFor: 'Cárdigans, sobrecamisas y chalecos',
+    idealFor: 'Cárdigans, sobrecamisas, chalecos y pantalones',
     defaultWidthPx: 210,
+    imageSrc: '/maniquies/hombre-paso.webp',
+    badge: 'Nogal & Oro',
   },
   {
-    id: 'hombre-espalda',
-    name: 'Espalda Sastrería',
-    pose: 'Vista posterior · Hombros firmes',
+    id: 'hombre-3d-frontal',
+    name: 'Escultura Masculina · Frontal',
+    pose: 'Vista frontal 0° · Cuerpo entero tallado',
     category: 'masculino',
-    idealFor: 'Chaquetas patchwork y capuchas',
+    idealFor: 'Suéteres, camisas botánicas y conjuntos completos',
     defaultWidthPx: 210,
+    model3D: { gender: 'male', yawDeg: 0 },
+    badge: 'Estudio 3D',
   },
   {
-    id: 'hombre-perfil',
-    name: 'Perfil Contemporáneo',
-    pose: 'Vista lateral erguida',
+    id: 'hombre-3d-tres-cuartos',
+    name: 'Escultura Masculina · Giro ¾',
+    pose: 'Ángulo editorial 38° · Volumen anatómico',
+    category: 'masculino',
+    idealFor: 'Chaquetas patchwork, enguatadas y abrigos',
+    defaultWidthPx: 210,
+    model3D: { gender: 'male', yawDeg: 38 },
+    badge: 'Estudio 3D',
+  },
+  {
+    id: 'hombre-3d-perfil',
+    name: 'Escultura Masculina · Perfil',
+    pose: 'Vista lateral 90° · Silueta erguida',
     category: 'masculino',
     idealFor: 'Siluetas rectas, cuellos polo y mangas raglán',
-    defaultWidthPx: 195,
+    defaultWidthPx: 200,
+    model3D: { gender: 'male', yawDeg: 90 },
+    badge: 'Estudio 3D',
+  },
+  {
+    id: 'hombre-3d-espalda',
+    name: 'Escultura Masculina · Espalda',
+    pose: 'Vista posterior 180° · Hombros estructurados',
+    category: 'masculino',
+    idealFor: 'Capuchas, espaldas caladas y trenzados',
+    defaultWidthPx: 210,
+    model3D: { gender: 'male', yawDeg: 180 },
+    badge: 'Estudio 3D',
   },
 
-  // 4. Articulados de Madera & Oro (4)
+  // 4. Articulados Clásicos & Escultura 3D Femenina (6)
   {
     id: 'articulado-frontal',
-    name: 'Articulado Clásico 24k',
-    pose: 'Frontal · Esferas doradas en juntas',
+    name: 'Articulado Clásico · Frontal',
+    pose: 'Madera tallada · Brazos articulados y trípode bronce',
     category: 'articulados',
-    idealFor: 'Estudio de proporciones y ajuste de mangas',
+    idealFor: 'Estudio anatómico de torsos, sisas y hombros',
+    defaultWidthPx: 215,
+    imageSrc: '/maniquies/articulado-frontal.webp',
+    badge: 'Clásico Atelier',
+  },
+  {
+    id: 'articulado-espalda',
+    name: 'Articulado Clásico · Espalda',
+    pose: 'Vista posterior tallada · Trípode bronce antiguo',
+    category: 'articulados',
+    idealFor: 'Diseño de espaldas, escotes y costuras dorsales',
+    defaultWidthPx: 215,
+    imageSrc: '/maniquies/articulado-espalda.webp',
+    badge: 'Clásico Atelier',
+  },
+  {
+    id: 'mujer-3d-frontal',
+    name: 'Escultura Femenina · Frontal',
+    pose: 'Vista frontal 0° · Cuerpo entero en madera satinada',
+    category: 'articulados',
+    idealFor: 'Vestidos, enterizos y conjuntos a medida',
     defaultWidthPx: 205,
+    model3D: { gender: 'female', yawDeg: 0 },
+    badge: 'Estudio 3D',
   },
   {
-    id: 'articulado-dinamico',
-    name: 'Articulado en Movimiento',
-    pose: 'Brazo extendido · Paso dinámico',
+    id: 'mujer-3d-tres-cuartos',
+    name: 'Escultura Femenina · Giro ¾',
+    pose: 'Ángulo editorial 38° · Caída natural',
     category: 'articulados',
-    idealFor: 'Prendas holgadas, flecos y vuelo textil',
-    defaultWidthPx: 220,
+    idealFor: 'Chales envolventes, vestidos midi y capas',
+    defaultWidthPx: 205,
+    model3D: { gender: 'female', yawDeg: 38 },
+    badge: 'Estudio 3D',
   },
   {
-    id: 'articulado-medio',
-    name: 'Medio Cuerpo Articulado',
-    pose: 'Torso y brazos móviles sobre pedestal',
+    id: 'mujer-3d-perfil',
+    name: 'Escultura Femenina · Perfil',
+    pose: 'Vista lateral 90° · Curvatura anatómica',
     category: 'articulados',
-    idealFor: 'Mangas detalladas, puños y hombreras',
-    defaultWidthPx: 215,
+    idealFor: 'Faldas con vuelo, mangas y siluetas entalladas',
+    defaultWidthPx: 195,
+    model3D: { gender: 'female', yawDeg: 90 },
+    badge: 'Estudio 3D',
   },
   {
-    id: 'articulado-giro',
-    name: 'Articulado Giro ¾',
-    pose: 'Mirada sobre el hombro · Pose editorial',
+    id: 'mujer-3d-espalda',
+    name: 'Escultura Femenina · Espalda',
+    pose: 'Vista posterior 180° · Proporción completa',
     category: 'articulados',
-    idealFor: 'Bufandas, cuellos altos y capas asimétricas',
-    defaultWidthPx: 210,
-  },
-
-  // 5. Curvy & Plus Couture (3)
-  {
-    id: 'curvy-diosa',
-    name: 'Diosa Curvy Frontal',
-    pose: 'Silueta reloj de arena · Mano en cintura',
-    category: 'curvy',
-    idealFor: 'Vestidos envolventes y tops favorecedores',
-    defaultWidthPx: 215,
-  },
-  {
-    id: 'curvy-pasarela',
-    name: 'Curvy Pasarela ¾',
-    pose: 'Paso elegante tres cuartos',
-    category: 'curvy',
-    idealFor: 'Conjuntos dos piezas y faldas lápiz tejidas',
-    defaultWidthPx: 215,
-  },
-  {
-    id: 'curvy-busto',
-    name: 'Busto Curvy Atelier',
-    pose: 'Escote corazón · Costuras en oro',
-    category: 'curvy',
-    idealFor: 'Bralettes, corsés y blusas a medida',
-    defaultWidthPx: 215,
-  },
-
-  // 6. Infantil & Accesorios (3)
-  {
-    id: 'infantil-clasico',
-    name: 'Maniquí Infantil Atelier',
-    pose: 'Proporción infantil · Trípode dorado',
-    category: 'detalles',
-    idealFor: 'Chambritas, vestiditos y chaquetas de niño',
-    defaultWidthPx: 185,
-  },
-  {
-    id: 'mano-dorada',
-    name: 'Mano Escultural Dorada',
-    pose: 'Mano estilizada con juntas de oro',
-    category: 'detalles',
-    idealFor: 'Guantes, mitones, puños y joyería tejida',
-    defaultWidthPx: 175,
-  },
-  {
-    id: 'cabeza-sombrerero',
-    name: 'Cabeza Sombrerero Imperial',
-    pose: 'Busto perfil ¾ · Base de latón',
-    category: 'detalles',
-    idealFor: 'Gorros, boinas, diademas y cuellos calados',
-    defaultWidthPx: 185,
+    idealFor: 'Vestidos de espalda abierta y capas tejidas',
+    defaultWidthPx: 205,
+    model3D: { gender: 'female', yawDeg: 180 },
+    badge: 'Estudio 3D',
   },
 ];
