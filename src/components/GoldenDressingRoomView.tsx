@@ -200,7 +200,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
   const [dragTargetCardId, setDragTargetCardId] = useState<string | null>(null);
   const [catalogFileDragOver, setCatalogFileDragOver] = useState<boolean>(false);
 
-  // A selected garment takes precedence over the season’s opening look.
+  // Atelier starts cleanly with the underwear base model across all seasons (click any garment to dress him!)
   const [selectedTopId, setSelectedTopId] = useState<string | null>(null);
   const [selectedBottomId, setSelectedBottomId] = useState<string | null>(null);
   const [showClothing, setShowClothing] = useState<boolean>(true);
@@ -1287,7 +1287,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
               sewingPaused={sewingPaused}
               static2DMode={true}
               activePose2D={activePose2D}
-              seasonalModelSrc={WARDROBE_SEASON_BY_ID[activeSeason].doorImage}
               modelScale={modelScale}
               onChangeModelScale={setModelScale}
               onToggleSewingPaused={() => {
