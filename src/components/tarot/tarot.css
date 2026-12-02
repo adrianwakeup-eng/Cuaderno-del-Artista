@@ -654,8 +654,8 @@
 .tarot-reading-room .tarot-heading h1 {
   margin: 0;
   font-size: clamp(1.05rem, 2.1vw, 1.45rem);
-  color: #f8dfa4;
-  text-shadow: 0 2px 12px rgba(10, 6, 3, .9), 0 1px 3px rgba(0, 0, 0, .95);
+  color: #fce4aa;
+  text-shadow: 0 2px 14px rgba(10, 6, 3, 1), 0 1px 4px rgba(0, 0, 0, .98), 0 0 24px rgba(12, 7, 3, .88);
 }
 
 .tarot-reading-room .tarot-heading p {
@@ -818,6 +818,12 @@
   z-index: 3;
   background: none;
   pointer-events: none;
+  outline: none;
+}
+
+.tarot-room-side.tarot-guitar-hover:focus,
+.tarot-room-side.tarot-guitar-hover:focus-visible {
+  outline: none;
 }
 
 .tarot-guitar-hit {
