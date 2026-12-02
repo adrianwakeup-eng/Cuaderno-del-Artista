@@ -6,40 +6,8 @@ interface CrochetTransitionProps {
   onComplete?: () => void;
 }
 
-interface YarnPalette {
-  base: string;
-  highlight: string;
-  shade: string;
-  strand: string;
-}
-
-const YARN_PALETTES: YarnPalette[] = [
-  { base: '#f0dec0', highlight: '#fff8e8', shade: '#a78c62', strand: '#7d623b' }, // Crema marfil
-  { base: '#c25b39', highlight: '#f29f7e', shade: '#742d17', strand: '#541e0e' }, // Terracota
-  { base: '#6f875e', highlight: '#b1c79d', shade: '#3c4f30', strand: '#283720' }, // Verde salvia
-  { base: '#e2a93b', highlight: '#ffe296', shade: '#8d5b10', strand: '#643d07' }, // Oro miel
-  { base: '#8c2838', highlight: '#d46b7b', shade: '#4c111b', strand: '#350a11' }, // Burdeos vino
-  { base: '#315075', highlight: '#769cc9', shade: '#172a42', strand: '#0e1b2c' }, // Azul prusia
-  { base: '#d9994a', highlight: '#ffd59c', shade: '#88531b', strand: '#60380e' }, // Ocre canela
-  { base: '#c68387', highlight: '#f5c2c5', shade: '#7a4448', strand: '#592e31' }, // Rosa antiguo
-];
-
-interface YarnBallParticle {
-  palette: YarnPalette;
-  radius: number;
-  delay: number;
-  vx: number;
-  vy: number;
-  gravity: number;
-  spin: number;
-  initialAngle: number;
-  tailSeed: number;
-  swirlAngle: number;
-  swirlSpeed: number;
-}
-
-interface RibbonThread {
-  color: string;
+interface LightFilament {
+  coreColor: string;
   glowColor: string;
   width: number;
   delay: number;
@@ -49,15 +17,41 @@ interface RibbonThread {
   waveAmp: number;
   phase: number;
   curl: number;
+  pearlOffset: number;
 }
 
-interface GoldenSpark {
+interface MagicButterfly {
+  delay: number;
+  angle: number;
+  speed: number;
+  size: number;
+  flapSpeed: number;
+  flapPhase: number;
+  swayFreq: number;
+  swayAmp: number;
+  hue: 'gold' | 'ivory' | 'rose' | 'champagne';
+  driftY: number;
+}
+
+interface CelestialSpark {
   delay: number;
   angle: number;
   speed: number;
   size: number;
   twinklePhase: number;
+  twinkleSpeed: number;
   driftY: number;
+  kind: 'star' | 'bokeh' | 'dust';
+  warmth: number;
+}
+
+interface VolumetricRay {
+  angle: number;
+  width: number;
+  lengthFactor: number;
+  rotSpeed: number;
+  alpha: number;
+  phase: number;
 }
 
 function clamp01(v: number): number {
@@ -74,120 +68,219 @@ function easeInOutQuart(t: number): number {
   return u < 0.5 ? 8 * u * u * u * u : 1 - Math.pow(-2 * u + 2, 4) / 2;
 }
 
+function easeOutExpo(t: number): number {
+  const u = clamp01(t);
+  return u >= 1 ? 1 : 1 - Math.pow(2, -10 * u);
+}
+
 /**
- * Draws a richly shaded wound yarn ball (bola de estambre) with wrapped strand grooves,
- * specular glow, and realistic soft shadow.
+ * Draws a luminous 4-point celestial star with soft radial halo.
  */
-function drawYarnBall(
+function drawFourPointStar(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  r: number,
+  size: number,
+  alpha: number,
   rot: number,
-  pal: YarnPalette,
-  alpha: number
+  warmTint: string
 ) {
-  if (r <= 1 || alpha <= 0.01) return;
+  if (alpha <= 0.01 || size <= 0.5) return;
   ctx.save();
-  ctx.globalAlpha = alpha;
   ctx.translate(x, y);
-
-  // Soft cast shadow behind ball
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(r * 0.14, r * 0.2, r * 1.02, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(18, 9, 4, 0.36)';
-  ctx.fill();
-  ctx.restore();
-
   ctx.rotate(rot);
 
-  // Clip to sphere
+  // Soft outer halo
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 3.1);
+  halo.addColorStop(0, `rgba(255, 249, 224, ${alpha * 0.72})`);
+  halo.addColorStop(0.35, warmTint.replace('ALPHA', (alpha * 0.36).toFixed(3)));
+  halo.addColorStop(1, 'rgba(255, 220, 130, 0)');
+  ctx.fillStyle = halo;
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.arc(0, 0, size * 3.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sharp 4-point diamond flare
+  ctx.fillStyle = `rgba(255, 252, 238, ${alpha})`;
+  ctx.beginPath();
+  const inner = size * 0.22;
+  const outer = size * 1.45;
+  ctx.moveTo(0, -outer);
+  ctx.quadraticCurveTo(inner * 0.5, -inner * 0.5, outer, 0);
+  ctx.quadraticCurveTo(inner * 0.5, inner * 0.5, 0, outer);
+  ctx.quadraticCurveTo(-inner * 0.5, inner * 0.5, -outer, 0);
+  ctx.quadraticCurveTo(-inner * 0.5, -inner * 0.5, 0, -outer);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draws a delicate luminous golden-lace butterfly fluttering out of the opening pages.
+ */
+function drawLuminousButterfly(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  heading: number,
+  flap: number,
+  alpha: number,
+  hue: MagicButterfly['hue']
+) {
+  if (alpha <= 0.01 || size <= 1) return;
+  const wingSpread = 0.28 + Math.abs(Math.sin(flap)) * 0.72;
+
+  const palette =
+    hue === 'ivory'
+      ? { inner: '255, 251, 236', edge: '245, 214, 152' }
+      : hue === 'rose'
+        ? { inner: '255, 232, 220', edge: '240, 174, 146' }
+        : hue === 'champagne'
+          ? { inner: '255, 245, 210', edge: '238, 194, 108' }
+          : { inner: '255, 244, 194', edge: '246, 186, 72' };
+
   ctx.save();
-  ctx.clip();
+  ctx.translate(x, y);
+  ctx.rotate(heading + Math.PI / 2);
 
-  // Base spherical gradient
-  const grad = ctx.createRadialGradient(-r * 0.32, -r * 0.34, r * 0.1, 0, 0, r * 1.15);
-  grad.addColorStop(0, pal.highlight);
-  grad.addColorStop(0.45, pal.base);
-  grad.addColorStop(1, pal.shade);
-  ctx.fillStyle = grad;
-  ctx.fillRect(-r, -r, r * 2, r * 2);
+  // Ethereal wing aura
+  const aura = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 1.9);
+  aura.addColorStop(0, `rgba(${palette.inner}, ${alpha * 0.55})`);
+  aura.addColorStop(0.5, `rgba(${palette.edge}, ${alpha * 0.22})`);
+  aura.addColorStop(1, `rgba(${palette.edge}, 0)`);
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 1.9, 0, Math.PI * 2);
+  ctx.fill();
 
-  // Wound yarn strand bundle 1 (diagonal curves)
+  // Symmetric left & right translucent filigree wings
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side * wingSpread, 1);
+
+    // Upper wing
+    const upperGrad = ctx.createRadialGradient(size * 0.35, -size * 0.25, 0, size * 0.5, -size * 0.2, size * 1.15);
+    upperGrad.addColorStop(0, `rgba(${palette.inner}, ${alpha * 0.92})`);
+    upperGrad.addColorStop(0.6, `rgba(${palette.edge}, ${alpha * 0.62})`);
+    upperGrad.addColorStop(1, `rgba(${palette.edge}, ${alpha * 0.14})`);
+
+    ctx.beginPath();
+    ctx.moveTo(0, -size * 0.08);
+    ctx.bezierCurveTo(size * 0.55, -size * 0.98, size * 1.25, -size * 0.65, size * 0.98, -size * 0.02);
+    ctx.bezierCurveTo(size * 0.72, size * 0.22, size * 0.28, size * 0.14, 0, size * 0.06);
+    ctx.closePath();
+    ctx.fillStyle = upperGrad;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(255, 250, 228, ${alpha * 0.75})`;
+    ctx.lineWidth = Math.max(0.7, size * 0.055);
+    ctx.stroke();
+
+    // Lower wing
+    ctx.beginPath();
+    ctx.moveTo(0, size * 0.05);
+    ctx.bezierCurveTo(size * 0.62, size * 0.12, size * 0.84, size * 0.68, size * 0.36, size * 0.86);
+    ctx.bezierCurveTo(size * 0.12, size * 0.92, size * 0.02, size * 0.52, 0, size * 0.24);
+    ctx.closePath();
+    ctx.fillStyle = upperGrad;
+    ctx.fill();
+    ctx.stroke();
+
+    // Delicate golden filigree dot on wing
+    ctx.beginPath();
+    ctx.arc(size * 0.52, -size * 0.26, Math.max(0.9, size * 0.08), 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 254, 244, ${alpha * 0.9})`;
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // Luminous body thread
+  ctx.beginPath();
+  ctx.moveTo(0, -size * 0.32);
+  ctx.lineTo(0, size * 0.36);
+  ctx.strokeStyle = `rgba(255, 250, 225, ${alpha * 0.95})`;
+  ctx.lineWidth = Math.max(1, size * 0.09);
   ctx.lineCap = 'round';
-  for (let i = -3; i <= 3; i++) {
-    const off = i * (r * 0.25);
-    ctx.beginPath();
-    ctx.moveTo(-r * 1.1, off - r * 0.45);
-    ctx.bezierCurveTo(-r * 0.3, off - r * 0.15, r * 0.3, off + r * 0.25, r * 1.1, off + r * 0.5);
-    ctx.strokeStyle = pal.strand;
-    ctx.globalAlpha = alpha * 0.48;
-    ctx.lineWidth = Math.max(1.2, r * 0.11);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(-r * 1.1, off - r * 0.45 - r * 0.06);
-    ctx.bezierCurveTo(
-      -r * 0.3,
-      off - r * 0.15 - r * 0.06,
-      r * 0.3,
-      off + r * 0.25 - r * 0.06,
-      r * 1.1,
-      off + r * 0.5 - r * 0.06
-    );
-    ctx.strokeStyle = pal.highlight;
-    ctx.globalAlpha = alpha * 0.32;
-    ctx.lineWidth = Math.max(0.8, r * 0.055);
-    ctx.stroke();
-  }
-
-  // Wound yarn strand bundle 2 (crossing wrap)
-  for (let i = -2; i <= 2; i++) {
-    const off = i * (r * 0.3);
-    ctx.beginPath();
-    ctx.moveTo(off - r * 0.4, -r * 1.1);
-    ctx.bezierCurveTo(off + r * 0.1, -r * 0.25, off - r * 0.15, r * 0.35, off + r * 0.45, r * 1.1);
-    ctx.strokeStyle = pal.strand;
-    ctx.globalAlpha = alpha * 0.44;
-    ctx.lineWidth = Math.max(1.1, r * 0.1);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(off - r * 0.4 + r * 0.05, -r * 1.1);
-    ctx.bezierCurveTo(
-      off + r * 0.1 + r * 0.05,
-      -r * 0.25,
-      off - r * 0.15 + r * 0.05,
-      r * 0.35,
-      off + r * 0.45 + r * 0.05,
-      r * 1.1
-    );
-    ctx.strokeStyle = pal.highlight;
-    ctx.globalAlpha = alpha * 0.28;
-    ctx.lineWidth = Math.max(0.7, r * 0.05);
-    ctx.stroke();
-  }
-
-  // Warm rim lighting overlay
-  const rimGrad = ctx.createRadialGradient(-r * 0.28, -r * 0.32, r * 0.05, 0, 0, r);
-  rimGrad.addColorStop(0, 'rgba(255, 248, 224, 0.35)');
-  rimGrad.addColorStop(0.55, 'rgba(255, 248, 224, 0)');
-  rimGrad.addColorStop(1, 'rgba(24, 11, 4, 0.42)');
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = rimGrad;
-  ctx.fillRect(-r, -r, r * 2, r * 2);
+  ctx.stroke();
 
   ctx.restore();
+}
 
-  // Crisp subtle golden edge highlight
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(255, 236, 194, 0.45)';
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
+/**
+ * Draws an intricate unfolding 12-petal sacred golden crochet-lace mandala in pure light.
+ */
+function drawSacredGoldenMandala(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  rotation: number,
+  alpha: number,
+  unfold: number
+) {
+  if (alpha <= 0.01 || radius <= 4) return;
+  const petals = 12;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rotation);
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Inner concentric golden lace rings
+  const ringRatios = [0.24, 0.48, 0.72, 0.94, 1.04];
+  ringRatios.forEach((ratio, idx) => {
+    const r = radius * ratio * (0.65 + 0.35 * unfold);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, 226, 152, ${alpha * (idx === 3 ? 0.72 : 0.42)})`;
+    ctx.lineWidth = idx === 3 ? 1.8 : 1.1;
+    if (idx === 1 || idx === 4) {
+      ctx.setLineDash([4, 7]);
+    } else {
+      ctx.setLineDash([]);
+    }
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  // 12-fold luminous crochet-lace petals & picot arches
+  for (let i = 0; i < petals; i++) {
+    const ang = (i / petals) * Math.PI * 2;
+    ctx.save();
+    ctx.rotate(ang);
+
+    const pLen = radius * (0.58 + 0.38 * unfold);
+    const pWid = radius * 0.16 * (0.5 + 0.5 * unfold);
+
+    // Outer lotus-lace arch
+    ctx.beginPath();
+    ctx.moveTo(0, -radius * 0.18);
+    ctx.bezierCurveTo(pWid, -pLen * 0.48, pWid * 0.9, -pLen * 0.88, 0, -pLen);
+    ctx.bezierCurveTo(-pWid * 0.9, -pLen * 0.88, -pWid, -pLen * 0.48, 0, -radius * 0.18);
+    ctx.strokeStyle = `rgba(255, 236, 178, ${alpha * 0.62})`;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    // Inner delicate diamond stitch
+    ctx.beginPath();
+    ctx.moveTo(0, -radius * 0.24);
+    ctx.lineTo(pWid * 0.42, -pLen * 0.52);
+    ctx.lineTo(0, -pLen * 0.78);
+    ctx.lineTo(-pWid * 0.42, -pLen * 0.52);
+    ctx.closePath();
+    ctx.strokeStyle = `rgba(255, 248, 224, ${alpha * 0.42})`;
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // Glowing pearl picot at each petal crown
+    ctx.beginPath();
+    ctx.arc(0, -pLen * 1.03, Math.max(1.5, radius * 0.017), 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 250, 232, ${alpha * 0.9})`;
+    ctx.fill();
+
+    ctx.restore();
+  }
 
   ctx.restore();
 }
@@ -229,56 +322,86 @@ export const CrochetTransition: React.FC<CrochetTransitionProps> = ({
 
     const maxDim = Math.hypot(width, height);
 
-    // 18 lively yarn balls bursting out from the opening leather book!
-    const yarnBalls: YarnBallParticle[] = Array.from({ length: 18 }, (_, i) => {
-      const spreadAngle =
-        ((i / 18) * Math.PI * 1.92 - Math.PI * 0.96) + (i % 2 === 0 ? 0.14 : -0.14);
-      const speed = maxDim * (0.28 + (i % 5) * 0.085);
-      return {
-        palette: YARN_PALETTES[i % YARN_PALETTES.length],
-        radius: Math.max(16, Math.min(38, width * 0.022)) * (0.72 + (i % 4) * 0.18),
-        delay: (i % 6) * 0.045,
-        vx: Math.cos(spreadAngle) * speed * (i % 3 === 0 ? -0.95 : 0.85) - width * 0.14,
-        vy: Math.sin(spreadAngle) * speed * 0.72 - height * 0.22,
-        gravity: height * 0.34,
-        spin: (i % 2 === 0 ? 1 : -1) * (3.2 + (i % 4) * 1.15),
-        initialAngle: i * 0.9,
-        tailSeed: i * 1.37,
-        swirlAngle: (i / 18) * Math.PI * 2,
-        swirlSpeed: (i % 2 === 0 ? 1 : -1) * 1.9,
-      };
-    });
-
-    // 26 sweeping multi-colored crochet threads unfurling out of the book
-    const threads: RibbonThread[] = Array.from({ length: 26 }, (_, i) => {
-      const pal = YARN_PALETTES[i % YARN_PALETTES.length];
-      const angle = (i / 26) * Math.PI * 2 - Math.PI * 0.55;
-      return {
-        color: i % 3 === 0 ? pal.highlight : pal.base,
-        glowColor: pal.highlight,
-        width: 2.2 + (i % 4) * 1.05,
-        delay: (i % 7) * 0.032,
-        angle,
-        reach: maxDim * (0.48 + (i % 4) * 0.14),
-        waveFreq: 2.8 + (i % 3) * 1.2,
-        waveAmp: 18 + (i % 5) * 9,
-        phase: i * 0.75,
-        curl: (i % 2 === 0 ? 1 : -1) * (0.55 + (i % 4) * 0.22),
-      };
-    });
-
-    // 48 shimmering golden dust sparks bursting from the book pages
-    const sparks: GoldenSpark[] = Array.from({ length: 48 }, (_, i) => ({
-      delay: (i % 8) * 0.035,
-      angle: (i / 48) * Math.PI * 2 + (i % 3) * 0.15,
-      speed: maxDim * (0.18 + (i % 6) * 0.09),
-      size: 1.8 + (i % 4) * 1.1,
-      twinklePhase: i * 1.1,
-      driftY: -height * (0.06 + (i % 3) * 0.04),
+    // 14 volumetric golden sunbeams rotating gently out of the opening book
+    const rays: VolumetricRay[] = Array.from({ length: 14 }, (_, i) => ({
+      angle: (i / 14) * Math.PI * 2 + (i % 2 === 0 ? 0.08 : -0.05),
+      width: 0.055 + (i % 4) * 0.028,
+      lengthFactor: 0.42 + (i % 3) * 0.16,
+      rotSpeed: (i % 2 === 0 ? 1 : -1) * (0.14 + (i % 4) * 0.04),
+      alpha: 0.16 + (i % 3) * 0.06,
+      phase: i * 0.9,
     }));
 
-    const TOTAL_DURATION = 2.15; // seconds
-    const MIDPOINT_TIME = 1.12; // switch cover -> open notebook right behind peak golden veil!
+    // 22 luminous liquid-gold & champagne silk aurora filaments spiraling out of the pages
+    const filamentColors = [
+      { core: '#fff9e6', glow: 'rgba(255, 214, 114, 0.55)' }, // Oro solar
+      { core: '#fff3d6', glow: 'rgba(244, 184, 96, 0.48)' },  // Champán cálido
+      { core: '#ffe9d2', glow: 'rgba(232, 148, 112, 0.42)' }, // Rosa dorado
+      { core: '#f6ffea', glow: 'rgba(196, 224, 162, 0.34)' }, // Salvia luz
+      { core: '#ffffff', glow: 'rgba(255, 232, 168, 0.52)' }, // Perla marfil
+    ];
+    const filaments: LightFilament[] = Array.from({ length: 22 }, (_, i) => {
+      const col = filamentColors[i % filamentColors.length];
+      return {
+        coreColor: col.core,
+        glowColor: col.glow,
+        width: 1.4 + (i % 4) * 0.75,
+        delay: (i % 7) * 0.032,
+        angle: (i / 22) * Math.PI * 2 - Math.PI * 0.4,
+        reach: maxDim * (0.44 + (i % 4) * 0.12),
+        waveFreq: 2.2 + (i % 3) * 0.95,
+        waveAmp: 20 + (i % 5) * 10,
+        phase: i * 0.82,
+        curl: (i % 2 === 0 ? 1 : -1) * (0.58 + (i % 4) * 0.18),
+        pearlOffset: (i * 0.19) % 1,
+      };
+    });
+
+    // 16 graceful luminous golden-lace butterflies fluttering from the book pages
+    const butterflyHues: MagicButterfly['hue'][] = ['gold', 'ivory', 'champagne', 'rose'];
+    const butterflies: MagicButterfly[] = Array.from({ length: 16 }, (_, i) => {
+      const angle = ((i / 16) * Math.PI * 1.85 - Math.PI * 0.92) + (i % 2 === 0 ? 0.12 : -0.1);
+      return {
+        delay: 0.08 + (i % 8) * 0.055,
+        angle,
+        speed: maxDim * (0.2 + (i % 5) * 0.062),
+        size: Math.max(10, Math.min(22, width * 0.0135)) * (0.72 + (i % 4) * 0.18),
+        flapSpeed: 11 + (i % 5) * 2.2,
+        flapPhase: i * 1.4,
+        swayFreq: 2.6 + (i % 3) * 0.9,
+        swayAmp: 16 + (i % 4) * 8,
+        hue: butterflyHues[i % butterflyHues.length],
+        driftY: -height * (0.1 + (i % 4) * 0.045),
+      };
+    });
+
+    // 140 multi-depth celestial stars, soft bokeh orbs, and fairy stardust
+    const sparks: CelestialSpark[] = Array.from({ length: 140 }, (_, i) => {
+      const kind: CelestialSpark['kind'] =
+        i < 28 ? 'star' : i < 58 ? 'bokeh' : 'dust';
+      return {
+        delay: (i % 12) * 0.032,
+        angle: (i / 140) * Math.PI * 2 + ((i * 1.6180339) % 0.45),
+        speed:
+          kind === 'bokeh'
+            ? maxDim * (0.14 + (i % 5) * 0.065)
+            : maxDim * (0.18 + (i % 7) * 0.085),
+        size:
+          kind === 'bokeh'
+            ? 8 + (i % 5) * 6.5
+            : kind === 'star'
+              ? 3.2 + (i % 4) * 2.1
+              : 1.1 + (i % 4) * 0.75,
+        twinklePhase: i * 0.97,
+        twinkleSpeed: 6 + (i % 5) * 2.4,
+        driftY: -height * (0.04 + (i % 5) * 0.032),
+        kind,
+        warmth: (i % 4) / 3,
+      };
+    });
+
+    const TOTAL_DURATION = 2.35; // seconds
+    const MIDPOINT_TIME = 1.14; // switch cover -> open notebook right at peak golden radiance!
     let midpointFired = false;
     let rafId = 0;
     const startTime = performance.now();
@@ -294,77 +417,94 @@ export const CrochetTransition: React.FC<CrochetTransitionProps> = ({
       ctx.clearRect(0, 0, width, height);
 
       // Origin starts right at the embossed leather book opening (x≈70%, y≈52%)
-      // and glides smoothly to screen center (50%, 50%) as the notebook opens!
-      const centerGlide = easeInOutQuart(clamp01((t - 0.15) / 0.95));
+      // and glides gracefully to screen center (50%, 50%) as the portal blooms.
+      const centerGlide = easeInOutQuart(clamp01((t - 0.1) / 0.95));
       const originX = width * (0.7 - 0.2 * centerGlide);
       const originY = height * (0.52 - 0.02 * centerGlide);
 
-      // Phase timings:
-      // 0.00 -> 1.12: Golden warm veil rises + yarn balls & threads erupt from the book
-      // 1.12 -> 2.15: Luminous iris portal opens from center to unveil the open notebook!
-      const veilIn = easeOutCubic(clamp01((t - 0.18) / 0.85));
-      const revealP = easeInOutQuart(clamp01((t - 1.16) / 0.92));
+      const veilIn = easeOutCubic(clamp01((t - 0.14) / 0.86));
+      const revealP = easeInOutQuart(clamp01((t - 1.16) / 0.96));
 
-      // 1. Warm Atelier Curtain Veil (with circular iris reveal during Phase 3!)
-      if (veilIn > 0.005 && revealP < 0.995) {
+      // 1. Candlelit Enchanted Atelier Veil with Blooming Golden-Lace Portal Reveal
+      if (veilIn > 0.004 && revealP < 0.996) {
         ctx.save();
 
-        // Rich espresso-and-gold parchment veil that sweeps in smoothly
-        const veilAlpha = veilIn * (1 - revealP * 0.35);
+        const veilAlpha = veilIn * (1 - revealP * 0.28);
         const bgGrad = ctx.createRadialGradient(
           originX,
           originY,
-          maxDim * 0.04,
+          maxDim * 0.02,
           originX,
           originY,
-          maxDim * 0.82
+          maxDim * 0.86
         );
-        bgGrad.addColorStop(0, `rgba(92, 54, 24, ${veilAlpha * 0.94})`);
-        bgGrad.addColorStop(0.45, `rgba(48, 26, 13, ${veilAlpha * 0.96})`);
-        bgGrad.addColorStop(1, `rgba(22, 12, 6, ${veilAlpha * 0.98})`);
+        bgGrad.addColorStop(0, `rgba(176, 118, 46, ${veilAlpha * 0.9})`);
+        bgGrad.addColorStop(0.28, `rgba(92, 52, 20, ${veilAlpha * 0.95})`);
+        bgGrad.addColorStop(0.68, `rgba(38, 20, 10, ${veilAlpha * 0.97})`);
+        bgGrad.addColorStop(1, `rgba(16, 8, 4, ${veilAlpha * 0.99})`);
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, width, height);
 
-        // During Phase 3 (t > 1.16), cut a luminous expanding circular iris from center
-        // so the real open Cuaderno del Artista blooms directly through the yarn curtain!
+        // Phase 3 (t > 1.16): Luminous feathered portal expands from center to unveil the open notebook
         if (revealP > 0.001) {
-          const irisRadius = revealP * maxDim * 0.78;
+          const portalRadius = revealP * maxDim * 0.82;
+          const feather = Math.max(70, maxDim * 0.11);
           ctx.globalCompositeOperation = 'destination-out';
-          const irisGrad = ctx.createRadialGradient(
+          const portalGrad = ctx.createRadialGradient(
             width * 0.5,
             height * 0.5,
-            Math.max(0, irisRadius - 95),
+            Math.max(0, portalRadius - feather),
             width * 0.5,
             height * 0.5,
-            irisRadius + 24
+            portalRadius + 28
           );
-          irisGrad.addColorStop(0, 'rgba(0,0,0,1)');
-          irisGrad.addColorStop(0.75, 'rgba(0,0,0,0.92)');
-          irisGrad.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = irisGrad;
+          portalGrad.addColorStop(0, 'rgba(0,0,0,1)');
+          portalGrad.addColorStop(0.72, 'rgba(0,0,0,0.94)');
+          portalGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = portalGrad;
           ctx.beginPath();
-          ctx.arc(width * 0.5, height * 0.5, irisRadius + 24, 0, Math.PI * 2);
+          ctx.arc(width * 0.5, height * 0.5, portalRadius + 28, 0, Math.PI * 2);
           ctx.fill();
           ctx.globalCompositeOperation = 'source-over';
 
-          // Delicate glowing crochet-lace ring framing the expanding iris portal
-          const ringAlpha = (1 - revealP) * 0.85;
-          if (ringAlpha > 0.02) {
+          // Radiant golden-filigree halo framing the opening portal edge
+          const rimAlpha = Math.sin(clamp01(1 - revealP) * Math.PI * 0.5) * 0.92;
+          if (rimAlpha > 0.02) {
             ctx.save();
-            ctx.translate(width * 0.5, height * 0.5);
-            ctx.rotate(revealP * 0.8);
+            ctx.globalCompositeOperation = 'lighter';
+            const rimGlow = ctx.createRadialGradient(
+              width * 0.5,
+              height * 0.5,
+              Math.max(0, portalRadius - 26),
+              width * 0.5,
+              height * 0.5,
+              portalRadius + 38
+            );
+            rimGlow.addColorStop(0, 'rgba(255, 232, 164, 0)');
+            rimGlow.addColorStop(0.45, `rgba(255, 224, 138, ${rimAlpha * 0.58})`);
+            rimGlow.addColorStop(0.65, `rgba(255, 249, 222, ${rimAlpha * 0.42})`);
+            rimGlow.addColorStop(1, 'rgba(244, 182, 74, 0)');
+            ctx.fillStyle = rimGlow;
             ctx.beginPath();
-            ctx.arc(0, 0, Math.max(8, irisRadius), 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(250, 214, 138, ${ringAlpha})`;
-            ctx.lineWidth = 3.2;
-            ctx.setLineDash([12, 8]);
+            ctx.arc(width * 0.5, height * 0.5, portalRadius + 38, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Delicate double rotating golden lace circles
+            ctx.translate(width * 0.5, height * 0.5);
+            ctx.rotate(revealP * 0.72);
+            ctx.beginPath();
+            ctx.arc(0, 0, Math.max(8, portalRadius), 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(255, 232, 168, ${rimAlpha * 0.82})`;
+            ctx.lineWidth = 2.4;
+            ctx.setLineDash([10, 8, 2, 8]);
             ctx.stroke();
 
+            ctx.rotate(-revealP * 1.3);
             ctx.beginPath();
-            ctx.arc(0, 0, Math.max(4, irisRadius + 12), 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(255, 240, 200, ${ringAlpha * 0.55})`;
-            ctx.lineWidth = 1.5;
-            ctx.setLineDash([4, 10]);
+            ctx.arc(0, 0, Math.max(6, portalRadius + 14), 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(255, 246, 214, ${rimAlpha * 0.5})`;
+            ctx.lineWidth = 1.25;
+            ctx.setLineDash([3, 11]);
             ctx.stroke();
             ctx.restore();
           }
@@ -373,192 +513,238 @@ export const CrochetTransition: React.FC<CrochetTransitionProps> = ({
         ctx.restore();
       }
 
-      // 2. Warm Golden Light Burst erupting right out of the opening book pages
+      // 2. Volumetric Golden Sunbeams (God-Rays) radiating from the opening book
+      const rayEnv =
+        t < 0.75
+          ? easeOutCubic(t / 0.55)
+          : Math.max(0, 1 - (t - 0.75) / 0.92);
+      if (rayEnv > 0.01) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(originX, originY);
+        for (const ray of rays) {
+          const ang = ray.angle + t * ray.rotSpeed;
+          const pulse = 0.78 + 0.22 * Math.sin(t * 4.2 + ray.phase);
+          const len = maxDim * ray.lengthFactor * (0.45 + 0.55 * easeOutCubic(t / 0.9));
+          const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, len);
+          grad.addColorStop(0, `rgba(255, 248, 218, ${ray.alpha * rayEnv * pulse * 1.45})`);
+          grad.addColorStop(0.42, `rgba(248, 198, 102, ${ray.alpha * rayEnv * pulse * 0.75})`);
+          grad.addColorStop(1, 'rgba(244, 178, 72, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, len, ang - ray.width, ang + ray.width);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 3. Unfolding Sacred Golden Crochet-Lace Mandala in Pure Light
+      const mandalaIn = easeOutExpo(clamp01((t - 0.08) / 0.85));
+      const mandalaOut = 1 - easeOutCubic(clamp01((t - 1.02) / 0.75));
+      const mandalaAlpha = mandalaIn * mandalaOut;
+      if (mandalaAlpha > 0.01) {
+        const mandalaR = Math.min(width, height) * (0.12 + 0.34 * easeOutCubic(clamp01(t / 1.35)));
+        drawSacredGoldenMandala(
+          ctx,
+          originX,
+          originY,
+          mandalaR,
+          t * 0.42,
+          mandalaAlpha * 0.88,
+          mandalaIn
+        );
+      }
+
+      // 4. Radiant Solar Core Flash right at book opening & midpoint handoff
       const burstGlow =
-        t < 0.7
+        t < 0.72
           ? easeOutCubic(t / 0.45)
-          : Math.max(0, 1 - (t - 0.7) / 0.85);
+          : Math.max(0, 1 - (t - 0.72) / 0.92);
       if (burstGlow > 0.01) {
-        const glowR = maxDim * (0.14 + easeOutCubic(clamp01(t / 1.1)) * 0.36);
-        const burstGrad = ctx.createRadialGradient(originX, originY, 4, originX, originY, glowR);
-        burstGrad.addColorStop(0, `rgba(255, 244, 208, ${burstGlow * 0.85})`);
-        burstGrad.addColorStop(0.35, `rgba(244, 194, 98, ${burstGlow * 0.46})`);
-        burstGrad.addColorStop(1, 'rgba(244, 194, 98, 0)');
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const glowR = maxDim * (0.13 + easeOutCubic(clamp01(t / 1.15)) * 0.34);
+        const burstGrad = ctx.createRadialGradient(originX, originY, 2, originX, originY, glowR);
+        burstGrad.addColorStop(0, `rgba(255, 252, 234, ${burstGlow * 0.92})`);
+        burstGrad.addColorStop(0.24, `rgba(255, 224, 140, ${burstGlow * 0.56})`);
+        burstGrad.addColorStop(0.58, `rgba(235, 168, 72, ${burstGlow * 0.22})`);
+        burstGrad.addColorStop(1, 'rgba(235, 168, 72, 0)');
         ctx.fillStyle = burstGrad;
         ctx.beginPath();
         ctx.arc(originX, originY, glowR, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
 
-      // 3. Flowing Unfurling Crochet Threads (hilos) erupting & swirling across screen
-      const threadFadeOut = 1 - easeOutCubic(clamp01((t - 1.38) / 0.72));
-      if (threadFadeOut > 0.01) {
-        for (const th of threads) {
-          const lt = t - th.delay;
+      // 5. Spiraling Liquid-Gold & Champagne Silk Light Filaments
+      const filamentFadeOut = 1 - easeOutCubic(clamp01((t - 1.35) / 0.88));
+      if (filamentFadeOut > 0.01) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const fil of filaments) {
+          const lt = t - fil.delay;
           if (lt <= 0) continue;
 
-          const grow = easeOutCubic(clamp01(lt / 0.92));
-          const sweep = easeInOutQuart(clamp01((lt - 0.88) / 1.05));
-          const baseAngle = th.angle + th.curl * grow * 0.75 + sweep * th.curl * 0.45;
-          const startDist = sweep * maxDim * 0.36;
-          const endDist = startDist + grow * th.reach;
+          const grow = easeOutCubic(clamp01(lt / 0.95));
+          const sweep = easeInOutQuart(clamp01((lt - 0.86) / 1.15));
+          const baseAngle = fil.angle + fil.curl * grow * 0.88 + sweep * fil.curl * 0.55;
+          const startDist = sweep * maxDim * 0.38;
+          const endDist = startDist + grow * fil.reach;
+          const alpha = Math.min(1, grow * 1.35) * filamentFadeOut;
+          if (alpha <= 0.01) continue;
 
-          const steps = 22;
-          ctx.save();
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.globalAlpha = Math.min(1, grow * 1.4) * threadFadeOut;
+          const steps = 24;
+          let pearlX = originX;
+          let pearlY = originY;
+          const pearlStep = Math.round(steps * clamp01(0.3 + fil.pearlOffset * 0.65));
 
-          // Subtle soft golden glow under each yarn thread
           ctx.beginPath();
           for (let s = 0; s <= steps; s++) {
             const frac = s / steps;
             const dist = startDist + (endDist - startDist) * frac;
-            const swirl = baseAngle + Math.sin(frac * Math.PI * 1.6 + th.phase) * 0.24 * th.curl;
+            const swirl = baseAngle + Math.sin(frac * Math.PI * 1.75 + fil.phase) * 0.28 * fil.curl;
             const wave =
-              Math.sin(frac * th.waveFreq * Math.PI - lt * 6.5 + th.phase) *
-              th.waveAmp *
+              Math.sin(frac * fil.waveFreq * Math.PI - lt * 5.8 + fil.phase) *
+              fil.waveAmp *
               Math.sin(frac * Math.PI);
             const px = originX + Math.cos(swirl) * dist - Math.sin(swirl) * wave;
             const py = originY + Math.sin(swirl) * dist + Math.cos(swirl) * wave;
             if (s === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
+            if (s === pearlStep) {
+              pearlX = px;
+              pearlY = py;
+            }
           }
 
-          // Shadow strand
-          ctx.strokeStyle = 'rgba(20, 10, 4, 0.35)';
-          ctx.lineWidth = th.width + 2.2;
-          ctx.stroke();
-
-          // Main colored yarn strand
-          ctx.strokeStyle = th.color;
-          ctx.lineWidth = th.width;
-          ctx.stroke();
-
-          // Twisted ply dashed highlight along the yarn thread!
-          ctx.strokeStyle = th.glowColor;
-          ctx.globalAlpha = Math.min(1, grow * 1.4) * threadFadeOut * 0.55;
-          ctx.lineWidth = Math.max(1, th.width * 0.42);
-          ctx.setLineDash([5, 6]);
-          ctx.lineDashOffset = -lt * 42;
-          ctx.stroke();
-
-          ctx.restore();
-        }
-      }
-
-      // 4. Shaded Yarn Balls (bolas de estambre) bursting out of the book with trailing yarn tails!
-      const ballFadeOut = 1 - easeOutCubic(clamp01((t - 1.45) / 0.65));
-      if (ballFadeOut > 0.01) {
-        for (const ball of yarnBalls) {
-          const lt = t - ball.delay;
-          if (lt <= 0) continue;
-
-          const popIn = easeOutCubic(clamp01(lt / 0.26));
-          const flightT = lt;
-          // Push balls outward smoothly during the reveal phase so they sweep off the edges!
-          const pushOut = easeInOutQuart(clamp01((t - 1.05) / 0.95));
-
-          const bx =
-            originX +
-            ball.vx * flightT * 0.72 +
-            Math.cos(ball.swirlAngle + lt * ball.swirlSpeed) * (35 + pushOut * maxDim * 0.32);
-          const by =
-            originY +
-            ball.vy * flightT * 0.68 +
-            0.5 * ball.gravity * flightT * flightT * 0.75 +
-            Math.sin(ball.swirlAngle + lt * ball.swirlSpeed) * (24 + pushOut * maxDim * 0.25);
-
-          const scale = (0.35 + popIn * 0.75) * (1 + pushOut * 0.28);
-          const r = ball.radius * scale;
-          const rot = ball.initialAngle + lt * ball.spin;
-
-          // Unspooling yarn tail connecting each flying yarn ball back toward the opening book!
-          ctx.save();
-          ctx.globalAlpha = popIn * ballFadeOut * 0.82;
-          ctx.beginPath();
-          const tailMidX = (originX + bx) * 0.5 + Math.sin(lt * 5 + ball.tailSeed) * 38;
-          const tailMidY = (originY + by) * 0.5 + Math.cos(lt * 4.2 + ball.tailSeed) * 34;
-          ctx.moveTo(originX, originY);
-          ctx.quadraticCurveTo(tailMidX, tailMidY, bx, by);
-          ctx.strokeStyle = ball.palette.base;
-          ctx.lineWidth = Math.max(1.8, r * 0.13);
           ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          // Outer soft aurora glow
+          ctx.globalAlpha = alpha * 0.42;
+          ctx.strokeStyle = fil.glowColor;
+          ctx.lineWidth = fil.width * 3.4;
           ctx.stroke();
 
-          ctx.strokeStyle = ball.palette.highlight;
-          ctx.globalAlpha = popIn * ballFadeOut * 0.45;
-          ctx.lineWidth = 1;
-          ctx.setLineDash([4, 5]);
+          // Luminous silk core
+          ctx.globalAlpha = alpha * 0.78;
+          ctx.strokeStyle = fil.coreColor;
+          ctx.lineWidth = fil.width;
           ctx.stroke();
-          ctx.restore();
 
-          drawYarnBall(ctx, bx, by, r, rot, ball.palette, popIn * ballFadeOut);
-        }
-      }
-
-      // 5. Golden Workshop Sparkles & Floating Dust Motes
-      const sparkFadeOut = 1 - easeOutCubic(clamp01((t - 1.35) / 0.7));
-      if (sparkFadeOut > 0.01) {
-        for (const sp of sparks) {
-          const lt = t - sp.delay;
-          if (lt <= 0) continue;
-          const dist = easeOutCubic(clamp01(lt / 1.35)) * sp.speed;
-          const sx = originX + Math.cos(sp.angle + lt * 0.6) * dist;
-          const sy = originY + Math.sin(sp.angle + lt * 0.6) * dist + sp.driftY * lt;
-          const twinkle = 0.5 + 0.5 * Math.sin(lt * 10 + sp.twinklePhase);
-          const alpha = twinkle * sparkFadeOut * clamp01(lt / 0.2);
-
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = '#fff3c4';
+          // Tiny glowing pearl node riding along the filament
+          ctx.globalAlpha = alpha * 0.9;
           ctx.beginPath();
-          ctx.arc(sx, sy, sp.size, 0, Math.PI * 2);
+          ctx.arc(pearlX, pearlY, fil.width * 1.15, 0, Math.PI * 2);
+          ctx.fillStyle = '#fffdf2';
           ctx.fill();
-
-          // Tiny 4-point star glint on larger sparks
-          if (sp.size > 3.2) {
-            ctx.strokeStyle = 'rgba(255, 232, 165, 0.75)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(sx - sp.size * 2.2, sy);
-            ctx.lineTo(sx + sp.size * 2.2, sy);
-            ctx.moveTo(sx, sy - sp.size * 2.2);
-            ctx.lineTo(sx, sy + sp.size * 2.2);
-            ctx.stroke();
-          }
-          ctx.restore();
         }
-      }
-
-      // 6. Subtle Editorial Title Caption right before the Iris Reveal blooms open
-      const captionIn = easeOutCubic(clamp01((t - 0.35) / 0.38));
-      const captionOut = 1 - easeOutCubic(clamp01((t - 1.05) / 0.34));
-      const captionAlpha = captionIn * captionOut;
-      if (captionAlpha > 0.02) {
-        ctx.save();
-        ctx.globalAlpha = captionAlpha;
-        ctx.font = 'italic 600 26px Georgia, "Times New Roman", serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.shadowColor = 'rgba(18, 9, 3, 0.85)';
-        ctx.shadowBlur = 16;
-        ctx.fillStyle = '#fce5b8';
-        ctx.fillText('Abriendo tu Cuaderno del Artista…', width * 0.5, height * 0.54);
         ctx.restore();
       }
 
+      // 6. Luminous Golden-Lace Butterflies fluttering gracefully out of the book
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const b of butterflies) {
+        const lt = t - b.delay;
+        if (lt <= 0) continue;
+
+        const life = clamp01(lt / 2.05);
+        const travel = easeOutCubic(life);
+        const fadeIn = easeOutCubic(clamp01(lt / 0.22));
+        const fadeOut = 1 - easeOutCubic(clamp01((t - 1.65) / 0.68));
+        const alpha = fadeIn * fadeOut;
+        if (alpha <= 0.01) continue;
+
+        const dist = travel * b.speed * 1.35;
+        const sway = Math.sin(lt * b.swayFreq + b.flapPhase) * b.swayAmp;
+        const perpX = -Math.sin(b.angle);
+        const perpY = Math.cos(b.angle);
+
+        const bx = originX + Math.cos(b.angle) * dist + perpX * sway;
+        const by = originY + Math.sin(b.angle) * dist + perpY * sway + b.driftY * travel;
+
+        // Estimate tangent heading for natural flight orientation
+        const prevTravel = easeOutCubic(clamp01((lt - 0.025) / 2.05));
+        const prevDist = prevTravel * b.speed * 1.35;
+        const prevSway = Math.sin((lt - 0.025) * b.swayFreq + b.flapPhase) * b.swayAmp;
+        const px = originX + Math.cos(b.angle) * prevDist + perpX * prevSway;
+        const py = originY + Math.sin(b.angle) * prevDist + perpY * prevSway + b.driftY * prevTravel;
+        const heading = Math.atan2(by - py, bx - px);
+
+        const scalePop = 0.35 + 0.72 * easeOutCubic(clamp01(lt / 0.42));
+        drawLuminousButterfly(
+          ctx,
+          bx,
+          by,
+          b.size * scalePop,
+          heading,
+          lt * b.flapSpeed + b.flapPhase,
+          alpha * 0.95,
+          b.hue
+        );
+      }
+      ctx.restore();
+
+      // 7. Multi-Depth Celestial Diamond Stars, Soft Golden Bokeh & Fairy Stardust
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const sp of sparks) {
+        const lt = t - sp.delay;
+        if (lt <= 0) continue;
+
+        const progress = easeOutCubic(clamp01(lt / 1.95));
+        const px =
+          originX +
+          Math.cos(sp.angle + progress * 0.22) * sp.speed * progress;
+        const py =
+          originY +
+          Math.sin(sp.angle + progress * 0.22) * sp.speed * progress +
+          sp.driftY * progress;
+
+        const fadeIn = easeOutCubic(clamp01(lt / 0.18));
+        const fadeOut = 1 - easeOutCubic(clamp01((t - 1.55) / 0.78));
+        const twinkle = 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(t * sp.twinkleSpeed + sp.twinklePhase));
+        const alpha = fadeIn * fadeOut * twinkle;
+        if (alpha <= 0.01) continue;
+
+        if (sp.kind === 'star') {
+          const tint =
+            sp.warmth > 0.5
+              ? 'rgba(255, 214, 118, ALPHA)'
+              : 'rgba(255, 240, 186, ALPHA)';
+          drawFourPointStar(ctx, px, py, sp.size, alpha, t * 0.8 + sp.twinklePhase, tint);
+        } else if (sp.kind === 'bokeh') {
+          const bGrad = ctx.createRadialGradient(px, py, 0, px, py, sp.size);
+          bGrad.addColorStop(0, `rgba(255, 240, 192, ${alpha * 0.36})`);
+          bGrad.addColorStop(0.55, `rgba(244, 192, 92, ${alpha * 0.18})`);
+          bGrad.addColorStop(1, 'rgba(244, 192, 92, 0)');
+          ctx.fillStyle = bGrad;
+          ctx.beginPath();
+          ctx.arc(px, py, sp.size, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(px, py, sp.size, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 248, 222, ${alpha * 0.85})`;
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
       if (t < TOTAL_DURATION) {
-        rafId = window.requestAnimationFrame(render);
+        rafId = requestAnimationFrame(render);
       } else {
+        ctx.clearRect(0, 0, width, height);
         completeCbRef.current?.();
       }
     };
 
-    rafId = window.requestAnimationFrame(render);
+    rafId = requestAnimationFrame(render);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
   }, [active]);
@@ -569,7 +755,7 @@ export const CrochetTransition: React.FC<CrochetTransitionProps> = ({
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="fixed inset-0 z-[90] pointer-events-none select-none"
+      className="fixed inset-0 z-[120] pointer-events-none"
     />
   );
 };

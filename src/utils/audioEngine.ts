@@ -60,35 +60,59 @@ class CrochetAudioEngine {
     if (!ctx || !this.sfxGain) return;
     const now = ctx.currentTime;
 
-    // 1. Soft wooden yarn-button unlatch
-    const osc = ctx.createOscillator();
-    const env = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(240, now);
-    osc.frequency.exponentialRampToValueAtTime(95, now + 0.12);
-    env.gain.setValueAtTime(0.001, now);
-    env.gain.linearRampToValueAtTime(0.22, now + 0.015);
-    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-    osc.connect(env);
-    env.connect(this.sfxGain);
-    osc.start(now);
-    osc.stop(now + 0.18);
+    // 1. Soft magical parchment & stardust breath swell (band-passed noise)
+    try {
+      const sampleRate = ctx.sampleRate;
+      const dur = 0.85;
+      const buf = ctx.createBuffer(1, Math.floor(sampleRate * dur), sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * 0.35;
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(520, now);
+      filter.frequency.exponentialRampToValueAtTime(1950, now + 0.55);
+      filter.Q.value = 2.2;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, now);
+      nGain.gain.linearRampToValueAtTime(0.08, now + 0.22);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(this.sfxGain);
+      noise.start(now);
+      noise.stop(now + dur + 0.02);
+    } catch {
+      // ignore noise buffer failure on restricted audio contexts
+    }
 
-    // 2. Ascending crochet lace harp shimmer tuned to 528 Hz Solfeggio harmonic series
-    const notes = [264.0, 330.0, 396.0, 528.0, 660.0];
+    // 2. Ascending celestial harp & crystal celesta glissando tuned to 528 Hz Solfeggio harmony
+    const notes = [264.0, 330.0, 396.0, 528.0, 660.0, 792.0, 1056.0];
     notes.forEach((f, idx) => {
-      const t = now + 0.12 + idx * 0.09;
+      const t = now + 0.08 + idx * 0.085;
       const o = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
       const g = ctx.createGain();
       o.type = 'sine';
+      overtone.type = 'triangle';
       o.frequency.setValueAtTime(f, t);
+      overtone.frequency.setValueAtTime(f * 2, t);
+      const ovGain = ctx.createGain();
+      ovGain.gain.setValueAtTime(0.18, t);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.09, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+      g.gain.linearRampToValueAtTime(idx >= 5 ? 0.055 : 0.085, t + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
       o.connect(g);
+      overtone.connect(ovGain);
+      ovGain.connect(g);
       g.connect(this.sfxGain!);
       o.start(t);
-      o.stop(t + 0.9);
+      overtone.start(t);
+      o.stop(t + 1.2);
+      overtone.stop(t + 1.2);
     });
   }
 
