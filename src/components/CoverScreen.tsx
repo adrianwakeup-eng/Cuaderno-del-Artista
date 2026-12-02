@@ -102,7 +102,10 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
   } | null>(null);
 
   const triggerOpen = () => {
-    if (isOpening || editingNoteId) return;
+    if (isOpening) return;
+    if (editingNoteId) {
+      saveEditingNote(editingNoteId);
+    }
     setMagicActive(false);
     setIsOpening(true);
     onOpenBook();
@@ -330,6 +333,11 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
       {/* Main Cover Stage: Crochet Artist Workshop Desk + Unchanged Leather Book */}
       <main
         ref={stageRef}
+        onPointerDown={() => {
+          if (editingNoteId) {
+            saveEditingNote(editingNoteId);
+          }
+        }}
         className="relative z-10 flex-1 min-h-0 w-full overflow-hidden book-stage [container-type:size]"
       >
         {/* Crochet Artist Desk Background Photo with Clean Wood Surface for the Luxury Gold Turntable */}
