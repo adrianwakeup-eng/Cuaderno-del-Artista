@@ -1,12 +1,10 @@
 import { TarotGuitar, playGuitarNote } from './TarotGuitar';
 import React, { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, MoonStar, Sparkles, Volume2, Pause } from 'lucide-react';
-import reader from './lector.webp';
 import roomWings from './habitacion-laterales.webp';
 import readerHands from './lector-manos.webp';
 import readerMotion from './lector-bucle.mp4';
 import { TarotPalmLights } from './TarotPalmLights';
-import { TarotHands } from './TarotHands';
 import './tarot.css';
 
 const CARD_READING_TRANSFORM = 'translate3d(0,0,0) perspective(850px) rotateX(0deg) rotateZ(0deg) scale(1)';
@@ -150,6 +148,7 @@ function TarotReading({ date, familyId, sign, onBack }: {
   const [revealed, setRevealed] = useState<number[]>([]);
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [hoveredCard, setHoveredCard] = useState<number | null>(null);
   const [audioMessage, setAudioMessage] = useState('');
   const [narrating, setNarrating] = useState(false);
   const readerRef = useRef<HTMLVideoElement>(null);
@@ -226,7 +225,7 @@ function TarotReading({ date, familyId, sign, onBack }: {
     const x = from.left + from.width / 2 - to.left - to.width / 2;
     const y = from.top + from.height / 2 - to.top - to.height / 2;
     const angle = [-7, 1, 9.2][index];
-    return `translate3d(${x}px,${y}px,0) perspective(850px) rotateX(62deg) rotateZ(${angle}deg) scale(${from.width / to.width})`;
+    return `translate3d(${x}px,${y}px,0) perspective(850px) rotateX(65deg) rotateZ(${angle}deg) scale(${from.width / to.width})`;
   };
 
   useLayoutEffect(() => {
@@ -372,18 +371,23 @@ function TarotReading({ date, familyId, sign, onBack }: {
         </div>
         <div className="tarot-scene">
           <div className="tarot-table" data-revealing={revealed.length > 0} data-motion-video={readerPlaying}>
-            <img className="tarot-reader" src={reader} alt="El lector de tarot detrás de su mesa de cartas"
+            <img className="tarot-reader" src={readerHands} alt="El lector de tarot con sus manos abiertas detrás de su mesa de cartas"
               width={928} height={1152} fetchPriority="high" />
-            <img className="tarot-reader tarot-reader-hands" src={readerHands} alt=""
-              width={928} height={1152} decoding="async" aria-hidden="true" />
             {!reducedMotion && (
               <video ref={readerRef} className="tarot-reader tarot-reader-motion" data-playing={readerPlaying}
                 src={readerMotion} poster={readerHands} autoPlay muted loop playsInline preload="metadata"
                 onPlaying={() => setReaderPlaying(true)} onError={() => setReaderPlaying(false)}
                 aria-hidden="true" />
             )}
-            {readerPlaying && !reducedMotion && <TarotPalmLights videoRef={readerRef} burst={lightBurst} />}
-            {!readerPlaying && revealed.length > 0 && (
+            {!reducedMotion && (
+              <TarotPalmLights
+                videoRef={readerRef}
+                playing={readerPlaying}
+                burst={lightBurst}
+                hoveredCard={hoveredCard}
+              />
+            )}
+            {reducedMotion && revealed.length > 0 && (
               <div className="tarot-light-show" key={revealed.length} aria-hidden="true">
                 <span className="tarot-light-rays" />
                 <span className="tarot-palm-glow tarot-palm-glow-left" />
@@ -396,6 +400,10 @@ function TarotReading({ date, familyId, sign, onBack }: {
                 return (
                   <button key={card.name} type="button" className="tarot-card" data-lifted={selectedIndex === index}
                     aria-label={isRevealed ? `${positions[index]}: ${card.name}. ${card.reading}` : `Revelar carta: ${positions[index]}`}
+                    onPointerEnter={() => setHoveredCard(index)}
+                    onPointerLeave={() => setHoveredCard((cur) => cur === index ? null : cur)}
+                    onFocus={() => setHoveredCard(index)}
+                    onBlur={() => setHoveredCard((cur) => cur === index ? null : cur)}
                     onPointerDown={(event) => {
                       if (!event.isPrimary || event.button !== 0) return;
                       cardGesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -413,10 +421,6 @@ function TarotReading({ date, familyId, sign, onBack }: {
                     onClick={() => openCard(index)}>
                     <span className="tarot-card-flip" data-revealed={isRevealed} aria-hidden="true"
                       ref={(node) => { tableCards.current[index] = node; }}>
-                      <i className="tarot-corner tarot-corner-tl" />
-                      <i className="tarot-corner tarot-corner-tr" />
-                      <i className="tarot-corner tarot-corner-br" />
-                      <i className="tarot-corner tarot-corner-bl" />
                       <span className="tarot-card-face tarot-card-back"><Sparkles size={18} /><span>{positions[index]}</span></span>
                       <span className="tarot-card-face tarot-card-front">
                         {isRevealed && <img src={getArtwork(card)} alt="" />}
@@ -426,7 +430,6 @@ function TarotReading({ date, familyId, sign, onBack }: {
                 );
               })}
             </div>
-            <TarotHands videoRef={readerRef} playing={readerPlaying} revealed={revealed.length > 0} />
           </div>
         </div>
         <dialog ref={detailRef} className="tarot-detail" aria-label="Lectura de la carta"
