@@ -578,6 +578,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     if (!viewport || showOverview) return;
 
     const activeTouchPointers = new Map<number, { x: number; y: number }>();
+    let lastPenActiveUntil = 0;
 
     let pinchState: {
       p1Id: number;
@@ -724,7 +725,21 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     };
 
     const onPointerDownCapture = (e: PointerEvent) => {
+      // Samsung Galaxy Note 9 S Pen & stylus palm rejection:
+      // while stylus is actively drawing/interacting, suppress stray single-finger palm touches
+      if (e.pointerType === 'pen') {
+        lastPenActiveUntil = performance.now() + 550;
+        touchPanState = null;
+        return;
+      }
+
       if (e.pointerType === 'touch') {
+        const nowTs = performance.now();
+        if (nowTs < lastPenActiveUntil && activeTouchPointers.size === 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
         if (activeTouchPointers.size >= 2) {
@@ -770,6 +785,10 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     };
 
     const onPointerMoveGlobal = (e: PointerEvent) => {
+      if (e.pointerType === 'pen') {
+        lastPenActiveUntil = performance.now() + 550;
+        return;
+      }
       if (e.pointerType === 'touch' && activeTouchPointers.has(e.pointerId)) {
         activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
