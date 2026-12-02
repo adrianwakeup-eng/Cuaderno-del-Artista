@@ -1,5 +1,6 @@
 import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { requestConfirm } from '../utils/confirmDialog';
 import {
   ChevronLeft,
   ChevronRight,
@@ -885,6 +886,68 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     [activeUserSpread, onUpdateSpread, selectedElementId, editingTextId, onNotify]
   );
 
+  const confirmAndDeleteElement = useCallback(
+    async (id: string) => {
+      if (!activeUserSpread) return;
+      const target = activeUserSpread.elements.find((el) => el.id === id);
+      if (!target) return;
+      if (isPermanentElement(target)) {
+        onNotify?.('Este maniquí es permanente en esta página y no se puede eliminar');
+        return;
+      }
+      if (target.locked) {
+        onNotify?.('Objeto bloqueado — desbloquéalo para eliminarlo');
+        return;
+      }
+      const typeLabelMap: Record<PageElement['type'], string> = {
+        image: 'Imagen',
+        sticker: 'Sticker',
+        text: 'Nota de texto',
+        shape: 'Figura',
+        mannequin: 'Maniquí',
+        wardrobe: 'Armario 3D',
+        'pattern-note': 'Símbolo / Patrón',
+      };
+      const rawName =
+        target.title?.trim() ||
+        (target.type === 'text' ? target.content.trim().slice(0, 42) : '') ||
+        typeLabelMap[target.type] ||
+        'Objeto';
+      const ok = await requestConfirm({
+        title: '¿Eliminar este objeto de la hoja?',
+        itemName: rawName,
+        message: 'Se quitará este elemento de la página actual.',
+        detail: 'Podrás deshacerlo con Ctrl+Z si cambias de idea durante esta sesión.',
+        confirmLabel: 'Sí, eliminar objeto',
+      });
+      if (!ok) return;
+      if (deleteElement(id)) {
+        onNotify?.('Objeto eliminado');
+      }
+    },
+    [activeUserSpread, deleteElement, onNotify]
+  );
+
+  const confirmAndClearSpreadStrokes = useCallback(async () => {
+    if (!activeUserSpread) return;
+    if (!activeUserSpread.leftDrawingDataUrl && !activeUserSpread.rightDrawingDataUrl) return;
+    const ok = await requestConfirm({
+      title: '¿Limpiar todos los trazos de la hoja?',
+      itemName: activeUserSpread.title || 'Hoja actual',
+      message: 'Se borrarán todos los trazos dibujados en esta hoja.',
+      detail: 'Tus textos, imágenes, stickers y maniquíes se mantendrán intactos.',
+      confirmLabel: 'Sí, limpiar trazos',
+    });
+    if (!ok) return;
+    audioEngine.playEraseBrush();
+    onUpdateSpread({
+      ...activeUserSpread,
+      leftDrawingDataUrl: undefined,
+      rightDrawingDataUrl: undefined,
+    });
+    onNotify?.('Trazos de la página limpiados');
+  }, [activeUserSpread, onUpdateSpread, onNotify]);
+
   const toggleElementLock = useCallback(
     (el: PageElement) => {
       if (!activeUserSpread) return;
@@ -1143,9 +1206,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && !mod) {
         if (!isCatalogView && activeUserSpread && selectedElementId && !editingTextId) {
           e.preventDefault();
-          if (deleteElement(selectedElementId)) {
-            onNotify?.('Objeto eliminado');
-          }
+          void confirmAndDeleteElement(selectedElementId);
         }
       } else if (
         !mod &&
@@ -1214,7 +1275,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     pasteInternal,
     copySelectedElement,
     cutSelectedElement,
-    deleteElement,
+    confirmAndDeleteElement,
     onCopyPattern,
     onPasteExternalImage,
     onUndo,
@@ -1821,16 +1882,9 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       }
     } else if (action.type === 'delete-active' && !isCatalogSpread && activeUserSpread) {
       if (selectedElementId) {
-        if (deleteElement(selectedElementId)) {
-          onNotify?.('Objeto eliminado');
-        }
+        void confirmAndDeleteElement(selectedElementId);
       } else if (activeUserSpread.leftDrawingDataUrl || activeUserSpread.rightDrawingDataUrl) {
-        onUpdateSpread({
-          ...activeUserSpread,
-          leftDrawingDataUrl: undefined,
-          rightDrawingDataUrl: undefined,
-        });
-        onNotify?.('Trazos de la página limpiados');
+        void confirmAndClearSpreadStrokes();
       }
     } else if (action.type === 'bring-front' && selectedElementId && !isCatalogSpread && activeUserSpread) {
       const target = activeUserSpread.elements.find((e) => e.id === selectedElementId);
@@ -1886,7 +1940,8 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     onUpdateSpread,
     onSelectTool,
     onStepLayerOrder,
-    deleteElement,
+    confirmAndDeleteElement,
+    confirmAndClearSpreadStrokes,
     onNotify,
   ]);
 
@@ -3169,11 +3224,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
               {!selectedElement.locked && !isPermanentElement(selectedElement) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    if (deleteElement(selectedElement.id)) {
-                      onNotify?.('Objeto eliminado');
-                    }
-                  }}
+                  onClick={() => void confirmAndDeleteElement(selectedElement.id)}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#7a202a] border border-[#f29aa2]/50 text-xs font-medium text-[#ffecee] hover:bg-[#992a36] cursor-pointer shadow-sm"
                   title="Eliminar objeto seleccionado (Supr)"
                 >
@@ -3190,13 +3241,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
             (activeTool === 'draw' || activeTool === 'eraser') && (
               <button
                 type="button"
-                onClick={() =>
-                  onUpdateSpread({
-                    ...activeUserSpread,
-                    leftDrawingDataUrl: undefined,
-                    rightDrawingDataUrl: undefined,
-                  })
-                }
+                onClick={() => void confirmAndClearSpreadStrokes()}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#361d0e] border border-[#c99552]/40 text-xs text-[#f3dcb3] hover:bg-[#522f18] cursor-pointer"
               >
                 <Eraser className="w-3.5 h-3.5" />
@@ -3790,9 +3835,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                     }}
                     onUpdateElement={updateElement}
                     onDeleteElement={(id) => {
-                      if (deleteElement(id)) {
-                        onNotify?.('Objeto eliminado');
-                      }
+                      void confirmAndDeleteElement(id);
                     }}
                     onToggleLockElement={toggleElementLock}
                     onExtractElementFigure={(el) => void handleExtractElementFigure(el)}

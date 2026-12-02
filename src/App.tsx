@@ -12,6 +12,8 @@ import type {
 } from './components/RightToolPanels';
 import type { NotebookSpreadHandle } from './components/NotebookSpread';
 import { ElectronTitleBar, OfflineIndicator } from './components/WindowsDesktopControls';
+import { GlobalConfirmDialog } from './components/GlobalConfirmDialog';
+import { requestConfirm } from './utils/confirmDialog';
 
 const RightStudioDock = lazy(() =>
   import('./components/RightToolPanels').then((m) => ({ default: m.RightStudioDock }))
@@ -436,7 +438,7 @@ export default function App() {
   );
 
   const handleDeleteSpread = useCallback(
-    (spreadId?: string) => {
+    async (spreadId?: string) => {
       const target = spreadId
         ? workspace.spreads.find((sp) => sp.id === spreadId) ?? null
         : notebookMode === 'book' && currentSpreadIndex >= catalogSpreadCount
@@ -451,6 +453,14 @@ export default function App() {
         showToast('Debe quedar al menos una hoja editable en el cuaderno');
         return;
       }
+      const ok = await requestConfirm({
+        title: '¿Eliminar estas dos páginas?',
+        itemName: target.title || 'Pliego sin título',
+        message: 'Se eliminarán estas dos páginas junto con sus textos, imágenes y trazos dibujados.',
+        detail: 'Si cambias de idea después, podrás deshacerlo con Ctrl+Z mientras no cierres la sesión.',
+        confirmLabel: 'Sí, eliminar páginas',
+      });
+      if (!ok) return;
       audioEngine.playPageFlip();
       setUndoStack((prev) => [
         ...prev.slice(-11),
@@ -487,7 +497,14 @@ export default function App() {
   );
 
   const handleDeleteCatalogSpread = useCallback(
-    (catalogSpreadId: string, visibleIdx: number) => {
+    async (catalogSpreadId: string, visibleIdx: number) => {
+      const ok = await requestConfirm({
+        title: '¿Eliminar este pliego del catálogo?',
+        message: 'Se ocultarán estas dos páginas del catálogo del cuaderno.',
+        detail: 'Podrás restaurar el catálogo completo más adelante si lo necesitas.',
+        confirmLabel: 'Sí, eliminar pliego',
+      });
+      if (!ok) return;
       audioEngine.playPageFlip();
       setUndoStack((prev) => [
         ...prev.slice(-11),
@@ -523,7 +540,14 @@ export default function App() {
   );
 
   const handleDeleteMandalaSpread = useCallback(
-    (mandalaSpreadId: string, visibleIdx: number, currentTotalMandalaSpreads: number) => {
+    async (mandalaSpreadId: string, visibleIdx: number, currentTotalMandalaSpreads: number) => {
+      const ok = await requestConfirm({
+        title: '¿Eliminar este pliego de mandalas?',
+        message: 'Se quitarán estas dos páginas de mandalas de tu vista actual.',
+        detail: 'Podrás restaurar los pliegos ocultos más adelante si lo deseas.',
+        confirmLabel: 'Sí, eliminar pliego',
+      });
+      if (!ok) return;
       audioEngine.playPageFlip();
       setUndoStack((prev) => [
         ...prev.slice(-11),
@@ -895,13 +919,25 @@ export default function App() {
     [copiedPattern, workspace.spreads, workspace.extractedMandalas, brush.color, updateCurrentSpread, showToast]
   );
 
-  const handleClearPageStrokes = () => {
+  const handleClearPageStrokes = async () => {
     if (currentSpreadIndex < catalogSpreadCount) {
       showToast('El catálogo inicial no tiene trazos; ve a Mis Hojas para dibujar');
       return;
     }
     const target = getActiveEditableSpread();
     if (!target) return;
+    if (!target.leftDrawingDataUrl && !target.rightDrawingDataUrl) {
+      showToast('Esta hoja no tiene trazos dibujados');
+      return;
+    }
+    const ok = await requestConfirm({
+      title: '¿Limpiar todos los trazos de la hoja?',
+      itemName: target.title || 'Hoja actual',
+      message: 'Se borrarán todos los trazos dibujados a mano alzada en ambas páginas de esta hoja.',
+      detail: 'Las imágenes, stickers y textos colocados se conservarán intactos.',
+      confirmLabel: 'Sí, limpiar trazos',
+    });
+    if (!ok) return;
     audioEngine.playEraseBrush();
     updateCurrentSpread({
       ...target,
@@ -941,11 +977,20 @@ export default function App() {
     });
   };
 
-  const handleDeletePattern = (id: string) => {
+  const handleDeletePattern = async (id: string) => {
+    const target = workspace.patterns.find((p) => p.id === id);
+    const ok = await requestConfirm({
+      title: '¿Eliminar este patrón?',
+      itemName: target?.title || 'Patrón seleccionado',
+      message: 'Se eliminará permanentemente este patrón de crochet y su diagrama de tu biblioteca.',
+      confirmLabel: 'Sí, eliminar patrón',
+    });
+    if (!ok) return;
     setWorkspace((prev) => ({
       ...prev,
       patterns: prev.patterns.filter((p) => p.id !== id),
     }));
+    showToast('Patrón eliminado');
   };
 
   const handleSaveExtractedMandala = useCallback(
@@ -1344,7 +1389,15 @@ export default function App() {
                     wardrobeItems: [garment, ...(prev.wardrobeItems ?? [])],
                   }));
                 }}
-                onDeleteCustomGarment={(id: string) => {
+                onDeleteCustomGarment={async (id: string) => {
+                  const target = (workspace.wardrobeItems ?? []).find((g) => g.id === id);
+                  const ok = await requestConfirm({
+                    title: '¿Retirar esta prenda del vestidor?',
+                    itemName: target?.name || 'Prenda personalizada',
+                    message: 'Se eliminará esta prenda personalizada de tu vestidor.',
+                    confirmLabel: 'Sí, retirar prenda',
+                  });
+                  if (!ok) return;
                   setWorkspace((prev) => ({
                     ...prev,
                     wardrobeItems: (prev.wardrobeItems ?? []).filter((g) => g.id !== id),
@@ -1414,7 +1467,16 @@ export default function App() {
                   showToast('Respaldo exportado');
                 }}
                 onImportBackup={handleImportBackup}
-                onResetDemoData={() => {
+                onResetDemoData={async () => {
+                  const ok = await requestConfirm({
+                    title: '¿Restaurar el cuaderno de ejemplo inicial?',
+                    message:
+                      'Se reemplazarán todas tus páginas, dibujos, patrones y notas actuales por el cuaderno inicial de demostración.',
+                    detail: 'Te recomendamos exportar un respaldo antes si quieres conservar tu trabajo actual.',
+                    confirmLabel: 'Sí, restaurar cuaderno',
+                    tone: 'warning',
+                  });
+                  if (!ok) return;
                   setWorkspace(DEFAULT_WORKSPACE);
                   setCurrentSpreadIndex(0);
                   showToast('Cuaderno inicial restaurado');
@@ -1776,6 +1838,7 @@ export default function App() {
 
       {bookState !== 'cover' && <BackgroundTurntablePill />}
       <OfflineIndicator />
+      <GlobalConfirmDialog />
     </div>
   );
 }

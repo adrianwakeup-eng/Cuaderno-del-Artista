@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { CrochetPattern, FinishedProject } from '../types/crochet';
 import { compressImageFile } from '../utils/storage';
+import { requestConfirm } from '../utils/confirmDialog';
 
 interface ProjectsGalleryViewProps {
   projects: FinishedProject[];
@@ -169,7 +170,16 @@ export const ProjectsGalleryView: React.FC<ProjectsGalleryViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onDeleteProject(proj.id)}
+                  onClick={async () => {
+                    const ok = await requestConfirm({
+                      title: '¿Eliminar este proyecto del álbum?',
+                      itemName: proj.title || 'Proyecto sin título',
+                      message: 'Se eliminará permanentemente este proyecto y su fotografía del álbum.',
+                      confirmLabel: 'Sí, eliminar proyecto',
+                    });
+                    if (!ok) return;
+                    onDeleteProject(proj.id);
+                  }}
                   className="p-1.5 rounded hover:bg-[#f2cece] text-[#7c2029] cursor-pointer"
                   title="Eliminar proyecto"
                 >

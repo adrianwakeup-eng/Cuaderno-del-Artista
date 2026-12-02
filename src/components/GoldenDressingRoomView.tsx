@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { requestConfirm } from '../utils/confirmDialog';
 import {
   ArrowLeft,
   Check,
@@ -593,9 +594,17 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
   };
 
   /** Soft-delete to persistent Trash for instant recovery */
-  const handleDeleteDesign = (garmentId: string) => {
+  const handleDeleteDesign = async (garmentId: string) => {
     const target = catalogDesigns.find((g) => g.id === garmentId);
     if (!target) return;
+    const ok = await requestConfirm({
+      title: '¿Eliminar este diseño del catálogo?',
+      itemName: target.name,
+      message: 'Esta prenda se moverá a la papelera de El Vestidor Dorado.',
+      detail: 'Podrás recuperarla desde Historial y Papelera si la necesitas de nuevo.',
+      confirmLabel: 'Sí, mover a papelera',
+    });
+    if (!ok) return;
     const next = catalogDesigns.filter((item) => item.id !== garmentId);
     commitCatalogChange(next, `Eliminado: ${target.name}`);
 
@@ -767,7 +776,15 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     onNotify(`Diseño recuperado: ${found.name}`);
   };
 
-  const handlePurgeTrashed = (garmentId: string) => {
+  const handlePurgeTrashed = async (garmentId: string) => {
+    const target = trashDesigns.find((t) => t.id === garmentId);
+    const ok = await requestConfirm({
+      title: '¿Eliminar definitivamente este diseño?',
+      itemName: target?.name || 'Diseño en papelera',
+      message: 'Esta acción eliminará el diseño y sus fotografías de forma permanente. No se puede deshacer.',
+      confirmLabel: 'Sí, eliminar para siempre',
+    });
+    if (!ok) return;
     const nextTrash = trashDesigns.filter((t) => t.id !== garmentId);
     setTrashDesigns(nextTrash);
     void saveVestidorTrash(nextTrash);
@@ -775,7 +792,15 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     onNotify('Diseño eliminado definitivamente');
   };
 
-  const handleEmptyTrash = () => {
+  const handleEmptyTrash = async () => {
+    if (trashDesigns.length === 0) return;
+    const ok = await requestConfirm({
+      title: '¿Vaciar toda la papelera del vestidor?',
+      itemName: `${trashDesigns.length} ${trashDesigns.length === 1 ? 'diseño' : 'diseños'} en papelera`,
+      message: 'Se eliminarán de forma definitiva todos los diseños guardados en la papelera. Esta acción no se puede deshacer.',
+      confirmLabel: 'Sí, vaciar papelera',
+    });
+    if (!ok) return;
     setTrashDesigns([]);
     void saveVestidorTrash([]);
     playSfx('click');

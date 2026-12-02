@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { VestidorDecorElement } from '../types/crochet';
 import { compressImageFile } from '../utils/storage';
+import { requestConfirm } from '../utils/confirmDialog';
 import {
   createDefaultStageDecorations,
   createUniqueDecorId,
@@ -227,9 +228,17 @@ export const VestidorDecorCanvas: React.FC<VestidorDecorCanvasProps> = ({
   }, [clipboard, buildDuplicatedCopy, items, commitChange, onPlaySfx, onNotify]);
 
   const handleDeleteItem = useCallback(
-    (targetId: string) => {
+    async (targetId: string) => {
       const target = items.find((i) => i.id === targetId);
       if (!target) return;
+      const ok = await requestConfirm({
+        title: '¿Eliminar este elemento del vestidor?',
+        itemName: target.label,
+        message: 'Se quitará este elemento decorativo del escenario del vestidor.',
+        detail: 'Podrás deshacerlo con el botón Deshacer durante esta sesión.',
+        confirmLabel: 'Sí, eliminar',
+      });
+      if (!ok) return;
       commitChange(
         items.filter((i) => i.id !== targetId),
         true

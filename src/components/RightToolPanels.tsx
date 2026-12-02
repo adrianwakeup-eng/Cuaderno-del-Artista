@@ -2362,7 +2362,6 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      audioEngine.playEraseBrush();
                       onClearPageStrokes();
                     }}
                     className="w-full py-1.5 rounded-lg bg-[#5c1e24]/90 hover:bg-[#772730] border border-[#d67a7e]/45 text-[11px] text-[#ffe3e3] flex items-center justify-center gap-1.5 cursor-pointer"

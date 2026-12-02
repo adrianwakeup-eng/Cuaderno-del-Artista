@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Minus, Trash2, Edit3, Search, X } from 'lucide-react';
 import type { MaterialItem, MaterialKind } from '../types/crochet';
+import { requestConfirm } from '../utils/confirmDialog';
 
 interface MaterialsViewProps {
   materials: MaterialItem[];
@@ -131,7 +132,16 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDeleteMaterial(item.id)}
+                      onClick={async () => {
+                        const ok = await requestConfirm({
+                          title: '¿Eliminar este material del inventario?',
+                          itemName: item.name || 'Material sin nombre',
+                          message: 'Se eliminará este registro de tu inventario de materiales.',
+                          confirmLabel: 'Sí, eliminar material',
+                        });
+                        if (!ok) return;
+                        onDeleteMaterial(item.id);
+                      }}
                       className="p-1.5 rounded hover:bg-[#f2cece] text-[#7c2029] cursor-pointer"
                       title="Eliminar"
                     >

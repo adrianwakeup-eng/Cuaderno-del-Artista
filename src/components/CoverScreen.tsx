@@ -18,6 +18,7 @@ import coverTarotUnderlay from '../assets/images/cover-tarot-underlay.webp';
 import './coverTarot.css';
 import type { DeskNoteItem } from '../types/crochet';
 import { audioEngine } from '../utils/audioEngine';
+import { requestConfirm } from '../utils/confirmDialog';
 import { ButterflyWingsIcon, CoverMagicFairy } from './CoverMagicFairy';
 import { CoverTurntable } from './CoverTurntable';
 
@@ -238,7 +239,16 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
     setDraftText(newNote.text);
   };
 
-  const handleDeleteDeskNote = (id: string) => {
+  const handleDeleteDeskNote = async (id: string) => {
+    const target = deskNotes.find((n) => n.id === id);
+    const preview = target?.text.trim().slice(0, 48) || 'Nota del escritorio';
+    const ok = await requestConfirm({
+      title: '¿Eliminar esta nota del escritorio?',
+      itemName: preview,
+      message: 'Esta nota se quitará permanentemente de tu mesa de portada.',
+      confirmLabel: 'Sí, eliminar nota',
+    });
+    if (!ok) return;
     audioEngine.playEraseBrush();
     if (editingNoteId === id) setEditingNoteId(null);
     onChangeDeskNotes(deskNotes.filter((n) => n.id !== id));

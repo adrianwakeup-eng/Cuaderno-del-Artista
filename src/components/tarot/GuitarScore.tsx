@@ -1,5 +1,6 @@
 import type { ImageFret } from './scoreImage';
 import { GuitarStaff } from './GuitarStaff';
+import { requestConfirm } from '../../utils/confirmDialog';
 import {
   CLASSIC_MELODIES,
   CUSTOM_COLUMNS,
@@ -135,8 +136,16 @@ export function GuitarScore(props: GuitarScoreProps) {
     });
   }
 
-  function handleDeleteCustom(id: string) {
+  async function handleDeleteCustom(id: string) {
     if (customMelodies.length <= 1) return;
+    const target = customMelodies.find((item) => item.id === id);
+    const ok = await requestConfirm({
+      title: '¿Eliminar esta partitura propia?',
+      itemName: target?.title || 'Partitura personalizada',
+      message: 'Se eliminará permanentemente esta partitura junto con todas sus notas, textos y trazos.',
+      confirmLabel: 'Sí, eliminar partitura',
+    });
+    if (!ok) return;
     deleteCustomMelodyScore(id);
     const nextList = customMelodies.filter((item) => item.id !== id);
     setCustomMelodies(nextList);
@@ -544,7 +553,13 @@ function ScoreSheet({
                   setPlacement(placement === kind ? null : kind);
                 }}>{score[kind] ? `Mover ${label}` : `Insertar ${label}`}</button>
                 {score[kind] && (
-                  <button type="button" aria-label={`Quitar ${label}`} onClick={() => {
+                  <button type="button" aria-label={`Quitar ${label}`} onClick={async () => {
+                    const ok = await requestConfirm({
+                      title: `¿Quitar marca de ${label}?`,
+                      message: `Se quitará la marca de ${label} de la tablatura actual.`,
+                      confirmLabel: 'Sí, quitar',
+                    });
+                    if (!ok) return;
                     setScore((current) => ({ ...current, [kind]: undefined }));
                     setPlacement(null);
                   }}>×</button>
@@ -556,7 +571,15 @@ function ScoreSheet({
             <button
               type="button"
               title="Restaurar arreglo original de esta obra"
-              onClick={() => {
+              onClick={async () => {
+                const ok = await requestConfirm({
+                  title: '¿Restaurar la partitura original?',
+                  itemName: preset.title,
+                  message: 'Se descartarán los cambios, notas o trazos que hayas editado en esta obra.',
+                  confirmLabel: 'Sí, restaurar',
+                  tone: 'warning',
+                });
+                if (!ok) return;
                 resetPresetScore(preset.id);
                 setScore(preset.build());
                 setReader(null);

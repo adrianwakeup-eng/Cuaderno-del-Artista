@@ -27,6 +27,7 @@ import type {
   NonDestructiveCrop,
 } from '../types/crochet';
 import { YARN_BALL_COLORS } from '../data/glbAssetManifest';
+import { requestConfirm } from '../utils/confirmDialog';
 import { ArtisanYarnBallSwatch } from './ArtisanCrochetDecorations';
 import {
   getNonDestructiveCropStyle,
@@ -311,7 +312,13 @@ export const DesignEditorModal: React.FC<DesignEditorModalProps> = ({
     }
   };
 
-  const handleRemovePhoto = (target: 'garment' | 'model', angle: AngleKey) => {
+  const handleRemovePhoto = async (target: 'garment' | 'model', angle: AngleKey) => {
+    const ok = await requestConfirm({
+      title: target === 'garment' ? '¿Quitar esta fotografía de la prenda?' : '¿Quitar esta vista del modelo?',
+      message: 'Se quitará la imagen de esta casilla en el editor del diseño.',
+      confirmLabel: 'Sí, quitar imagen',
+    });
+    if (!ok) return;
     playSfx('click');
     const cropKey = `${target}-${angle}`;
     setPhotoCrops((prev) => {
@@ -1089,7 +1096,16 @@ export const DesignEditorModal: React.FC<DesignEditorModalProps> = ({
                               <img src={p.dataUrl} alt={p.label} className="w-full h-full object-cover" />
                               <button
                                 type="button"
-                                onClick={() => setDetailPhotos((prev) => prev.filter((x) => x.id !== p.id))}
+                                onClick={async () => {
+                                  const ok = await requestConfirm({
+                                    title: '¿Quitar foto de detalle?',
+                                    itemName: p.label,
+                                    message: 'Se eliminará esta fotografía adjunta de la ficha técnica.',
+                                    confirmLabel: 'Sí, quitar',
+                                  });
+                                  if (!ok) return;
+                                  setDetailPhotos((prev) => prev.filter((x) => x.id !== p.id));
+                                }}
                                 className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-[#7c1f2e]/90 text-white flex items-center justify-center cursor-pointer"
                               >
                                 <X className="w-2.5 h-2.5" />
@@ -1134,7 +1150,16 @@ export const DesignEditorModal: React.FC<DesignEditorModalProps> = ({
                               <img src={p.dataUrl} alt={p.label} className="w-full h-full object-cover" />
                               <button
                                 type="button"
-                                onClick={() => setPatternPhotos((prev) => prev.filter((x) => x.id !== p.id))}
+                                onClick={async () => {
+                                  const ok = await requestConfirm({
+                                    title: '¿Quitar gráfico de patrón?',
+                                    itemName: p.label,
+                                    message: 'Se eliminará este gráfico adjunto de la ficha técnica.',
+                                    confirmLabel: 'Sí, quitar',
+                                  });
+                                  if (!ok) return;
+                                  setPatternPhotos((prev) => prev.filter((x) => x.id !== p.id));
+                                }}
                                 className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-[#7c1f2e]/90 text-white flex items-center justify-center cursor-pointer"
                               >
                                 <X className="w-2.5 h-2.5" />

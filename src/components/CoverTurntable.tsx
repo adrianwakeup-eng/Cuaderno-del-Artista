@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { audioEngine } from '../utils/audioEngine';
+import { requestConfirm } from '../utils/confirmDialog';
 import {
   formatAudioTime,
   turntableAudioPlayer,
@@ -636,7 +637,20 @@ export const CoverTurntable: React.FC<CoverTurntableProps> = ({ stageRef, onOpen
 
                           <button
                             type="button"
-                            onClick={() => void turntableAudioPlayer.deleteTrack(track.id)}
+                            onClick={async () => {
+                              const ok = await requestConfirm({
+                                title:
+                                  track.kind === 'voice'
+                                    ? '¿Eliminar esta nota de voz?'
+                                    : '¿Eliminar esta pista de audio?',
+                                itemName: track.name,
+                                message:
+                                  'Se eliminará permanentemente esta grabación de tu tocadiscos.',
+                                confirmLabel: 'Sí, eliminar pista',
+                              });
+                              if (!ok) return;
+                              await turntableAudioPlayer.deleteTrack(track.id);
+                            }}
                             title="Eliminar pista"
                             className="p-1 rounded text-[#8a3525]/75 hover:text-[#8a1c1c] hover:bg-[#8a1c1c]/10 transition-colors cursor-pointer shrink-0"
                           >
