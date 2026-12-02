@@ -1186,7 +1186,7 @@
 .tarot-guitar-score-toolbar {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 25;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1194,6 +1194,7 @@
   padding: .65rem .9rem;
   background: #f3ead8;
   border-bottom: 1px solid #d7c19d;
+  box-shadow: 0 4px 16px rgba(34, 21, 9, .14);
 }
 .tarot-guitar-score-toolbar h2 { font: 700 1.15rem Georgia, serif; }
 .tarot-guitar-score-toolbar p { font-size: .78rem; }
@@ -1563,6 +1564,95 @@
   font-size: .7rem;
   color: #5c4936;
   line-height: 1.25;
+}
+.tarot-melodies-panel {
+  width: calc(100% - 1.4rem);
+  margin: .7rem auto 0;
+  box-sizing: border-box;
+}
+.tarot-melodies-panel button {
+  cursor: pointer;
+}
+.tarot-melodies-create button,
+.tarot-scale-actions button {
+  padding: .42rem .75rem;
+  border-radius: .4rem;
+  background: #1b3428;
+  color: #fff0d0;
+  font-size: .82rem;
+  font-weight: 600;
+}
+.tarot-scale-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+.tarot-scale-roots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+}
+.tarot-scale-roots button {
+  padding: .3rem .62rem;
+  border: 1px solid #c3a67b;
+  border-radius: 999px;
+  background: #fffaf0;
+  color: #352517;
+  font-size: .78rem;
+  font-weight: 700;
+}
+.tarot-scale-roots button[aria-pressed="true"] {
+  background: #1b3428;
+  border-color: #1b3428;
+  color: #ffebc2;
+}
+.tarot-scale-neck {
+  display: grid;
+  gap: .32rem;
+  padding: .55rem .65rem;
+  border: 1px solid #d4bc94;
+  border-radius: .55rem;
+  background: #fffdf7;
+}
+.tarot-scale-string-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: .5rem;
+}
+.tarot-scale-string-name {
+  font-size: .76rem;
+  font-weight: 700;
+  color: #543e29;
+}
+.tarot-scale-fret-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .28rem;
+}
+.tarot-scale-fret-pills button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .22rem;
+  padding: .22rem .46rem;
+  border: 1px solid #cfb68e;
+  border-radius: .38rem;
+  background: #f8eedb;
+  color: #2f2014;
+  font-size: .74rem;
+}
+.tarot-scale-fret-pills button span {
+  font-size: .68rem;
+  opacity: .78;
+}
+.tarot-scale-fret-pills button[data-root="true"] {
+  background: #1d4432;
+  border-color: #d3a651;
+  color: #ffefc8;
+}
+.tarot-scale-fret-pills button:hover {
+  border-color: #8f601d;
+  filter: brightness(.97);
 }
 .tarot-melody-delete {
   position: absolute;
