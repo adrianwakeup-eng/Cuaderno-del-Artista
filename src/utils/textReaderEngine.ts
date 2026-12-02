@@ -39,7 +39,12 @@ export interface TextReaderState {
 
 type Listener = (state: TextReaderState) => void;
 
-type PiperVoiceId = 'es_MX-ald-medium' | 'es_ES-davefx-medium' | 'es_MX-claude-high';
+type PiperVoiceId =
+  | 'es_MX-claude-high'
+  | 'es_AR-daniela-high'
+  | 'es_ES-sharvard-medium'
+  | 'es_ES-davefx-medium'
+  | 'es_MX-ald-medium';
 
 interface NeuralVoicePreset {
   voiceURI: string;
@@ -47,35 +52,54 @@ interface NeuralVoicePreset {
   label: string;
   lang: string;
   isMale: boolean;
+  /** Optional official rhasspy/piper-voices relative path for voices not in piper-tts-web's static PATH_MAP */
+  rhasspyRelativePath?: string;
 }
+
+const RHASSPY_PIPER_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0';
 
 const NEURAL_VOICE_PRESETS: NeuralVoicePreset[] = [
   {
-    voiceURI: 'piper:es_MX-ald-medium',
-    piperId: 'es_MX-ald-medium',
-    label: 'Voz del Tarot (Natural MX)',
-    lang: 'es-MX',
+    voiceURI: 'piper:es_MX-claude-high',
+    piperId: 'es_MX-claude-high',
+    label: 'Voz Latina Neutra (Alta)',
+    lang: 'es-419',
+    isMale: true,
+  },
+  {
+    voiceURI: 'piper:es_AR-daniela-high',
+    piperId: 'es_AR-daniela-high',
+    label: 'Voz Sudamérica · Daniela (Alta)',
+    lang: 'es-AR',
+    isMale: false,
+    rhasspyRelativePath: 'es/es_AR/daniela/high/es_AR-daniela-high.onnx',
+  },
+  {
+    voiceURI: 'piper:es_ES-sharvard-medium',
+    piperId: 'es_ES-sharvard-medium',
+    label: 'Voz Estudio · Clara',
+    lang: 'es-ES',
     isMale: true,
   },
   {
     voiceURI: 'piper:es_ES-davefx-medium',
     piperId: 'es_ES-davefx-medium',
-    label: 'Voz Estudio (Natural ES)',
+    label: 'Voz Estudio · Dave',
     lang: 'es-ES',
     isMale: true,
   },
   {
-    voiceURI: 'piper:es_MX-claude-high',
-    piperId: 'es_MX-claude-high',
-    label: 'Voz Cálida (Natural MX)',
+    voiceURI: 'piper:es_MX-ald-medium',
+    piperId: 'es_MX-ald-medium',
+    label: 'Voz México · Aldo',
     lang: 'es-MX',
-    isMale: false,
+    isMale: true,
   },
 ];
 
 const DEFAULT_NEURAL_URI = NEURAL_VOICE_PRESETS[0].voiceURI;
 const ORT_WASM_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
-const VOICE_PREF_STORAGE_KEY = 'cuaderno_reader_voice_uri_v2';
+const VOICE_PREF_STORAGE_KEY = 'cuaderno_reader_voice_uri_v3';
 
 /** Tier 1: Natural / Studio / Neural adult male Spanish OS voices */
 const NATURAL_MALE_VOICE_NAMES = [
@@ -123,13 +147,55 @@ const NATURAL_MALE_VOICE_NAMES = [
   'eduardo',
   'ricardo',
   'gabriel',
+  'lorenzo',
   'male',
   'hombre',
   'masculin',
 ];
 
 /** Natural recorded Spanish OS voices (much smoother than 1990s Eloquence voices!) */
-const NATURAL_FEMALE_OS_NAMES = ['paulina', 'mónica', 'monica', 'dalia', 'paloma', 'elena', 'sofia', 'sofía', 'google español'];
+const NATURAL_FEMALE_OS_NAMES = [
+  'salome',
+  'salomé',
+  'soledad',
+  'isabela',
+  'francisca',
+  'catalina',
+  'elena',
+  'camila',
+  'andrea',
+  'valentina',
+  'paloma',
+  'dalia',
+  'sofia',
+  'sofía',
+  'lucia',
+  'lucía',
+  'paulina',
+  'mónica',
+  'monica',
+  'google español',
+];
+
+/** Pan-Latin American (non-Mexican) locales prioritized for neutral Latin cadence */
+const PAN_LATIN_LOCALES = new Set([
+  'es-419',
+  'es-co',
+  'es-us',
+  'es-ar',
+  'es-cl',
+  'es-pe',
+  'es-ve',
+  'es-cr',
+  'es-uy',
+  'es-ec',
+  'es-do',
+  'es-pa',
+  'es-pr',
+  'es-gt',
+  'es-bo',
+  'es-py',
+]);
 
 /** Legacy macOS Eloquence voices — keep as last-resort fallback */
 const LEGACY_ELOQUENCE_NAMES = ['reed', 'rocko', 'eddy', 'flo', 'sandy', 'shelley', 'grandma', 'grandpa'];
@@ -175,7 +241,13 @@ function classifySpanishVoice(voice: SpeechSynthesisVoice): {
     return { score: -500, isSpanish: true, isMale: false, tier: 'other' };
   }
 
-  let score = lang === 'es-mx' || lang === 'es-419' || lang === 'es-us' || lang === 'es-co' ? 120 : 110;
+  let score = PAN_LATIN_LOCALES.has(lang)
+    ? 170
+    : lang === 'es-es'
+      ? 108
+      : lang === 'es-mx'
+        ? 96
+        : 115;
   const isNaturalMale = NATURAL_MALE_VOICE_NAMES.some((m) => name.includes(m));
   const isNaturalFemale = NATURAL_FEMALE_OS_NAMES.some((f) => name.includes(f));
   const isEloquence = LEGACY_ELOQUENCE_NAMES.some((e) => name.includes(e));
@@ -205,9 +277,15 @@ function formatVoiceLabel(voice: SpeechSynthesisVoice): string {
     .replace(/Microsoft\s+/i, '')
     .replace(/\s+Online\s*\(Natural\)/i, '')
     .replace(/\s*\(Enhanced\)|\s*\(Premium\)/i, '')
-    .replace(/Spanish \(Mexico\)/i, 'Español MX')
-    .replace(/Spanish \(Spain\)/i, 'Español ES')
-    .replace(/Spanish \(United States\)/i, 'Español US')
+    .replace(/Spanish \(United States\)/i, 'Latino Neutro')
+    .replace(/Spanish \(Colombia\)/i, 'Colombia')
+    .replace(/Spanish \(Argentina\)/i, 'Argentina')
+    .replace(/Spanish \(Chile\)/i, 'Chile')
+    .replace(/Spanish \(Venezuela\)/i, 'Venezuela')
+    .replace(/Spanish \(Peru\)/i, 'Perú')
+    .replace(/Spanish \(Costa Rica\)/i, 'Costa Rica')
+    .replace(/Spanish \(Mexico\)/i, 'México')
+    .replace(/Spanish \(Spain\)/i, 'España')
     .trim();
   return clean || 'Voz del sistema';
 }
@@ -378,6 +456,55 @@ let activePiperInitPromise: Promise<InstanceType<PiperModule['TtsSession']>> | n
 const neuralAudioBlobCache = new Map<string, Blob>();
 const MAX_NEURAL_CACHE = 40;
 
+async function ensureRhasspyVoiceCachedInOpfs(
+  relativePath: string,
+  onProgress?: (pct: number | null) => void
+): Promise<void> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return;
+  const root = await navigator.storage.getDirectory();
+  const dir = await root.getDirectoryHandle('piper', { create: true });
+
+  const ensureFile = async (rel: string, trackProgress: boolean) => {
+    const filename = rel.split('/').at(-1);
+    if (!filename) return;
+    try {
+      const existing = await dir.getFileHandle(filename);
+      const file = await existing.getFile();
+      if (file.size > 0) return;
+    } catch {
+      // not cached yet
+    }
+    const url = `${RHASSPY_PIPER_BASE}/${rel}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${filename}`);
+    const total = Number(res.headers.get('Content-Length') ?? 0);
+    const reader = res.body?.getReader();
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let loaded = 0;
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(new Uint8Array(value));
+          loaded += value.length;
+          if (trackProgress && total > 0) {
+            onProgress?.(Math.max(0, Math.min(100, Math.round((loaded * 100) / total))));
+          }
+        }
+      }
+    }
+    const blob = new Blob(chunks, { type: res.headers.get('Content-Type') ?? undefined });
+    const handle = await dir.getFileHandle(filename, { create: true });
+    const writable = await handle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+  };
+
+  await ensureFile(`${relativePath}.json`, false);
+  await ensureFile(relativePath, true);
+}
+
 async function getPiperSession(
   piperId: PiperVoiceId,
   onProgress?: (pct: number | null) => void
@@ -399,11 +526,17 @@ async function getPiperSession(
     const mod = await piperModulePromise;
     // Align onnxruntime-web WASM files with our installed onnxruntime-web@1.21.0
     mod.TtsSession.WASM_LOCATIONS.onnxWasm = ORT_WASM_CDN_BASE;
+    // Register & pre-cache official rhasspy/piper-voices models (e.g. es_AR-daniela-high)
+    const presetMeta = NEURAL_VOICE_PRESETS.find((p) => p.piperId === piperId);
+    if (presetMeta?.rhasspyRelativePath) {
+      (mod.PATH_MAP as Record<string, string>)[piperId] = presetMeta.rhasspyRelativePath;
+      await ensureRhasspyVoiceCachedInOpfs(presetMeta.rhasspyRelativePath, onProgress);
+    }
     // Clear singleton before creating a session for a different voiceId
     mod.TtsSession._instance = null;
 
     const session = await mod.TtsSession.create({
-      voiceId: piperId,
+      voiceId: piperId as Parameters<typeof mod.TtsSession.create>[0]['voiceId'],
       wasmPaths: {
         onnxWasm: ORT_WASM_CDN_BASE,
         piperData: mod.TtsSession.WASM_LOCATIONS.piperData,
@@ -889,7 +1022,7 @@ class TextReaderEngine {
 
     try {
       if (activePiperVoiceId !== preset.piperId || !activePiperSession) {
-        setLoading('Preparando voz del Tarot…');
+        setLoading(`Preparando ${preset.label}…`);
       }
 
       // Pre-fetch map so chunk N+1 renders in background while chunk N plays
@@ -899,7 +1032,7 @@ class TextReaderEngine {
         if (existing) return existing;
         const p = synthesizePiperChunk(preset.piperId, chunks[idx].text, (pct) => {
           if (pct !== null && pct < 100) {
-            setLoading(`Descargando voz del Tarot (${pct}%)…`);
+            setLoading(`Descargando voz latina (${pct}%)…`);
           }
         });
         inflight.set(idx, p);

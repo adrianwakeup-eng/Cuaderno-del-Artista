@@ -58,7 +58,7 @@ export const TextReaderBar: React.FC<{
                   onChange={(e) => textReaderEngine.selectVoiceByURI(e.target.value)}
                   aria-label="Seleccionar voz de lectura"
                   title="Cambiar voz de lectura"
-                  className="max-w-[155px] px-1.5 py-0.5 rounded-md bg-[#341b0c] hover:bg-[#4e2a14] border border-[#c99552]/40 text-[10px] text-[#f5dca8] focus:outline-none focus:border-[#f0c06c] cursor-pointer truncate"
+                  className="max-w-[185px] px-1.5 py-0.5 rounded-md bg-[#341b0c] hover:bg-[#4e2a14] border border-[#c99552]/40 text-[10px] text-[#f5dca8] focus:outline-none focus:border-[#f0c06c] cursor-pointer truncate"
                 >
                   {readerState.availableVoices.map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI} className="bg-[#221208] text-[#ffebc2]">
