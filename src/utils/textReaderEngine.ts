@@ -1,13 +1,12 @@
 /**
- * Natural Neutral Masculine Spanish Text-to-Speech Reader Engine.
- * - Strictly selects an unmistakable, calm, neutral adult MALE Spanish voice
- *   (prioritizing Studio/Neural male voices like Alonso, Jorge, Juan, Diego, Carlos,
- *   Álvaro, Pablo, then macOS adult baritone Reed / Rocko, while explicitly avoiding
- *   female voices including Chrome's "Google español", Mónica, Paulina, etc.).
- * - Waits for browser voices to finish loading before speaking so it NEVER falls back
- *   to the OS/browser default female voice on first click.
- * - Uses sentence-chunked playback with word-level offset tracking so Play, Pause,
- *   Resume, Restart, voice switching, and interactive Time-Bar Scrubbing work reliably.
+ * Studio Neural Spanish Text-to-Speech Reader Engine ("Voz del Tarot").
+ * - Uses local neural VITS voices via `@mintplex-labs/piper-tts-web` (ONNX Runtime Web)
+ *   defaulting to `es_MX-ald-medium` — a warm, calm, natural Latin American Spanish male
+ *   voice matching the serene tone of the Tarot narrator, cached offline in OPFS after first use.
+ * - Pre-synthesizes the next sentence chunk while the current chunk plays for seamless flow,
+ *   supporting real-time speed adjustment, instant Pause/Resume, Restart, and Time-Bar Scrubbing.
+ * - Gracefully falls back to `window.speechSynthesis` (preferring natural voices over robotic
+ *   legacy Eloquence voices) if offline before first model cache or if WebAssembly is unavailable.
  */
 
 export type ReaderStatus = 'idle' | 'playing' | 'paused' | 'ended';
@@ -17,6 +16,7 @@ export interface VoiceOption {
   label: string;
   lang: string;
   isMale: boolean;
+  isNeural?: boolean;
 }
 
 export interface TextReaderState {
@@ -34,11 +34,50 @@ export interface TextReaderState {
   availableVoices: VoiceOption[];
   rate: number;
   supported: boolean;
+  loadingMessage?: string | null;
 }
 
 type Listener = (state: TextReaderState) => void;
 
-/** Tier 1: Natural / Studio / Neural adult male Spanish voices */
+type PiperVoiceId = 'es_MX-ald-medium' | 'es_ES-davefx-medium' | 'es_MX-claude-high';
+
+interface NeuralVoicePreset {
+  voiceURI: string;
+  piperId: PiperVoiceId;
+  label: string;
+  lang: string;
+  isMale: boolean;
+}
+
+const NEURAL_VOICE_PRESETS: NeuralVoicePreset[] = [
+  {
+    voiceURI: 'piper:es_MX-ald-medium',
+    piperId: 'es_MX-ald-medium',
+    label: 'Voz del Tarot (Natural MX)',
+    lang: 'es-MX',
+    isMale: true,
+  },
+  {
+    voiceURI: 'piper:es_ES-davefx-medium',
+    piperId: 'es_ES-davefx-medium',
+    label: 'Voz Estudio (Natural ES)',
+    lang: 'es-ES',
+    isMale: true,
+  },
+  {
+    voiceURI: 'piper:es_MX-claude-high',
+    piperId: 'es_MX-claude-high',
+    label: 'Voz Cálida (Natural MX)',
+    lang: 'es-MX',
+    isMale: false,
+  },
+];
+
+const DEFAULT_NEURAL_URI = NEURAL_VOICE_PRESETS[0].voiceURI;
+const ORT_WASM_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
+const VOICE_PREF_STORAGE_KEY = 'cuaderno_reader_voice_uri_v2';
+
+/** Tier 1: Natural / Studio / Neural adult male Spanish OS voices */
 const NATURAL_MALE_VOICE_NAMES = [
   'alonso',
   'jorge',
@@ -89,66 +128,11 @@ const NATURAL_MALE_VOICE_NAMES = [
   'masculin',
 ];
 
-/** Tier 2: macOS built-in adult male Spanish voices (ordered by masculinity & warmth) */
-const BUILTIN_MALE_BARITONE = ['reed'];
-const BUILTIN_MALE_ALT = ['rocko'];
-const BUILTIN_MALE_LIGHT = ['eddy'];
+/** Natural recorded Spanish OS voices (much smoother than 1990s Eloquence voices!) */
+const NATURAL_FEMALE_OS_NAMES = ['paulina', 'mónica', 'monica', 'dalia', 'paloma', 'elena', 'sofia', 'sofía', 'google español'];
 
-/** Explicitly known FEMALE Spanish voices (including Chrome's built-in Google español!) */
-const FEMALE_VOICE_NAMES = [
-  'google español',
-  'google espanol',
-  'google spanish',
-  'monica',
-  'mónica',
-  'paulina',
-  'elena',
-  'helena',
-  'laura',
-  'lucia',
-  'lucía',
-  'sofia',
-  'sofía',
-  'sabina',
-  'dalia',
-  'paloma',
-  'salome',
-  'salomé',
-  'catalina',
-  'marisol',
-  'jimena',
-  'andrea',
-  'camila',
-  'valeria',
-  'valentina',
-  'ximena',
-  'isabella',
-  'conchita',
-  'penelope',
-  'mia',
-  'carmen',
-  'angelica',
-  'angélica',
-  'francisca',
-  'soledad',
-  'elvia',
-  'esperanza',
-  'elvira',
-  'estrella',
-  'triana',
-  'vera',
-  'abril',
-  'irene',
-  'lia',
-  'lía',
-  'flo',
-  'sandy',
-  'shelley',
-  'grandma',
-  'female',
-  'mujer',
-  'femenin',
-];
+/** Legacy macOS Eloquence voices — keep as last-resort fallback */
+const LEGACY_ELOQUENCE_NAMES = ['reed', 'rocko', 'eddy', 'flo', 'sandy', 'shelley', 'grandma', 'grandpa'];
 
 const NOVELTY_VOICE_NAMES = [
   'albert',
@@ -168,9 +152,10 @@ const NOVELTY_VOICE_NAMES = [
   'zarvox',
   'junior',
   'grandpa',
+  'grandma',
 ];
 
-type VoiceTier = 'natural-male' | 'baritone-male' | 'alt-male' | 'light-male' | 'other';
+type VoiceTier = 'natural-male' | 'natural-os' | 'eloquence' | 'other';
 
 function classifySpanishVoice(voice: SpeechSynthesisVoice): {
   score: number;
@@ -186,75 +171,33 @@ function classifySpanishVoice(voice: SpeechSynthesisVoice): {
     return { score: -1000, isSpanish: false, isMale: false, tier: 'other' };
   }
 
-  let score = 0;
-
-  // Neutral Spanish locale preference (MX / 419 / US / CO slightly ahead of ES)
-  if (lang === 'es-mx' || lang === 'es-419' || lang === 'es-us' || lang === 'es-co') {
-    score += 120;
-  } else {
-    score += 110;
-  }
-
-  // Strongly penalize novelty / robotic / elderly voices
   if (NOVELTY_VOICE_NAMES.some((n) => name.includes(n))) {
     return { score: -500, isSpanish: true, isMale: false, tier: 'other' };
   }
 
-  const isFemale = FEMALE_VOICE_NAMES.some((f) => name.includes(f));
-  if (isFemale) {
-    return { score: -250 + score, isSpanish: true, isMale: false, tier: 'other' };
-  }
-
+  let score = lang === 'es-mx' || lang === 'es-419' || lang === 'es-us' || lang === 'es-co' ? 120 : 110;
   const isNaturalMale = NATURAL_MALE_VOICE_NAMES.some((m) => name.includes(m));
-  const isBaritone = BUILTIN_MALE_BARITONE.some((m) => name.includes(m));
-  const isAltMale = BUILTIN_MALE_ALT.some((m) => name.includes(m));
-  const isLightMale = BUILTIN_MALE_LIGHT.some((m) => name.includes(m));
-
-  let tier: VoiceTier = 'other';
-  let isMale = false;
+  const isNaturalFemale = NATURAL_FEMALE_OS_NAMES.some((f) => name.includes(f));
+  const isEloquence = LEGACY_ELOQUENCE_NAMES.some((e) => name.includes(e));
 
   if (isNaturalMale) {
-    tier = 'natural-male';
-    isMale = true;
-    score += 300;
-    if (
-      name.includes('natural') ||
-      name.includes('neural') ||
-      name.includes('premium') ||
-      name.includes('enhanced') ||
-      name.includes('online')
-    ) {
-      score += 60;
-    }
-    if (
-      name.includes('alonso') ||
-      name.includes('jorge') ||
-      name.includes('juan') ||
-      name.includes('diego') ||
-      name.includes('carlos') ||
-      name.includes('alvaro') ||
-      name.includes('álvaro')
-    ) {
-      score += 25;
-    }
-  } else if (isBaritone) {
-    // macOS Reed: deep, clear, unmistakable adult male voice!
-    tier = 'baritone-male';
-    isMale = true;
-    score += 210;
-  } else if (isAltMale) {
-    // macOS Rocko: adult male voice
-    tier = 'alt-male';
-    isMale = true;
-    score += 165;
-  } else if (isLightMale) {
-    // macOS Eddy: lighter male voice, kept strictly below Reed and Rocko
-    tier = 'light-male';
-    isMale = true;
-    score += 110;
+    score += 340;
+    if (/natural|neural|premium|enhanced|online|siri/i.test(name)) score += 70;
+    return { score, isSpanish: true, isMale: true, tier: 'natural-male' };
   }
 
-  return { score, isSpanish: true, isMale, tier };
+  if (isNaturalFemale) {
+    score += 240;
+    if (/natural|neural|premium|enhanced|online|siri/i.test(name)) score += 60;
+    return { score, isSpanish: true, isMale: false, tier: 'natural-os' };
+  }
+
+  if (isEloquence) {
+    const isMaleEloq = name.includes('reed') || name.includes('rocko') || name.includes('eddy');
+    return { score: score + (isMaleEloq ? 40 : 10), isSpanish: true, isMale: isMaleEloq, tier: 'eloquence' };
+  }
+
+  return { score: score + 80, isSpanish: true, isMale: false, tier: 'other' };
 }
 
 function formatVoiceLabel(voice: SpeechSynthesisVoice): string {
@@ -266,24 +209,19 @@ function formatVoiceLabel(voice: SpeechSynthesisVoice): string {
     .replace(/Spanish \(Spain\)/i, 'Español ES')
     .replace(/Spanish \(United States\)/i, 'Español US')
     .trim();
-  return clean || 'Voz masculina';
+  return clean || 'Voz del sistema';
 }
 
 function getPreferredPitchForTier(tier: VoiceTier): number {
   switch (tier) {
     case 'natural-male':
-      return 0.9;
-    case 'baritone-male':
-      // Reed sounds unmistakably warm, deep & neutral masculine at 0.82
-      return 0.82;
-    case 'alt-male':
-      return 0.8;
-    case 'light-male':
-      // Lower pitch so Eddy also sounds clearly adult male
-      return 0.72;
+      return 0.96;
+    case 'natural-os':
+      return 0.98;
+    case 'eloquence':
+      return 0.88;
     default:
-      // Worst-case fallback if OS has zero male voices: deepen clearly
-      return 0.6;
+      return 0.95;
   }
 }
 
@@ -292,36 +230,50 @@ export function pickNeutralMaleSpanishVoice(preferredURI?: string): {
   tier: VoiceTier;
   options: VoiceOption[];
 } {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    return { voice: null, tier: 'other', options: [] };
-  }
-  const voices = window.speechSynthesis.getVoices();
-  if (!voices.length) return { voice: null, tier: 'other', options: [] };
+  const neuralOptions: VoiceOption[] = NEURAL_VOICE_PRESETS.map((p) => ({
+    voiceURI: p.voiceURI,
+    label: p.label,
+    lang: p.lang,
+    isMale: p.isMale,
+    isNeural: true,
+  }));
 
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return { voice: null, tier: 'other', options: neuralOptions };
+  }
+
+  const voices = window.speechSynthesis.getVoices();
   const ranked = voices
     .map((v) => ({ voice: v, ...classifySpanishVoice(v) }))
     .filter((item) => item.isSpanish && item.score > -400)
     .sort((a, b) => b.score - a.score);
 
-  // Only list male voices in the quick switcher when male voices exist
-  const maleOnly = ranked.filter((item) => item.isMale);
-  const selectable = maleOnly.length > 0 ? maleOnly : ranked;
+  // Deduplicate repeated macOS voice labels while keeping the highest-scored variant
+  const seenLabels = new Set<string>();
+  const osOptions: VoiceOption[] = [];
+  for (const item of ranked) {
+    const label = formatVoiceLabel(item.voice);
+    if (seenLabels.has(label)) continue;
+    seenLabels.add(label);
+    osOptions.push({
+      voiceURI: item.voice.voiceURI,
+      label: `${label} (Sistema)`,
+      lang: item.voice.lang,
+      isMale: item.isMale,
+      isNeural: false,
+    });
+  }
 
-  const options: VoiceOption[] = selectable.map((item) => ({
-    voiceURI: item.voice.voiceURI,
-    label: formatVoiceLabel(item.voice),
-    lang: item.voice.lang,
-    isMale: item.isMale,
-  }));
+  const options = [...neuralOptions, ...osOptions];
 
-  if (preferredURI) {
-    const manual = selectable.find((item) => item.voice.voiceURI === preferredURI);
+  if (preferredURI && !preferredURI.startsWith('piper:')) {
+    const manual = ranked.find((item) => item.voice.voiceURI === preferredURI);
     if (manual) {
       return { voice: manual.voice, tier: manual.tier, options };
     }
   }
 
-  const best = selectable[0] || null;
+  const best = ranked[0] || null;
   return {
     voice: best ? best.voice : null,
     tier: best ? best.tier : 'other',
@@ -336,7 +288,7 @@ interface TextChunk {
 }
 
 /**
- * Splits text into clean, natural chunks (<= 210 chars) on sentence/clause/word
+ * Splits text into natural, conversational chunks (<= 220 chars) on sentence/clause/word
  * boundaries while preserving exact global character offsets.
  */
 function buildReadingChunks(fullText: string, startChar: number): TextChunk[] {
@@ -346,7 +298,7 @@ function buildReadingChunks(fullText: string, startChar: number): TextChunk[] {
 
   while (pos < len && /\s/.test(fullText[pos])) pos++;
 
-  const MAX_CHUNK = 210;
+  const MAX_CHUNK = 220;
   while (pos < len) {
     const remaining = len - pos;
     if (remaining <= MAX_CHUNK) {
@@ -407,7 +359,7 @@ function snapToWordStart(text: string, approxIndex: number): number {
 function estimateDurationSec(text: string, rate: number): number {
   const clean = text.trim();
   if (!clean) return 0;
-  const charsPerSec = 14.0 * Math.max(0.5, rate);
+  const charsPerSec = 13.8 * Math.max(0.5, rate);
   return Math.max(1.5, clean.length / charsPerSec);
 }
 
@@ -415,6 +367,87 @@ function makeExcerpt(text: string): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (clean.length <= 44) return clean;
   return `${clean.slice(0, 42)}…`;
+}
+
+// Lazy Piper neural TTS session + WAV cache
+type PiperModule = typeof import('@mintplex-labs/piper-tts-web');
+let piperModulePromise: Promise<PiperModule> | null = null;
+let activePiperVoiceId: PiperVoiceId | null = null;
+let activePiperSession: InstanceType<PiperModule['TtsSession']> | null = null;
+let activePiperInitPromise: Promise<InstanceType<PiperModule['TtsSession']>> | null = null;
+const neuralAudioBlobCache = new Map<string, Blob>();
+const MAX_NEURAL_CACHE = 40;
+
+async function getPiperSession(
+  piperId: PiperVoiceId,
+  onProgress?: (pct: number | null) => void
+): Promise<InstanceType<PiperModule['TtsSession']>> {
+  if (activePiperSession && activePiperVoiceId === piperId) {
+    return activePiperSession;
+  }
+  if (activePiperInitPromise && activePiperVoiceId === piperId) {
+    return activePiperInitPromise;
+  }
+
+  activePiperVoiceId = piperId;
+  activePiperSession = null;
+
+  activePiperInitPromise = (async () => {
+    if (!piperModulePromise) {
+      piperModulePromise = import('@mintplex-labs/piper-tts-web');
+    }
+    const mod = await piperModulePromise;
+    // Align onnxruntime-web WASM files with our installed onnxruntime-web@1.21.0
+    mod.TtsSession.WASM_LOCATIONS.onnxWasm = ORT_WASM_CDN_BASE;
+    // Clear singleton before creating a session for a different voiceId
+    mod.TtsSession._instance = null;
+
+    const session = await mod.TtsSession.create({
+      voiceId: piperId,
+      wasmPaths: {
+        onnxWasm: ORT_WASM_CDN_BASE,
+        piperData: mod.TtsSession.WASM_LOCATIONS.piperData,
+        piperWasm: mod.TtsSession.WASM_LOCATIONS.piperWasm,
+      },
+      progress: (p) => {
+        if (p && p.total > 0 && p.url !== mod.INFERENCE_PROGRESS_URL) {
+          const pct = Math.max(0, Math.min(100, Math.round((p.loaded * 100) / p.total)));
+          onProgress?.(pct);
+        }
+      },
+    });
+    activePiperSession = session;
+    onProgress?.(null);
+    return session;
+  })();
+
+  try {
+    return await activePiperInitPromise;
+  } catch (err) {
+    activePiperVoiceId = null;
+    activePiperSession = null;
+    activePiperInitPromise = null;
+    throw err;
+  }
+}
+
+async function synthesizePiperChunk(
+  piperId: PiperVoiceId,
+  text: string,
+  onProgress?: (pct: number | null) => void
+): Promise<Blob> {
+  const key = `${piperId}|${text}`;
+  const cached = neuralAudioBlobCache.get(key);
+  if (cached) return cached;
+
+  const session = await getPiperSession(piperId, onProgress);
+  const blob = await session.predict(text);
+  if (neuralAudioBlobCache.size >= MAX_NEURAL_CACHE) {
+    const firstKey = neuralAudioBlobCache.keys().next().value;
+    if (firstKey) neuralAudioBlobCache.delete(firstKey);
+  }
+  neuralAudioBlobCache.set(key, blob);
+  return blob;
 }
 
 class TextReaderEngine {
@@ -425,13 +458,28 @@ class TextReaderEngine {
   private lastTickAt = 0;
   private selectedVoice: SpeechSynthesisVoice | null = null;
   private selectedVoiceTier: VoiceTier = 'other';
-  private preferredVoiceURI: string | undefined = undefined;
+  private preferredVoiceURI: string = DEFAULT_NEURAL_URI;
+  private activeAudio: HTMLAudioElement | null = null;
+  private activeObjectUrl: string | null = null;
 
   constructor() {
-    const supported =
+    const hasSpeech =
       typeof window !== 'undefined' &&
       'speechSynthesis' in window &&
       typeof SpeechSynthesisUtterance !== 'undefined';
+    const hasAudio = typeof window !== 'undefined' && typeof Audio !== 'undefined';
+    const supported = hasSpeech || hasAudio;
+
+    try {
+      const savedUri = typeof window !== 'undefined' ? window.localStorage.getItem(VOICE_PREF_STORAGE_KEY) : null;
+      if (savedUri) {
+        this.preferredVoiceURI = savedUri;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const defaultPreset = this.getActiveNeuralPreset() ?? NEURAL_VOICE_PRESETS[0];
 
     this.state = {
       active: false,
@@ -443,14 +491,21 @@ class TextReaderEngine {
       duration: 0,
       progress: 0,
       charIndex: 0,
-      voiceName: 'Voz masculina',
-      voiceURI: '',
-      availableVoices: [],
+      voiceName: defaultPreset.label,
+      voiceURI: this.preferredVoiceURI,
+      availableVoices: NEURAL_VOICE_PRESETS.map((p) => ({
+        voiceURI: p.voiceURI,
+        label: p.label,
+        lang: p.lang,
+        isMale: p.isMale,
+        isNeural: true,
+      })),
       rate: 1.0,
       supported,
+      loadingMessage: null,
     };
 
-    if (supported) {
+    if (hasSpeech) {
       this.refreshVoice();
       try {
         window.speechSynthesis.addEventListener?.('voiceschanged', () => {
@@ -462,13 +517,25 @@ class TextReaderEngine {
     }
   }
 
+  private getActiveNeuralPreset(): NeuralVoicePreset | null {
+    return NEURAL_VOICE_PRESETS.find((p) => p.voiceURI === this.preferredVoiceURI) ?? null;
+  }
+
   private refreshVoice(): void {
     const picked = pickNeutralMaleSpanishVoice(this.preferredVoiceURI);
     this.selectedVoice = picked.voice;
     this.selectedVoiceTier = picked.tier;
 
-    const nextName = picked.voice ? formatVoiceLabel(picked.voice) : 'Voz masculina';
-    const nextURI = picked.voice?.voiceURI || '';
+    const neuralPreset = this.getActiveNeuralPreset();
+    const nextName = neuralPreset
+      ? neuralPreset.label
+      : picked.voice
+        ? formatVoiceLabel(picked.voice)
+        : NEURAL_VOICE_PRESETS[0].label;
+    const nextURI = neuralPreset
+      ? neuralPreset.voiceURI
+      : picked.voice?.voiceURI || DEFAULT_NEURAL_URI;
+
     if (
       this.state.voiceName !== nextName ||
       this.state.voiceURI !== nextURI ||
@@ -484,9 +551,8 @@ class TextReaderEngine {
     }
   }
 
-  /** Wait briefly for Chrome/WebKit async voices list so we never fall back to female default */
-  private ensureVoicesLoaded(timeoutMs = 450): Promise<void> {
-    if (!this.state.supported) return Promise.resolve();
+  private ensureVoicesLoaded(timeoutMs = 350): Promise<void> {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return Promise.resolve();
     if (window.speechSynthesis.getVoices().length > 0) {
       this.refreshVoice();
       return Promise.resolve();
@@ -540,7 +606,7 @@ class TextReaderEngine {
     if (typeof window === 'undefined') return;
     this.lastTickAt = performance.now();
     this.timerId = window.setInterval(() => {
-      if (this.state.status !== 'playing') return;
+      if (this.state.status !== 'playing' || this.state.loadingMessage) return;
       const now = performance.now();
       const dt = (now - this.lastTickAt) / 1000;
       this.lastTickAt = now;
@@ -560,10 +626,33 @@ class TextReaderEngine {
     }, 80);
   }
 
+  private stopActiveAudio(): void {
+    if (this.activeAudio) {
+      try {
+        this.activeAudio.onended = null;
+        this.activeAudio.onerror = null;
+        this.activeAudio.pause();
+        this.activeAudio.src = '';
+      } catch {
+        // ignore
+      }
+      this.activeAudio = null;
+    }
+    if (this.activeObjectUrl) {
+      try {
+        URL.revokeObjectURL(this.activeObjectUrl);
+      } catch {
+        // ignore
+      }
+      this.activeObjectUrl = null;
+    }
+  }
+
   private cancelSpeechOnly(): void {
     this.playbackToken++;
     this.clearTimer();
-    if (this.state.supported) {
+    this.stopActiveAudio();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
       } catch {
@@ -574,6 +663,11 @@ class TextReaderEngine {
 
   public selectVoiceByURI(uri: string): void {
     this.preferredVoiceURI = uri;
+    try {
+      window.localStorage.setItem(VOICE_PREF_STORAGE_KEY, uri);
+    } catch {
+      // ignore
+    }
     this.refreshVoice();
     if (this.state.active && this.state.status === 'playing') {
       this.speakFromChar(snapToWordStart(this.state.text, this.state.charIndex));
@@ -607,6 +701,7 @@ class TextReaderEngine {
       duration,
       progress: 0,
       charIndex: 0,
+      loadingMessage: null,
     };
     this.emit();
     this.speakFromChar(0);
@@ -615,37 +710,50 @@ class TextReaderEngine {
 
   public pause(): void {
     if (!this.state.active || this.state.status !== 'playing') return;
+    if (this.activeAudio && !this.activeAudio.paused) {
+      this.activeAudio.pause();
+      this.clearTimer();
+      this.state = {
+        ...this.state,
+        status: 'paused',
+        loadingMessage: null,
+      };
+      this.emit();
+      return;
+    }
     this.cancelSpeechOnly();
     this.state = {
       ...this.state,
       status: 'paused',
+      loadingMessage: null,
     };
     this.emit();
   }
 
   public resume(): void {
     if (!this.state.active || !this.state.text) return;
-    if (this.state.status === 'playing') return;
+    if (this.activeAudio && this.activeAudio.paused && !this.activeAudio.ended) {
+      this.state = { ...this.state, status: 'playing', loadingMessage: null };
+      this.emit();
+      this.startTimer();
+      void this.activeAudio.play().catch(() => {
+        this.speakFromChar(snapToWordStart(this.state.text, this.state.charIndex));
+      });
+      return;
+    }
     const startChar =
-      this.state.status === 'ended' || this.state.charIndex >= this.state.text.length - 2
+      this.state.status === 'ended' || this.state.progress >= 0.985
         ? 0
         : snapToWordStart(this.state.text, this.state.charIndex);
-
-    if (startChar === 0) {
-      this.state = {
-        ...this.state,
-        status: 'playing',
-        currentTime: 0,
-        progress: 0,
-        charIndex: 0,
-      };
-    } else {
-      this.state = {
-        ...this.state,
-        status: 'playing',
-        charIndex: startChar,
-      };
-    }
+    const nextProgress = this.state.text.length > 0 ? startChar / this.state.text.length : 0;
+    this.state = {
+      ...this.state,
+      status: 'playing',
+      charIndex: startChar,
+      progress: nextProgress,
+      currentTime: nextProgress * this.state.duration,
+      loadingMessage: null,
+    };
     this.emit();
     this.speakFromChar(startChar);
   }
@@ -667,54 +775,37 @@ class TextReaderEngine {
       currentTime: 0,
       progress: 0,
       charIndex: 0,
+      loadingMessage: null,
     };
     this.emit();
     this.speakFromChar(0);
   }
 
-  public seekToProgress(norm: number): void {
+  public seekToProgress(rawProgress: number): void {
     if (!this.state.active || !this.state.text) return;
-    const clamped = Math.max(0, Math.min(1, norm));
-    const targetChar = snapToWordStart(
-      this.state.text,
-      Math.round(clamped * this.state.text.length)
-    );
-    const actualProgress =
-      this.state.text.length > 0 ? targetChar / this.state.text.length : 0;
-    const targetTime = actualProgress * this.state.duration;
+    const clamped = Math.max(0, Math.min(1, rawProgress));
+    const targetChar = snapToWordStart(this.state.text, clamped * this.state.text.length);
+    const syncedProgress = this.state.text.length > 0 ? targetChar / this.state.text.length : 0;
     const wasPlaying = this.state.status === 'playing';
-
-    this.cancelSpeechOnly();
-
-    if (clamped >= 0.99) {
-      this.state = {
-        ...this.state,
-        status: 'ended',
-        currentTime: this.state.duration,
-        progress: 1,
-        charIndex: this.state.text.length,
-      };
-      this.emit();
-      return;
-    }
 
     this.state = {
       ...this.state,
-      status: wasPlaying ? 'playing' : 'paused',
-      currentTime: targetTime,
-      progress: actualProgress,
       charIndex: targetChar,
+      progress: syncedProgress,
+      currentTime: syncedProgress * this.state.duration,
+      status: wasPlaying ? 'playing' : 'paused',
     };
     this.emit();
 
     if (wasPlaying) {
       this.speakFromChar(targetChar);
+    } else {
+      this.cancelSpeechOnly();
     }
   }
 
   public setRate(rate: number): void {
-    const nextRate = Math.max(0.75, Math.min(1.4, rate));
-    if (Math.abs(nextRate - this.state.rate) < 0.01) return;
+    const nextRate = Math.max(0.75, Math.min(1.5, Number(rate.toFixed(2))));
     const wasPlaying = this.state.status === 'playing';
     const curProgress = this.state.progress;
     const nextDuration = estimateDurationSec(this.state.text, nextRate);
@@ -725,6 +816,10 @@ class TextReaderEngine {
       currentTime: curProgress * nextDuration,
     };
     this.emit();
+    if (this.activeAudio) {
+      this.activeAudio.playbackRate = nextRate;
+      return;
+    }
     if (this.state.active && wasPlaying) {
       this.speakFromChar(snapToWordStart(this.state.text, this.state.charIndex));
     }
@@ -743,6 +838,7 @@ class TextReaderEngine {
       duration: 0,
       progress: 0,
       charIndex: 0,
+      loadingMessage: null,
     };
     this.emit();
   }
@@ -762,7 +858,160 @@ class TextReaderEngine {
         currentTime: this.state.duration,
         progress: 1,
         charIndex: fullText.length,
+        loadingMessage: null,
       };
+      this.emit();
+      return;
+    }
+
+    const neuralPreset = this.getActiveNeuralPreset();
+    if (neuralPreset && typeof Audio !== 'undefined') {
+      void this.speakNeuralChunks(token, fullText, chunks, neuralPreset);
+      return;
+    }
+
+    this.speakWithBrowserSynthesis(token, fullText, chunks);
+  }
+
+  private async speakNeuralChunks(
+    token: number,
+    fullText: string,
+    chunks: TextChunk[],
+    preset: NeuralVoicePreset
+  ): Promise<void> {
+    const setLoading = (msg: string | null) => {
+      if (token !== this.playbackToken) return;
+      if (this.state.loadingMessage !== msg) {
+        this.state = { ...this.state, loadingMessage: msg };
+        this.emit();
+      }
+    };
+
+    try {
+      if (activePiperVoiceId !== preset.piperId || !activePiperSession) {
+        setLoading('Preparando voz del Tarot…');
+      }
+
+      // Pre-fetch map so chunk N+1 renders in background while chunk N plays
+      const inflight = new Map<number, Promise<Blob>>();
+      const getChunkBlob = (idx: number): Promise<Blob> => {
+        const existing = inflight.get(idx);
+        if (existing) return existing;
+        const p = synthesizePiperChunk(preset.piperId, chunks[idx].text, (pct) => {
+          if (pct !== null && pct < 100) {
+            setLoading(`Descargando voz del Tarot (${pct}%)…`);
+          }
+        });
+        inflight.set(idx, p);
+        return p;
+      };
+
+      this.startTimer();
+
+      for (let i = 0; i < chunks.length; i++) {
+        if (token !== this.playbackToken) return;
+
+        const blob = await getChunkBlob(i);
+        if (token !== this.playbackToken) return;
+        setLoading(null);
+
+        // Kick off synthesis of the next chunk while this one plays
+        if (i + 1 < chunks.length) {
+          void getChunkBlob(i + 1).catch(() => {
+            // handled when loop reaches i + 1
+          });
+        }
+
+        const chunk = chunks[i];
+        await this.playBlobChunk(token, blob, fullText, chunk);
+        if (token !== this.playbackToken) return;
+
+        const ratio = fullText.length > 0 ? chunk.end / fullText.length : 1;
+        this.state = {
+          ...this.state,
+          charIndex: chunk.end,
+          progress: Math.min(1, ratio),
+          currentTime: Math.min(this.state.duration, ratio * this.state.duration),
+        };
+        this.emit();
+      }
+
+      if (token !== this.playbackToken) return;
+      this.clearTimer();
+      this.stopActiveAudio();
+      this.state = {
+        ...this.state,
+        status: 'ended',
+        currentTime: this.state.duration,
+        progress: 1,
+        charIndex: fullText.length,
+        loadingMessage: null,
+      };
+      this.emit();
+    } catch {
+      // Seamless automatic fallback to OS voice if offline before OPFS cache or WASM blocked
+      if (token !== this.playbackToken) return;
+      setLoading(null);
+      this.speakWithBrowserSynthesis(token, fullText, chunks);
+    }
+  }
+
+  private playBlobChunk(
+    token: number,
+    blob: Blob,
+    fullText: string,
+    chunk: TextChunk
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (token !== this.playbackToken) {
+        resolve();
+        return;
+      }
+      this.stopActiveAudio();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      // Warm serene pacing slightly matching the Tarot narrator
+      audio.playbackRate = Number((this.state.rate * 0.96).toFixed(2));
+      this.activeObjectUrl = url;
+      this.activeAudio = audio;
+
+      const chunkStartRatio = fullText.length > 0 ? chunk.start / fullText.length : 0;
+      const chunkSpanRatio = fullText.length > 0 ? (chunk.end - chunk.start) / fullText.length : 1;
+
+      audio.ontimeupdate = () => {
+        if (token !== this.playbackToken || !audio.duration || !Number.isFinite(audio.duration)) return;
+        const localPct = Math.max(0, Math.min(1, audio.currentTime / audio.duration));
+        const globalRatio = Math.min(0.995, chunkStartRatio + chunkSpanRatio * localPct);
+        const globalChar = Math.round(globalRatio * fullText.length);
+        this.lastTickAt = performance.now();
+        this.state = {
+          ...this.state,
+          charIndex: Math.max(this.state.charIndex, globalChar),
+          progress: globalRatio,
+          currentTime: globalRatio * this.state.duration,
+        };
+        this.emit();
+      };
+
+      audio.onended = () => {
+        this.stopActiveAudio();
+        resolve();
+      };
+      audio.onerror = () => {
+        this.stopActiveAudio();
+        reject(new Error('Audio playback failed'));
+      };
+
+      void audio.play().catch((err) => {
+        this.stopActiveAudio();
+        reject(err);
+      });
+    });
+  }
+
+  private speakWithBrowserSynthesis(token: number, fullText: string, chunks: TextChunk[]): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      this.state = { ...this.state, status: 'paused', loadingMessage: null };
       this.emit();
       return;
     }
@@ -782,6 +1031,7 @@ class TextReaderEngine {
             currentTime: this.state.duration,
             progress: 1,
             charIndex: fullText.length,
+            loadingMessage: null,
           };
           this.emit();
           return;
@@ -796,8 +1046,7 @@ class TextReaderEngine {
           utt.lang = 'es-MX';
         }
 
-        // Warm, steady, unmistakably adult male voice prosody
-        const baseRate = this.selectedVoiceTier === 'natural-male' ? 0.96 : 0.92;
+        const baseRate = this.selectedVoiceTier === 'natural-male' ? 0.96 : 0.94;
         utt.rate = Number((baseRate * this.state.rate).toFixed(2));
         utt.pitch = getPreferredPitchForTier(this.selectedVoiceTier);
         utt.volume = 1;
@@ -840,7 +1089,7 @@ class TextReaderEngine {
           window.speechSynthesis.speak(utt);
         } catch {
           this.clearTimer();
-          this.state = { ...this.state, status: 'paused' };
+          this.state = { ...this.state, status: 'paused', loadingMessage: null };
           this.emit();
         }
       };

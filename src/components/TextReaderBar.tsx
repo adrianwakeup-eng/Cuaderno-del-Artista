@@ -44,7 +44,9 @@ export const TextReaderBar: React.FC<{
                   {readerState.excerpt || 'Lectura de texto'}
                 </p>
                 <p className="text-[9.5px] text-[#cfa874] truncate leading-tight">
-                  Voz masculina neutral · {readerState.voiceName}
+                  {readerState.loadingMessage
+                    ? readerState.loadingMessage
+                    : `Narrador Atelier · ${readerState.voiceName}`}
                 </p>
               </div>
             </div>
@@ -54,9 +56,9 @@ export const TextReaderBar: React.FC<{
                 <select
                   value={readerState.voiceURI}
                   onChange={(e) => textReaderEngine.selectVoiceByURI(e.target.value)}
-                  aria-label="Seleccionar voz masculina"
-                  title="Cambiar voz masculina"
-                  className="max-w-[132px] px-1.5 py-0.5 rounded-md bg-[#341b0c] hover:bg-[#4e2a14] border border-[#c99552]/40 text-[10px] text-[#f5dca8] focus:outline-none focus:border-[#f0c06c] cursor-pointer truncate"
+                  aria-label="Seleccionar voz de lectura"
+                  title="Cambiar voz de lectura"
+                  className="max-w-[155px] px-1.5 py-0.5 rounded-md bg-[#341b0c] hover:bg-[#4e2a14] border border-[#c99552]/40 text-[10px] text-[#f5dca8] focus:outline-none focus:border-[#f0c06c] cursor-pointer truncate"
                 >
                   {readerState.availableVoices.map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI} className="bg-[#221208] text-[#ffebc2]">

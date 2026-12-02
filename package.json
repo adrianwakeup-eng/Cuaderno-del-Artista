@@ -26,6 +26,7 @@
     "@capacitor/core": "^6.2.3",
     "@google/genai": "^2.4.0",
     "@imgly/background-removal": "^1.7.0",
+    "@mintplex-labs/piper-tts-web": "^1.0.5",
     "@tailwindcss/vite": "^4.3.3",
     "@tesseract.js-data/eng": "^1.0.0",
     "@types/three": "^0.187.0",
