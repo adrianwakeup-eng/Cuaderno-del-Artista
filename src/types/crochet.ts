@@ -4,6 +4,7 @@ export type StudioSection =
   | 'materiales'
   | 'proyectos'
   | 'stickers'
+  | 'maniquies'
   | 'gifs'
   | 'fuentes'
   | 'pinceles'

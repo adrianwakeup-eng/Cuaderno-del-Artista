@@ -51,6 +51,11 @@ const PatternsView = lazy(() =>
 const FramesGalleryView = lazy(() =>
   import('./components/FramesGalleryView').then((m) => ({ default: m.FramesGalleryView }))
 );
+const MannequinsGalleryView = lazy(() =>
+  import('./components/MannequinsGalleryView').then((m) => ({
+    default: m.MannequinsGalleryView,
+  }))
+);
 const GoogleDriveModal = lazy(() =>
   import('./components/GoogleDriveModal').then((m) => ({ default: m.GoogleDriveModal }))
 );
@@ -1215,6 +1220,34 @@ export default function App() {
                   showToast(`Sticker realista pegado: ${title}`);
                 }}
                 onUploadImageToNotebook={() => imageUploadRef.current?.click()}
+                onNotify={showToast}
+                onReturnToNotebook={() => setActiveSection('cuaderno')}
+              />
+            )}
+
+            {activeSection === 'maniquies' && (
+              <MannequinsGalleryView
+                onInsertMannequin={(dataUrl, title, widthPx) => {
+                  const target = getActiveEditableSpread();
+                  const imgCount = target
+                    ? target.elements.filter((e) => e.type === 'image').length
+                    : 0;
+                  const side = imgCount % 2 === 0 ? 'right' : 'left';
+                  const offsetX = 20 + ((imgCount * 11) % 34);
+                  const offsetY = 10 + ((imgCount * 9) % 24);
+                  insertElementOnCurrentSpread({
+                    side,
+                    type: 'image',
+                    x: offsetX,
+                    y: offsetY,
+                    width: widthPx,
+                    content: dataUrl,
+                    title,
+                    rotation: 0,
+                    frameStyle: 'minimal',
+                  });
+                  showToast(`Maniquí colocado en la hoja: ${title}`);
+                }}
                 onNotify={showToast}
                 onReturnToNotebook={() => setActiveSection('cuaderno')}
               />

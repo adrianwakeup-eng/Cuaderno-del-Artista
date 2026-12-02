@@ -1558,11 +1558,37 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
             icon={<Flower2 className="w-3.5 h-3.5" />}
             label="Stickers"
             active={activeSection === 'stickers' || activeSection === 'gifs'}
-            className="col-span-2"
             onClick={() => {
               audioEngine.playYarnPluck(5);
               onGoToSection('stickers');
               setOpenDrawer(null);
+            }}
+          />
+          <StudioToolTile
+            icon={
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="w-3.5 h-3.5"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="3.5" r="1.2" />
+                <path d="M10.5 6.2h3" />
+                <path d="M9.5 6.5 C7.5 7.2 7 8.8 7.8 10.6 C8.5 12 9 13.2 8.7 14.5 C8.2 16 7 17.4 7.4 18.6 C8.4 19.3 15.6 19.3 16.6 18.6 C17 17.4 15.8 16 15.3 14.5 C15 13.2 15.5 12 16.2 10.6 C17 8.8 16.5 7.2 14.5 6.5 Z" />
+                <path d="M12 19.2v2.8M9.4 22h5.2" />
+              </svg>
+            }
+            label="Maniquíes"
+            active={activeSection === 'maniquies'}
+            onClick={() => {
+              audioEngine.playYarnPluck(6);
+              onGoToSection('maniquies');
+              setOpenDrawer(null);
+              onCloseMobileDrawer?.();
             }}
           />
           <button
