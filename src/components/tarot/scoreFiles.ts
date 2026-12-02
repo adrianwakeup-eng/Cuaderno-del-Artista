@@ -2,7 +2,7 @@ export async function scoreMp3(notes: number[][], secondsPerBeat: number,
   play: (context: OfflineAudioContext, pitches: number[], time: number) => void) {
   const { Mp3Encoder } = await import('@breezystack/lamejs');
   const sampleRate = 44100;
-  const context = new OfflineAudioContext(1, Math.ceil((notes.length * secondsPerBeat + 1.2) * sampleRate), sampleRate);
+  const context = new OfflineAudioContext(1, Math.ceil((notes.length * secondsPerBeat + 3.4) * sampleRate), sampleRate);
   notes.forEach((chord, index) => { if (chord.length) play(context, chord, index * secondsPerBeat); });
   const rendered = (await context.startRendering()).getChannelData(0);
   const samples = new Int16Array(rendered.length);

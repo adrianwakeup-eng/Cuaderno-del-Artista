@@ -777,6 +777,7 @@
   border-radius: 999px;
   background: #182b20;
   color: #ffebbd;
+  cursor: pointer;
 }
 .tarot-full-guitar-actions button[aria-pressed='true'] { color: #182b20; background: #ffebbd; }
 .tarot-full-guitar-actions .tarot-guitar-lock {

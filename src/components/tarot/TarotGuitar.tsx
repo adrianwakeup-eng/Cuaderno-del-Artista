@@ -3,6 +3,11 @@ import { GuitarScore } from './GuitarScore';
 import { formatGuitarFrequency, GuitarTuner } from './GuitarTuner';
 import { GuitarMetronome } from './GuitarMetronome';
 import { CircleOfFifths } from './CircleOfFifths';
+import {
+  GUITAR_TONE_PRESETS,
+  playAcousticGuitarNote,
+  type GuitarTonePreset,
+} from './guitarAudio';
 import { Lock, Unlock } from 'lucide-react';
 import headstock from './clavijero-atrapasuenos.webp';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -46,28 +51,19 @@ const frets = Array.from({ length: 19 }, (_, index) => {
   return { number, distance: (nutX - x) / (nutX - neckJoinX), x };
 });
 
-export function playGuitarNote(context: BaseAudioContext, frequency: number, attack: number, start = context.currentTime) {
-  const period = context.sampleRate / frequency;
-  const delay = Math.floor(period);
-  const fraction = period - delay;
-  const buffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
-  const samples = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) {
-    samples[i] = i <= delay
-      ? (Math.random() * 2 - 1) * (.27 + attack * .23)
-      : (samples[i - delay] * (1 - fraction) + samples[i - delay - 1] * fraction) * .988;
-  }
-  const voice = context.createBufferSource();
-  const gain = context.createGain();
-  voice.buffer = buffer;
-  gain.gain.setValueAtTime(.22 + attack * .24, start);
-  gain.gain.exponentialRampToValueAtTime(.001, start + 1);
-  voice.connect(gain).connect(context.destination);
-  voice.start(start);
+export function playGuitarNote(
+  context: BaseAudioContext,
+  frequency: number,
+  attack: number,
+  start = context.currentTime,
+  preset: GuitarTonePreset = 'arpa-eco'
+) {
+  playAcousticGuitarNote(context, frequency, attack, start, preset);
 }
 
 export function TarotGuitar({ onClose }: { onClose: () => void }) {
   const [scoreOpen, setScoreOpen] = useState(false);
+  const [tonePreset, setTonePreset] = useState<GuitarTonePreset>('arpa-eco');
   const [lastTouch, setLastTouch] = useState<{ string: number; fret: number } | null>(null);
   const [lastPluck, setLastPluck] = useState<{ note: number; frequency: number; attack: number } | null>(null);
   const [hz, setHz] = useState(432);
@@ -150,7 +146,9 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
   }
 
   function scheduleChord(context: BaseAudioContext, notes: number[], start: number) {
-    notes.forEach((note, index) => playGuitarNote(context, hz * 2 ** ((note - 69) / 12), .21, start + index * .026));
+    notes.forEach((note, index) =>
+      playGuitarNote(context, hz * 2 ** ((note - 69) / 12), .22, start + index * .032, tonePreset)
+    );
   }
 
   function pluck(index: number, attack: number, fret = heldFret(index), touchX?: number) {
@@ -175,7 +173,7 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
 
     const context = audioRef.current ??= new AudioContext();
     if (context.state === 'suspended') void context.resume().catch(() => {});
-    playGuitarNote(context, frequency, attack);
+    playGuitarNote(context, frequency, attack, context.currentTime, tonePreset);
   }
 
   function strumPoint(clientX: number, clientY: number, time: number) {
@@ -391,6 +389,17 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
         </div>
       )}
       <div className="tarot-full-guitar-actions">
+        <button
+          type="button"
+          title={GUITAR_TONE_PRESETS.find((p) => p.id === tonePreset)?.description}
+          onClick={() => {
+            const idx = GUITAR_TONE_PRESETS.findIndex((p) => p.id === tonePreset);
+            const next = GUITAR_TONE_PRESETS[(idx + 1) % GUITAR_TONE_PRESETS.length];
+            setTonePreset(next.id);
+          }}
+        >
+          Tono: {GUITAR_TONE_PRESETS.find((p) => p.id === tonePreset)?.label}
+        </button>
         <button type="button" aria-pressed={touchRange !== null}
           onClick={() => setTouchRange((range) => range === null ? 1 : null)}>
           {touchRange === null ? 'Trastes táctiles' : 'Volver a la guitarra'}
