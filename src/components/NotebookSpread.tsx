@@ -367,9 +367,12 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     !isMandalaMode && !isCatalogSpread ? spreads[safeIndex - catalogCount] ?? spreads[0] : null;
 
   const [internalZoom, setInternalZoom] = useState(100);
+  const isPinchingRef = useRef(false);
   const zoom = controlledZoom ?? internalZoom;
   const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
+  if (!isPinchingRef.current) {
+    zoomRef.current = zoom;
+  }
   const setZoom = useCallback(
     (updater: number | ((z: number) => number)) => {
       const current = zoomRef.current;
@@ -448,8 +451,11 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
   } | null>(null);
 
   const bookViewportRef = useRef<HTMLDivElement>(null);
+  const bookSpacerRef = useRef<HTMLDivElement>(null);
   const bookContainerRef = useRef<HTMLDivElement>(null);
   const bookContentRef = useRef<HTMLDivElement>(null);
+  const pinchCooldownUntilRef = useRef(0);
+  const cancelActivePageInteractionRef = useRef<(() => void) | null>(null);
   const lastActiveSideRef = useRef<'left' | 'right'>('right');
   const [bookBaseSize, setBookBaseSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [isSpacePanning, setIsSpacePanning] = useState(false);
@@ -485,6 +491,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
 
   // Synchronously keep scroll anchored to the exact viewport center or cursor point BEFORE paint (zero jump/drift)
   useLayoutEffect(() => {
+    if (isPinchingRef.current) return;
     const prevZoom = prevZoomForCenterRef.current;
     prevZoomForCenterRef.current = zoom;
     if (prevZoom === zoom) return;
@@ -570,11 +577,28 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
     const viewport = bookViewportRef.current;
     if (!viewport || showOverview) return;
 
+    const activeTouchPointers = new Map<number, { x: number; y: number }>();
+
     let pinchState: {
+      p1Id: number;
+      p2Id: number;
       startDist: number;
       startZoom: number;
       bookX: number;
       bookY: number;
+      latestZoom: number;
+      latestMidX: number;
+      latestMidY: number;
+      rafId: number | null;
+      lastReactSync: number;
+    } | null = null;
+
+    let touchPanState: {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      scrollLeft: number;
+      scrollTop: number;
     } | null = null;
 
     let panState: {
@@ -584,65 +608,248 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       scrollTop: number;
     } | null = null;
 
-    const getTouchDist = (t1: Touch, t2: Touch) =>
-      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-
-    const getBookOffset = (scale: number) => {
+    const getBookMetrics = () => {
       const baseW = bookContentRef.current?.offsetWidth || bookBaseSize.w || viewport.clientWidth;
       const baseH = bookContentRef.current?.offsetHeight || bookBaseSize.h || viewport.clientHeight;
+      const cs = window.getComputedStyle(viewport);
+      const padX = parseFloat(cs.paddingLeft) || 0;
+      const padY = parseFloat(cs.paddingTop) || 0;
+      return { baseW, baseH, padX, padY };
+    };
+
+    const getBookOffset = (scale: number) => {
+      const { baseW, baseH, padX, padY } = getBookMetrics();
       return {
-        offsetX: Math.max(0, (viewport.clientWidth - baseW * scale) / 2),
-        offsetY: Math.max(0, (viewport.clientHeight - baseH * scale) / 2),
+        baseW,
+        baseH,
+        offsetX: Math.max(padX, (viewport.clientWidth - baseW * scale) / 2),
+        offsetY: Math.max(padY, (viewport.clientHeight - baseH * scale) / 2),
       };
     };
 
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
+    const applyLivePinchDom = (
+      nextZoom: number,
+      bookX: number,
+      bookY: number,
+      anchorX: number,
+      anchorY: number
+    ) => {
+      const nextScale = nextZoom / 100;
+      const { baseW, baseH, offsetX, offsetY } = getBookOffset(nextScale);
+      if (bookSpacerRef.current && baseW > 0 && baseH > 0) {
+        bookSpacerRef.current.style.width = `${Math.round(baseW * nextScale)}px`;
+        bookSpacerRef.current.style.height = `${Math.round(baseH * nextScale)}px`;
+      }
+      if (bookContainerRef.current) {
+        bookContainerRef.current.style.transform =
+          Math.abs(nextScale - 1) < 0.001 ? '' : `scale(${nextScale})`;
+      }
+      const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      viewport.scrollLeft = Math.max(
+        0,
+        Math.min(maxScrollLeft, bookX * nextScale + offsetX - anchorX)
+      );
+      viewport.scrollTop = Math.max(
+        0,
+        Math.min(maxScrollTop, bookY * nextScale + offsetY - anchorY)
+      );
+      zoomRef.current = nextZoom;
+    };
+
+    const startPinchFromActivePointers = () => {
+      const entries = Array.from(activeTouchPointers.entries());
+      if (entries.length < 2) return;
+      const [p1Id, p1] = entries[0];
+      const [p2Id, p2] = entries[1];
+
+      // Immediately cancel any single-finger drag, drawing stroke, marquee, or page-flip
+      isPinchingRef.current = true;
+      touchPanState = null;
+      cancelActivePageInteractionRef.current?.();
+      if (dragFlipRef.current) {
+        dragFlipRef.current = null;
+        setFlipDir(null);
+        setFlipAngle(0);
+      }
+
+      const dist = Math.max(12, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const rect = viewport.getBoundingClientRect();
+      const midX = (p1.x + p2.x) / 2 - rect.left;
+      const midY = (p1.y + p2.y) / 2 - rect.top;
+      const startZoom = zoomRef.current;
+      const startScale = startZoom / 100;
+      const { offsetX, offsetY } = getBookOffset(startScale);
+
+      pinchState = {
+        p1Id,
+        p2Id,
+        startDist: dist,
+        startZoom,
+        bookX: (viewport.scrollLeft + midX - offsetX) / startScale,
+        bookY: (viewport.scrollTop + midY - offsetY) / startScale,
+        latestZoom: startZoom,
+        latestMidX: midX,
+        latestMidY: midY,
+        rafId: null,
+        lastReactSync: performance.now(),
+      };
+    };
+
+    const finishPinchIfNeeded = () => {
+      if (!pinchState) return;
+      const finished = pinchState;
+      pinchState = null;
+      if (finished.rafId !== null) {
+        cancelAnimationFrame(finished.rafId);
+      }
+      const finalZoom = Math.max(25, Math.min(800, Math.round(finished.latestZoom)));
+      applyLivePinchDom(
+        finalZoom,
+        finished.bookX,
+        finished.bookY,
+        finished.latestMidX,
+        finished.latestMidY
+      );
+      skipAutoCenterZoomRef.current = true;
+      setZoom(finalZoom);
+      pinchCooldownUntilRef.current = performance.now() + 180;
+    };
+
+    // Prevent Chromium/Windows native multi-touch zoom or scroll hijacking
+    const onTouchGuard = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
         e.preventDefault();
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-        const dist = Math.max(12, getTouchDist(t1, t2));
-        const rect = viewport.getBoundingClientRect();
-        const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
-        const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
-        const startZoom = zoomRef.current;
-        const startScale = startZoom / 100;
-        const { offsetX, offsetY } = getBookOffset(startScale);
-        pinchState = {
-          startDist: dist,
-          startZoom,
-          bookX: (viewport.scrollLeft + midX - offsetX) / startScale,
-          bookY: (viewport.scrollTop + midY - offsetY) / startScale,
-        };
       }
     };
 
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && pinchState) {
-        e.preventDefault();
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-        const dist = Math.max(12, getTouchDist(t1, t2));
-        const nextZoom = Math.max(
-          25,
-          Math.min(800, Math.round(pinchState.startZoom * (dist / pinchState.startDist)))
+    const onPointerDownCapture = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activeTouchPointers.size >= 2) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!pinchState) {
+            startPinchFromActivePointers();
+          }
+          return;
+        }
+
+        // Single-finger touch pan when touching empty background, catalog, mandala, or locked area
+        const targetEl = e.target as HTMLElement | null;
+        const isOnInteractiveControl = Boolean(
+          targetEl?.closest(
+            'button, input, textarea, select, [role="button"], [data-ui-control="true"], [data-notebook-object]'
+          )
         );
-        const rect = viewport.getBoundingClientRect();
-        const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
-        const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
-        zoomAnchorRef.current = {
-          bookX: pinchState.bookX,
-          bookY: pinchState.bookY,
-          anchorX: midX,
-          anchorY: midY,
+        const isDrawingToolOnEditable =
+          !isCatalogView && (activeTool === 'draw' || activeTool === 'eraser');
+        if (!isOnInteractiveControl && !isDrawingToolOnEditable) {
+          touchPanState = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            scrollLeft: viewport.scrollLeft,
+            scrollTop: viewport.scrollTop,
+          };
+        }
+        return;
+      }
+
+      if (e.button === 1 || (e.button === 0 && isSpacePanning)) {
+        e.preventDefault();
+        e.stopPropagation();
+        panState = {
+          startX: e.clientX,
+          startY: e.clientY,
+          scrollLeft: viewport.scrollLeft,
+          scrollTop: viewport.scrollTop,
         };
-        setZoom(nextZoom);
       }
     };
 
-    const onTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2 && pinchState) {
-        pinchState = null;
+    const onPointerMoveGlobal = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && activeTouchPointers.has(e.pointerId)) {
+        activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (pinchState) {
+          const p1 = activeTouchPointers.get(pinchState.p1Id);
+          const p2 = activeTouchPointers.get(pinchState.p2Id);
+          if (!p1 || !p2) {
+            if (activeTouchPointers.size >= 2) {
+              finishPinchIfNeeded();
+              startPinchFromActivePointers();
+            }
+            return;
+          }
+          const dist = Math.max(12, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+          const rect = viewport.getBoundingClientRect();
+          const midX = (p1.x + p2.x) / 2 - rect.left;
+          const midY = (p1.y + p2.y) / 2 - rect.top;
+          const nextZoom = Math.max(
+            25,
+            Math.min(800, pinchState.startZoom * (dist / pinchState.startDist))
+          );
+
+          pinchState.latestZoom = nextZoom;
+          pinchState.latestMidX = midX;
+          pinchState.latestMidY = midY;
+
+          if (pinchState.rafId === null) {
+            pinchState.rafId = requestAnimationFrame(() => {
+              if (!pinchState) return;
+              pinchState.rafId = null;
+              applyLivePinchDom(
+                pinchState.latestZoom,
+                pinchState.bookX,
+                pinchState.bookY,
+                pinchState.latestMidX,
+                pinchState.latestMidY
+              );
+            });
+          }
+          return;
+        }
+
+        if (touchPanState && touchPanState.pointerId === e.pointerId) {
+          const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+          const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+          viewport.scrollLeft = Math.max(
+            0,
+            Math.min(maxScrollLeft, touchPanState.scrollLeft - (e.clientX - touchPanState.startX))
+          );
+          viewport.scrollTop = Math.max(
+            0,
+            Math.min(maxScrollTop, touchPanState.scrollTop - (e.clientY - touchPanState.startY))
+          );
+          return;
+        }
+      }
+
+      if (!panState) return;
+      viewport.scrollLeft = Math.max(0, panState.scrollLeft - (e.clientX - panState.startX));
+      viewport.scrollTop = Math.max(0, panState.scrollTop - (e.clientY - panState.startY));
+    };
+
+    const onPointerEndGlobal = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        activeTouchPointers.delete(e.pointerId);
+        if (touchPanState && touchPanState.pointerId === e.pointerId) {
+          touchPanState = null;
+        }
+        if (pinchState && (e.pointerId === pinchState.p1Id || e.pointerId === pinchState.p2Id)) {
+          finishPinchIfNeeded();
+          if (activeTouchPointers.size >= 2) {
+            startPinchFromActivePointers();
+          }
+        }
+        if (activeTouchPointers.size === 0) {
+          isPinchingRef.current = false;
+        }
+      }
+      if (panState) {
+        panState = null;
       }
     };
 
@@ -671,51 +878,28 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       setZoom(nextZoom);
     };
 
-    const onPointerDownPan = (e: PointerEvent) => {
-      if (e.button === 1 || (e.button === 0 && isSpacePanning)) {
-        e.preventDefault();
-        e.stopPropagation();
-        panState = {
-          startX: e.clientX,
-          startY: e.clientY,
-          scrollLeft: viewport.scrollLeft,
-          scrollTop: viewport.scrollTop,
-        };
-      }
-    };
-
-    const onPointerMovePan = (e: PointerEvent) => {
-      if (!panState) return;
-      viewport.scrollLeft = Math.max(0, panState.scrollLeft - (e.clientX - panState.startX));
-      viewport.scrollTop = Math.max(0, panState.scrollTop - (e.clientY - panState.startY));
-    };
-
-    const onPointerUpPan = () => {
-      if (panState) {
-        panState = null;
-      }
-    };
-
-    viewport.addEventListener('touchstart', onTouchStart, { passive: false });
-    viewport.addEventListener('touchmove', onTouchMove, { passive: false });
-    viewport.addEventListener('touchend', onTouchEnd);
-    viewport.addEventListener('touchcancel', onTouchEnd);
+    viewport.addEventListener('touchstart', onTouchGuard, { passive: false, capture: true });
+    viewport.addEventListener('touchmove', onTouchGuard, { passive: false, capture: true });
     viewport.addEventListener('wheel', onWheel, { passive: false });
-    viewport.addEventListener('pointerdown', onPointerDownPan, { capture: true });
-    window.addEventListener('pointermove', onPointerMovePan);
-    window.addEventListener('pointerup', onPointerUpPan);
+    viewport.addEventListener('pointerdown', onPointerDownCapture, { capture: true });
+    window.addEventListener('pointermove', onPointerMoveGlobal, { passive: true });
+    window.addEventListener('pointerup', onPointerEndGlobal);
+    window.addEventListener('pointercancel', onPointerEndGlobal);
 
     return () => {
-      viewport.removeEventListener('touchstart', onTouchStart);
-      viewport.removeEventListener('touchmove', onTouchMove);
-      viewport.removeEventListener('touchend', onTouchEnd);
-      viewport.removeEventListener('touchcancel', onTouchEnd);
+      if (pinchState && pinchState.rafId !== null) {
+        cancelAnimationFrame(pinchState.rafId);
+      }
+      isPinchingRef.current = false;
+      viewport.removeEventListener('touchstart', onTouchGuard, { capture: true });
+      viewport.removeEventListener('touchmove', onTouchGuard, { capture: true });
       viewport.removeEventListener('wheel', onWheel);
-      viewport.removeEventListener('pointerdown', onPointerDownPan, { capture: true });
-      window.removeEventListener('pointermove', onPointerMovePan);
-      window.removeEventListener('pointerup', onPointerUpPan);
+      viewport.removeEventListener('pointerdown', onPointerDownCapture, { capture: true });
+      window.removeEventListener('pointermove', onPointerMoveGlobal);
+      window.removeEventListener('pointerup', onPointerEndGlobal);
+      window.removeEventListener('pointercancel', onPointerEndGlobal);
     };
-  }, [showOverview, setZoom, isSpacePanning, bookBaseSize.w, bookBaseSize.h]);
+  }, [showOverview, setZoom, isSpacePanning, bookBaseSize.w, bookBaseSize.h, activeTool, isCatalogView]);
 
   // Smoothly zoom and center directly on any selected object, image, mandala, or text box
   const zoomToElement = useCallback(
@@ -3741,15 +3925,16 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
           </div>
         </div>
       ) : (
-        /* Open Book Stage with crisp 25%-500% whole-sheet zoom, 2-finger pinch & Space/Middle-click pan */
+        /* Open Book Stage with crisp 25%-800% whole-sheet zoom, 2-finger pinch & Space/Middle-click/Touch pan */
         <div
           ref={bookViewportRef}
           className={`flex-1 min-h-0 min-w-0 w-full h-full flex overflow-auto studio-scroll p-1 sm:p-2 ${
             isSpacePanning ? 'cursor-grab active:cursor-grabbing' : ''
           }`}
-          style={{ touchAction: 'pan-x pan-y' }}
+          style={{ touchAction: 'none' }}
         >
           <div
+            ref={bookSpacerRef}
             style={
               bookBaseSize.w > 0
                 ? {
@@ -3865,6 +4050,9 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                     spreadId={activeUserSpread.id}
                     paperStyle={activeUserSpread.paperStyle}
                     pageSizeClass={sheetSizeClass}
+                    isPinchingRef={isPinchingRef}
+                    pinchCooldownUntilRef={pinchCooldownUntilRef}
+                    cancelActiveInteractionRef={cancelActivePageInteractionRef}
                     layerVisibility={layerVisibility}
                     layerOrder={layerOrder}
                     activeDrawingLayerId={activeCustomDrawingLayer ? activeCustomDrawingLayer.id : 'drawing'}
@@ -5750,6 +5938,9 @@ interface SinglePageProps {
   spreadId: string;
   paperStyle: PaperStyle;
   pageSizeClass: string;
+  isPinchingRef?: React.RefObject<boolean>;
+  pinchCooldownUntilRef?: React.RefObject<number>;
+  cancelActiveInteractionRef?: React.MutableRefObject<(() => void) | null>;
   layerVisibility: LayerVisibility;
   layerOrder: StackableLayerId[];
   activeDrawingLayerId?: string;
@@ -5793,6 +5984,9 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     spreadId,
     paperStyle,
     pageSizeClass,
+    isPinchingRef,
+    pinchCooldownUntilRef,
+    cancelActiveInteractionRef,
     layerVisibility,
     layerOrder,
     activeDrawingLayerId = 'drawing',
@@ -5891,6 +6085,8 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     const dragElRef = useRef<{
       mode: 'drag' | 'resize' | 'rotate';
       id: string;
+      pointerId: number;
+      pointerType?: string;
       elementType?: PageElement['type'];
       startX: number;
       startY: number;
@@ -5913,6 +6109,81 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     const isActiveDrawingVisible = activeCustomLayer
       ? activeCustomLayer.visible
       : layerVisibility.drawing;
+
+    const redrawCommittedCanvas = useCallback(() => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.clearRect(0, 0, canvasW, canvasH);
+      if (!drawingDataUrl && !legacyRightDrawingDataUrl) return;
+      if (isUnified) {
+        if (drawingDataUrl) {
+          const leftImg = new Image();
+          leftImg.onload = () => {
+            const isLegacyHalf =
+              Boolean(legacyRightDrawingDataUrl) || leftImg.width <= leftImg.height * 1.15;
+            if (isLegacyHalf) {
+              ctx.drawImage(leftImg, 0, 0, canvasW / 2, canvasH);
+            } else {
+              ctx.drawImage(leftImg, 0, 0, canvasW, canvasH);
+            }
+          };
+          leftImg.src = drawingDataUrl;
+        }
+        if (legacyRightDrawingDataUrl) {
+          const rightImg = new Image();
+          rightImg.onload = () => {
+            ctx.drawImage(rightImg, canvasW / 2, 0, canvasW / 2, canvasH);
+          };
+          rightImg.src = legacyRightDrawingDataUrl;
+        }
+      } else if (drawingDataUrl) {
+        const img = new Image();
+        img.onload = () => {
+          ctx.clearRect(0, 0, canvasW, canvasH);
+          ctx.drawImage(img, 0, 0, canvasW, canvasH);
+        };
+        img.src = drawingDataUrl;
+      }
+    }, [drawingDataUrl, legacyRightDrawingDataUrl, isUnified, canvasW, canvasH]);
+
+    // Register instant cancellation hook so 2-finger pinch immediately aborts any in-flight drag/draw/marquee
+    useEffect(() => {
+      if (!cancelActiveInteractionRef) return;
+      const cancelAll = () => {
+        if (isDrawingRef.current) {
+          isDrawingRef.current = false;
+          lastPosRef.current = null;
+          prevMidRef.current = null;
+          hyperrealStrokeRef.current = null;
+          lastClientPosRef.current = null;
+          eraseDirtyRef.current = false;
+          liveEraseRef.current = {};
+          activeEraseIndexRef.current = {};
+          setLiveEraseMap({});
+          redrawCommittedCanvas();
+        }
+        if (dragElRef.current || liveTransformRef.current) {
+          dragElRef.current = null;
+          groupDrag.current = [];
+          liveTransformRef.current = null;
+          setLiveTransform(null);
+        }
+        if (marqueeStart.current) {
+          marqueeStart.current = null;
+          setMarquee(null);
+        }
+      };
+      cancelActiveInteractionRef.current = cancelAll;
+      return () => {
+        if (cancelActiveInteractionRef.current === cancelAll) {
+          cancelActiveInteractionRef.current = null;
+        }
+      };
+    }, [cancelActiveInteractionRef, redrawCommittedCanvas]);
 
     // Sync canvas image ONLY when spread switches, active drawing layer switches, or external undo/clear changed drawingDataUrl
     useEffect(() => {
@@ -6222,6 +6493,14 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
 
     const handleCanvasPointerDown = (e: React.PointerEvent) => {
       if (!e.isPrimary || e.button === 1) return;
+      if (isPinchingRef?.current) return;
+      if (
+        e.pointerType === 'touch' &&
+        pinchCooldownUntilRef &&
+        performance.now() < pinchCooldownUntilRef.current
+      ) {
+        return;
+      }
       if (activeTool === 'draw' || activeTool === 'eraser') {
         // Never allow the eraser or brush to intercept clicks on buttons, toolbars, or interactive option controls
         if (typeof document !== 'undefined' && document.elementsFromPoint) {
@@ -6260,6 +6539,14 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
     };
 
     const handlePagePointerDown = (e: React.PointerEvent) => {
+      if (isPinchingRef?.current) return;
+      if (
+        e.pointerType === 'touch' &&
+        pinchCooldownUntilRef &&
+        performance.now() < pinchCooldownUntilRef.current
+      ) {
+        return;
+      }
       if (activeTool === 'eyedropper') {
         e.stopPropagation();
         const picked = sampleColorAtScreenPoint(e.clientX, e.clientY);
@@ -6344,7 +6631,8 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           };
         } else if (mode === 'drag') {
           if (!dragElRef.current.hasMoved) {
-            if (Math.hypot(clientX - startX, clientY - startY) < 6) {
+            const deadzone = dragElRef.current.pointerType === 'touch' ? 10 : 6;
+            if (Math.hypot(clientX - startX, clientY - startY) < deadzone) {
               return;
             }
             dragElRef.current.hasMoved = true;
@@ -6407,6 +6695,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         eraserCursorRef.current.style.display = 'none';
       }
 
+      if (isPinchingRef?.current) return;
       if (
         e.isPrimary &&
         isDrawingRef.current &&
@@ -6421,12 +6710,15 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         const pt = getCanvasPoint(e);
         drawSegment(lastPosRef.current, pt, activeTool === 'eraser');
         lastPosRef.current = pt;
-      } else if (dragElRef.current) {
+      } else if (dragElRef.current && dragElRef.current.pointerId === e.pointerId) {
         updateDraggedTransform(e.clientX, e.clientY, e.shiftKey);
       }
     };
 
-    const commitPointerEnd = useCallback(() => {
+    const commitPointerEnd = useCallback((ev?: PointerEvent | React.PointerEvent) => {
+      if (ev && dragElRef.current && dragElRef.current.pointerId !== ev.pointerId) {
+        return;
+      }
       if (isDrawingRef.current && canvasRef.current) {
         isDrawingRef.current = false;
         lastPosRef.current = null;
@@ -6544,26 +6836,41 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
 
     useEffect(() => {
       const onWindowMove = (e: PointerEvent) => {
-        if (!dragElRef.current) return;
+        if (!dragElRef.current || isPinchingRef?.current) return;
+        if (dragElRef.current.pointerId !== e.pointerId) return;
         updateDraggedTransform(e.clientX, e.clientY, e.shiftKey);
+      };
+      const onWindowCancel = (e: PointerEvent) => {
+        if (dragElRef.current && dragElRef.current.pointerId === e.pointerId) {
+          dragElRef.current = null;
+          groupDrag.current = [];
+          liveTransformRef.current = null;
+          setLiveTransform(null);
+        }
       };
       window.addEventListener('pointermove', onWindowMove);
       window.addEventListener('pointerup', commitPointerEnd);
+      window.addEventListener('pointercancel', onWindowCancel);
       return () => {
         window.removeEventListener('pointermove', onWindowMove);
         window.removeEventListener('pointerup', commitPointerEnd);
+        window.removeEventListener('pointercancel', onWindowCancel);
         if (eraseRafRef.current !== null) {
           cancelAnimationFrame(eraseRafRef.current);
           eraseRafRef.current = null;
         }
       };
-    }, [updateDraggedTransform, commitPointerEnd]);
+    }, [updateDraggedTransform, commitPointerEnd, isPinchingRef]);
 
     const handleCanvasPointerUp = commitPointerEnd;
 
     const handleStartDragElement = useCallback(
       (el: PageElement, e: React.PointerEvent) => {
         if (
+          isPinchingRef?.current ||
+          (e.pointerType === 'touch' &&
+            pinchCooldownUntilRef &&
+            performance.now() < pinchCooldownUntilRef.current) ||
           e.button !== 0 || !e.isPrimary || el.type === 'wardrobe' ||
           activeTool === 'draw' ||
           activeTool === 'eraser' ||
@@ -6588,6 +6895,8 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           dragElRef.current = {
             mode: 'drag',
             id: el.id,
+            pointerId: e.pointerId,
+            pointerType: e.pointerType,
             elementType: el.type,
             startX: e.clientX,
             startY: e.clientY,
@@ -6598,11 +6907,12 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           };
         }
       },
-      [activeTool, onSelectElement, editingTextId, isUnified, group, elements]
+      [activeTool, onSelectElement, editingTextId, isUnified, group, elements, isPinchingRef, pinchCooldownUntilRef]
     );
 
     const handleStartResizeElement = useCallback(
       (el: PageElement, e: React.PointerEvent) => {
+        if (isPinchingRef?.current) return;
         e.stopPropagation();
         e.preventDefault();
         onSelectElement(el.id);
@@ -6615,6 +6925,8 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         dragElRef.current = {
           mode: 'resize',
           id: el.id,
+          pointerId: e.pointerId,
+          pointerType: e.pointerType,
           elementType: el.type,
           startX: e.clientX,
           startY: e.clientY,
@@ -6623,11 +6935,12 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           origWidth: el.width,
         };
       },
-      [onSelectElement, isUnified]
+      [onSelectElement, isUnified, isPinchingRef]
     );
 
     const handleStartRotateElement = useCallback(
       (el: PageElement, e: React.PointerEvent) => {
+        if (isPinchingRef?.current) return;
         e.stopPropagation();
         e.preventDefault();
         onSelectElement(el.id);
@@ -6645,6 +6958,8 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         dragElRef.current = {
           mode: 'rotate',
           id: el.id,
+          pointerId: e.pointerId,
+          pointerType: e.pointerType,
           elementType: el.type,
           startX: e.clientX,
           startY: e.clientY,
@@ -6655,7 +6970,7 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
           centerY,
         };
       },
-      [onSelectElement]
+      [onSelectElement, isUnified, isPinchingRef]
     );
 
     const handleDoubleClickElement = useCallback(
@@ -6717,20 +7032,19 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
         }}
         onPointerUp={(e) => {
           updateMarquee(e, true);
-          handleCanvasPointerUp();
+          handleCanvasPointerUp(e);
         }}
         onLostPointerCapture={() => { marqueeStart.current = null; setMarquee(null); }}
-        onPointerCancel={handleCanvasPointerUp}
+        onPointerCancel={(e) => {
+          if (isPinchingRef?.current) {
+            cancelActiveInteractionRef?.current?.();
+          } else {
+            handleCanvasPointerUp(e);
+          }
+        }}
         onTouchStart={(e) => {
-          if (e.touches.length >= 2 && isDrawingRef.current) {
-            isDrawingRef.current = false;
-            lastPosRef.current = null;
-            prevMidRef.current = null;
-            lastClientPosRef.current = null;
-            eraseDirtyRef.current = false;
-            liveEraseRef.current = {};
-            activeEraseIndexRef.current = {};
-            setLiveEraseMap({});
+          if (e.touches.length >= 2) {
+            cancelActiveInteractionRef?.current?.();
           }
         }}
         onPointerLeave={() => {

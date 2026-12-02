@@ -191,6 +191,24 @@ async function createWindow() {
   // Clean native Windows window without File/Edit/View menu bar
   mainWindow.setMenu(null);
 
+  // Disable Chromium's native visual pinch-zoom so Windows touchscreen pinch gestures
+  // (e.g. ASUS VivoBook) go cleanly and smoothly to the app's own 25%-800% canvas zoom
+  // without stalling or fighting the OS compositor.
+  const lockNativeVisualZoom = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+      const result = mainWindow.webContents.setVisualZoomLevelLimits(1, 1);
+      if (result && typeof result.catch === 'function') {
+        result.catch(() => {});
+      }
+      mainWindow.webContents.setZoomFactor(1);
+    } catch {
+      // ignore if webContents is not ready yet
+    }
+  };
+  mainWindow.webContents.on('did-finish-load', lockNativeVisualZoom);
+  mainWindow.webContents.on('did-navigate', lockNativeVisualZoom);
+
   let shown = false;
   const revealWindow = () => {
     if (!shown && mainWindow && !mainWindow.isDestroyed()) {
