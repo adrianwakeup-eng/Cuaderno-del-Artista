@@ -1546,10 +1546,10 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
 
       const isCard = preset === 'card';
       const defaultInk = isCard
-        ? '#4e2712'
-        : brush.color.toLowerCase() === '#4e2712' || brush.color.toLowerCase() === '#1c130e'
-          ? '#F7EED8'
-          : brush.color;
+        ? '#3E1E0C'
+        : isLightHexColor(brush.color)
+          ? '#3E1E0C'
+          : brush.color || '#3E1E0C';
       const activeFontMeta = getFontMeta(selectedFont);
       ensureCalligraphyFontLoaded(activeFontMeta.id);
       const newEl: PageElement = {
@@ -5612,15 +5612,24 @@ const PageElementItem = memo<{
               rows={2}
               style={{
                 fontFamily: getFontMeta(el.fontFamily || 'lora').cssFamily,
-                color: el.color || '#4e2712',
+                color: el.color || '#3E1E0C',
+                caretColor: el.color || '#3E1E0C',
                 fontSize: el.fontSize || 17,
                 fontWeight: el.fontWeight || 'normal',
                 fontStyle: el.fontStyle || 'normal',
                 textDecoration: el.textDecoration || 'none',
                 textAlign: el.textAlign || 'left',
-                backgroundColor: hasTextBg ? el.backgroundColor : 'rgba(255, 240, 210, 0.96)',
+                backgroundColor: hasTextBg
+                  ? el.backgroundColor
+                  : isLightHexColor(el.color)
+                    ? 'rgba(42, 22, 10, 0.9)'
+                    : 'rgba(255, 246, 224, 0.96)',
               }}
-              className="w-full min-h-[2.2em] resize-none overflow-hidden border-2 border-dashed border-[#e5ba6c] rounded-lg px-2 py-1.5 leading-snug focus:outline-none placeholder:text-[#60401f] placeholder:italic shadow-sm"
+              className={`w-full min-h-[2.2em] resize-none overflow-hidden border-2 border-dashed border-[#e5ba6c] rounded-lg px-2 py-1.5 leading-snug focus:outline-none placeholder:italic shadow-sm ${
+                !hasTextBg && isLightHexColor(el.color)
+                  ? 'placeholder:text-[#e6c99a]/80'
+                  : 'placeholder:text-[#60401f]/75'
+              }`}
             />
           ) : (
             <p
@@ -7336,6 +7345,28 @@ const SingleNotebookPage: React.FC<SinglePageProps> = memo(
 );
 
 /* ---------- Accurate DOM + Canvas + Photo Eyedropper Sampler ---------- */
+
+function isLightHexColor(color: string | undefined): boolean {
+  if (!color) return false;
+  const hex = color.trim().replace(/^#/, '');
+  let r: number;
+  let g: number;
+  let b: number;
+  if (hex.length === 3) {
+    r = parseInt(hex[0] + hex[0], 16);
+    g = parseInt(hex[1] + hex[1], 16);
+    b = parseInt(hex[2] + hex[2], 16);
+  } else if (hex.length === 6) {
+    r = parseInt(hex.slice(0, 2), 16);
+    g = parseInt(hex.slice(2, 4), 16);
+    b = parseInt(hex.slice(4, 6), 16);
+  } else {
+    return false;
+  }
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return false;
+  const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luma > 0.72;
+}
 
 function toHexColor(r: number, g: number, b: number): string {
   return (
