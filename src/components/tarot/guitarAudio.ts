@@ -293,7 +293,7 @@ export function playAcousticGuitarNote(
 
   // Natural 12th-fret harmonic rings one octave higher with pure bell-like singing tone
   const effectiveFreq = harmonic ? frequency * 2 : frequency;
-  const safeFreq = Math.max(55, Math.min(2400, effectiveFreq));
+  const safeFreq = Math.max(55, Math.min(4800, effectiveFreq));
   const rate = context.sampleRate;
 
   const baseDuration =

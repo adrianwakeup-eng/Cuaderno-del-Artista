@@ -15,7 +15,7 @@ function detectPitch(samples: Float32Array, rate: number, differences: Float32Ar
   const stride = 4;
   const sampleRate = rate / stride;
   const maxLag = Math.ceil(sampleRate / 65);
-  const minLag = Math.floor(sampleRate / 1200);
+  const minLag = Math.floor(sampleRate / 1800);
   const length = Math.floor(samples.length / stride) - maxLag;
   if (length < 1) return null;
   let energy = 0;
@@ -135,8 +135,8 @@ export function GuitarTuner({ hz, onChange, lastPluck, onString, openStrings = d
           )}
         </output>
       </div>
-      <div className="tarot-tuner-options" role="group" aria-label="Referencia del La">
-        {[432, 444].map((value) => (
+      <div className="tarot-tuner-options" role="group" aria-label="Frecuencia de referencia">
+        {[432, 444, 528, 639, 852, 963].map((value) => (
           <button key={value} type="button" aria-pressed={hz === value} onClick={() => onChange(value)}>{value} Hz</button>
         ))}
       </div>

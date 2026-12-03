@@ -1113,7 +1113,8 @@
   padding-inline: .35rem;
 }
 .tarot-needle-tuner button { min-height: 30px; padding-inline: .25rem; }
-.tarot-needle-tuner .tarot-tuner-options { justify-content: center; }
+.tarot-needle-tuner .tarot-tuner-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: .15rem; }
+.tarot-needle-tuner .tarot-tuner-options button { font-size: .72rem; padding-inline: .15rem; white-space: nowrap; }
 .tarot-needle-tuner .tarot-tuner-strings { display: grid; grid-template-columns: repeat(3, 1fr); gap: .15rem; }
 .tarot-needle-tuner button[data-current="true"] { color: #e2ffcb; background: #285424; }
 .tarot-needle-tuner .tarot-tuner-mic { width: 100%; }
