@@ -57,7 +57,7 @@ const modes = { lines: 'Trastes', text: 'Texto', ink: 'Lápiz', move: 'Mover' };
 
 type BoundaryKind = 'tabStart' | 'tabEnd';
 type ActiveDrawer = 'none' | 'melodies' | 'scales' | 'audio' | 'image';
-type MelodyFilter = 'all' | 'clasica' | 'baladas' | 'tremolo' | 'custom';
+type MelodyFilter = 'all' | 'clasica' | 'baladas' | 'arpegios' | 'tremolo' | 'custom';
 type Gesture = { pointer: number; id: string; start: ScorePoint; origin: ScorePoint; mode: 'ink' | 'move' };
 
 function pagePoint(event: PointerEvent<SVGSVGElement>): ScorePoint {
@@ -599,6 +599,9 @@ function ScoreSheet({
   const balladWorks = CLASSIC_MELODIES.filter(
     (m) => m.group === 'baladas' && matchesQuery(m.title, m.composer, m.subtitle)
   );
+  const arpeggioWorks = CLASSIC_MELODIES.filter(
+    (m) => m.group === 'arpegios' && matchesQuery(m.title, m.composer, m.subtitle)
+  );
   const tremoloWorks = CLASSIC_MELODIES.filter(
     (m) => m.group === 'tremolo' && matchesQuery(m.title, m.composer, m.subtitle)
   );
@@ -909,6 +912,7 @@ function ScoreSheet({
             <div className="tarot-melodies-tabs" role="tablist" aria-label="Categorías de repertorio">
               {([
                 ['all', `Todas (${totalMelodies})`],
+                ['arpegios', `Arpegios Clásicos (${CLASSIC_MELODIES.filter((m) => m.group === 'arpegios').length})`],
                 ['clasica', `Clásicas y Barrocas (${CLASSIC_MELODIES.filter((m) => m.group === 'clasica').length})`],
                 ['baladas', `Baladas, Cine y Latinas (${CLASSIC_MELODIES.filter((m) => m.group === 'baladas').length})`],
                 ['tremolo', `Trémolos (${CLASSIC_MELODIES.filter((m) => m.group === 'tremolo').length})`],
@@ -926,6 +930,30 @@ function ScoreSheet({
               ))}
             </div>
           </div>
+
+          {(melodyFilter === 'all' || melodyFilter === 'arpegios') && arpeggioWorks.length > 0 && (
+            <div className="tarot-melodies-section">
+              <h4>Arpegios Clásicos de Concierto · Estudios y Preludios Largos ({arpeggioWorks.length})</h4>
+              <div className="tarot-melodies-grid">
+                {arpeggioWorks.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="tarot-melody-card"
+                    data-active={!transientScale && item.id === melodyId}
+                    onClick={() => {
+                      save();
+                      onSelectMelody(item.id);
+                    }}
+                  >
+                    <span className="tarot-melody-title">{item.title}</span>
+                    <span className="tarot-melody-meta">{item.composer} · {item.tempo} BPM · {item.staveCount} sistemas</span>
+                    <span className="tarot-melody-sub">{item.subtitle}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {(melodyFilter === 'all' || melodyFilter === 'clasica') && classicWorks.length > 0 && (
             <div className="tarot-melodies-section">
@@ -1039,7 +1067,7 @@ function ScoreSheet({
             </div>
           )}
 
-          {classicWorks.length === 0 && balladWorks.length === 0 && tremoloWorks.length === 0 && filteredCustom.length === 0 && (
+          {classicWorks.length === 0 && balladWorks.length === 0 && arpeggioWorks.length === 0 && tremoloWorks.length === 0 && filteredCustom.length === 0 && (
             <p className="tarot-audio-notice">
               No se encontraron partituras con «{melodySearch}». Prueba con otro título o compositor.
             </p>

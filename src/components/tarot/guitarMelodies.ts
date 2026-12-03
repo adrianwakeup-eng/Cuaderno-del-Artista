@@ -16,7 +16,7 @@ export type StoredScore = {
   capo?: number;
 };
 
-export type MelodyGroup = 'clasica' | 'baladas' | 'tremolo';
+export type MelodyGroup = 'clasica' | 'baladas' | 'arpegios' | 'tremolo';
 
 export interface MelodyPreset {
   id: string;

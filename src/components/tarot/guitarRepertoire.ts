@@ -3,6 +3,7 @@ import type {
   MelodyPreset,
   StoredScore,
 } from './guitarMelodies';
+import { CLASSICAL_ARPEGGIOS } from './guitarArpeggios';
 
 const STRINGS_COUNT = 6;
 
@@ -1372,6 +1373,9 @@ export const CLASSIC_MELODIES: MelodyPreset[] = [
     sectionHeadings: { 0: 'Intro y Tema', 3: 'Fuga andina' },
     build: buildElCondorPasa,
   }),
+
+  /* ==================== ARPEGIOS CLÁSICOS LARGOS Y COMPLETOS ==================== */
+  ...CLASSICAL_ARPEGGIOS,
 
   /* ==================== TRÉMOLOS DE CONCIERTO (p - a - m - i) ==================== */
   makePreset({
