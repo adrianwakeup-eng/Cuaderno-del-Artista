@@ -329,7 +329,7 @@ export function AudioScoreImporter({
     }
     stopOriginalAudio();
     setPlayingGuitar(true);
-    const stepMs = Math.round(((60 / Math.max(40, Math.min(220, bpm))) / (gridResolution === 'rapida' ? 2 : 1)) * 1000);
+    const stepMs = Math.round(((60 / Math.max(30, Math.min(800, bpm))) / (gridResolution === 'rapida' ? 2 : 1)) * 1000);
 
     // Preview up to first 160 steps smoothly
     const maxPreview = Math.min(builtTab.audioSteps.length, 160);
@@ -354,7 +354,7 @@ export function AudioScoreImporter({
     stopOriginalAudio();
     stopGuitarPreview();
     const effectiveTempo =
-      gridResolution === 'rapida' ? Math.min(240, Math.round(bpm * 2)) : Math.round(bpm);
+      gridResolution === 'rapida' ? Math.min(800, Math.round(bpm * 2)) : Math.max(30, Math.min(800, Math.round(bpm)));
     const scaleLabel = `${analysis.detectedScale.rootLabel} ${analysis.detectedScale.scaleName}`;
     const capoSuffix = capo > 0 ? ` · Cejilla traste ${capo}` : '';
     const subtitle = `Audio importado · ${Math.round(bpm)} BPM · ${scaleLabel}${capoSuffix}`;
@@ -372,7 +372,7 @@ export function AudioScoreImporter({
     stopOriginalAudio();
     stopGuitarPreview();
     const effectiveTempo =
-      gridResolution === 'rapida' ? Math.min(240, Math.round(bpm * 2)) : Math.round(bpm);
+      gridResolution === 'rapida' ? Math.min(800, Math.round(bpm * 2)) : Math.max(30, Math.min(800, Math.round(bpm)));
     onAppendToCurrent(builtTab, effectiveTempo);
   }
 
@@ -700,10 +700,11 @@ export function AudioScoreImporter({
                 Tempo BPM
                 <input
                   type="number"
-                  min={40}
-                  max={220}
+                  min={30}
+                  max={800}
                   value={bpm}
-                  onChange={(e) => setBpm(Math.max(40, Math.min(220, Number(e.target.value) || 100)))}
+                  onChange={(e) => setBpm(Number(e.target.value))}
+                  onBlur={() => setBpm(Math.max(30, Math.min(800, Number.isFinite(bpm) && bpm > 0 ? Math.round(bpm) : 100)))}
                 />
               </label>
               <label>

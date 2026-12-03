@@ -366,7 +366,7 @@ function ScoreSheet({
     dialog.current?.querySelectorAll('.tarot-score-system')[system]?.scrollIntoView({ block: 'nearest' });
     const timer = window.setTimeout(() => {
       setReader(reader.position + 1 < reader.end ? { ...reader, position: reader.position + 1 } : null);
-    }, 60000 / Math.max(30, Math.min(240, tempo)));
+    }, 60000 / Math.max(30, Math.min(800, tempo)));
     return () => window.clearTimeout(timer);
   }, [reader, tempo, score.frets, columns, scoreCapo]);
 
@@ -488,7 +488,7 @@ function ScoreSheet({
     }
     setExporting(true);
     try {
-      const blob = await onExport(notes, 60 / Math.max(30, Math.min(240, tempo)));
+      const blob = await onExport(notes, 60 / Math.max(30, Math.min(800, tempo)));
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
@@ -693,8 +693,8 @@ function ScoreSheet({
         <div className="tarot-score-reader" role="group" aria-label="Lector de tablatura">
           <button type="button" onClick={startReader}>{reader?.playing ? 'Pausar' : reader ? 'Continuar' : 'Reproducir'}</button>
           <button type="button" disabled={!reader} onClick={() => setReader(null)}>Detener</button>
-          <label>Tempo <input type="number" min="30" max="240" value={tempo}
-            onChange={(event) => onTempoChange(Number(event.target.value))} onBlur={() => onTempoChange(Math.max(30, Math.min(240, tempo)))} /> BPM</label>
+          <label>Tempo <input type="number" min="30" max="800" value={tempo}
+            onChange={(event) => onTempoChange(Number(event.target.value))} onBlur={() => onTempoChange(Math.max(30, Math.min(800, Number.isFinite(tempo) ? tempo : 100)))} /> BPM</label>
           <label>Nota
             <select value={insertFret} onChange={(event) => setInsertFret(Number(event.target.value))}>
               {Array.from({ length: 20 }, (_, fret) => (

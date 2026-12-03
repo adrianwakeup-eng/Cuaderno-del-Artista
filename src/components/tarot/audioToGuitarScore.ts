@@ -66,7 +66,7 @@ export interface TabBuildOptions {
   fretZone: FretZone;
   capo: number; // 0 .. 7
   transpose: number; // -12 .. 12
-  bpm: number; // 40 .. 220
+  bpm: number; // 30 .. 800
   gridResolution: GridResolution;
   columnsPerStave?: number;
   maxStaves?: number;
@@ -1095,7 +1095,7 @@ export function buildGuitarTabFromAnalysis(
   const maxStaves = options.maxStaves ?? 28;
   const maxColumns = maxStaves * columns;
   const capo = Math.max(0, Math.min(7, Math.round(options.capo)));
-  const bpm = Math.max(40, Math.min(220, Math.round(options.bpm || analysis.detectedBpm)));
+  const bpm = Math.max(30, Math.min(800, Math.round(options.bpm || analysis.detectedBpm)));
 
   const rawEvents = extractNoteEvents(analysis, options.sensitivity);
   const cleanedEvents = suppressHarmonicGhosts(rawEvents);
