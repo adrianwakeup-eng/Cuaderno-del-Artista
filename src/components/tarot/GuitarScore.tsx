@@ -1,5 +1,5 @@
 import type { ImageFret } from './scoreImage';
-import { AudioScoreImporter } from './AudioScoreImporter';
+import { AudioScoreImporter, type AudioScorePayload } from './AudioScoreImporter';
 import type { BuiltGuitarTab, DetectedScaleInfo } from './audioToGuitarScore';
 import { GuitarStaff } from './GuitarStaff';
 import { TUNER_FREQUENCIES } from './GuitarTuner';
@@ -82,6 +82,7 @@ type GuitarScoreProps = {
 export function GuitarScore(props: GuitarScoreProps) {
   const [customMelodies, setCustomMelodies] = useState<CustomMelodyEntry[]>(() => loadCustomMelodies());
   const [activeId, setActiveId] = useState<string>(CLASSIC_MELODIES[0].id);
+  const [scoreVersion, setScoreVersion] = useState(0);
   const [drawer, setDrawer] = useState<ActiveDrawer>('melodies');
   const [newTitle, setNewTitle] = useState('');
   const [transientScale, setTransientScale] = useState<{
@@ -132,30 +133,30 @@ export function GuitarScore(props: GuitarScoreProps) {
     setDrawer('none');
   }
 
-  function handleCreateImportedAudioScore(payload: {
-    title: string;
-    subtitle: string;
-    tempo: number;
-    score: StoredScore;
-    staveCount: number;
-  }) {
+  function handleCreateImportedAudioScore(payload: AudioScorePayload): string {
     setTransientScale(null);
     const cleanTitle = payload.title.trim() || `Audio transcrito ${customMelodies.length + 1}`;
+    const existing = payload.existingId ? customMelodies.find((m) => m.id === payload.existingId) : undefined;
+    const id = existing ? existing.id : `audio-${Date.now()}`;
     const entry: CustomMelodyEntry = {
-      id: `audio-${Date.now()}`,
+      id,
       title: cleanTitle,
       subtitle: payload.subtitle,
       staveCount: payload.staveCount,
-      createdAt: new Date().toISOString(),
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
       tempo: payload.tempo,
     };
-    const nextList = [entry, ...customMelodies];
+    const nextList = existing
+      ? customMelodies.map((item) => (item.id === id ? entry : item))
+      : [entry, ...customMelodies];
     setCustomMelodies(nextList);
     saveCustomMelodies(nextList);
-    saveMelodyScore(entry.id, { ...payload.score, title: cleanTitle });
-    setActiveId(entry.id);
+    saveMelodyScore(id, { ...payload.score, title: cleanTitle });
+    setActiveId(id);
+    setScoreVersion((v) => v + 1);
     props.onTempoChange(payload.tempo);
     setDrawer('none');
+    return id;
   }
 
   function handleRenameCustom(id: string, title: string) {
@@ -189,7 +190,7 @@ export function GuitarScore(props: GuitarScoreProps) {
 
   return (
     <ScoreSheet
-      key={transientScale ? transientScale.key : activeId}
+      key={transientScale ? transientScale.key : `${activeId}:${scoreVersion}`}
       {...props}
       melodyId={transientScale ? transientScale.key : activeId}
       preset={activePreset}
@@ -246,13 +247,7 @@ function ScoreSheet({
   newTitle: string;
   onChangeNewTitle: (value: string) => void;
   onCreateCustom: (title?: string) => void;
-  onCreateImportedAudio: (payload: {
-    title: string;
-    subtitle: string;
-    tempo: number;
-    score: StoredScore;
-    staveCount: number;
-  }) => void;
+  onCreateImportedAudio: (payload: AudioScorePayload) => string;
   onRenameCustom: (id: string, title: string) => void;
   onDeleteCustom: (id: string) => void;
 }) {
@@ -1252,13 +1247,13 @@ function ScoreSheet({
         </section>
       )}
 
-      {/* 🎵 Importar Audio MP3 → Partitura y Mástil */}
+      {/* 🎵 Importar Audio → Partitura y Mástil */}
       {drawer === 'audio' && (
         <AudioScoreImporter
           onPlay={onPlay}
           onSaveAsNewScore={(payload) => {
             save();
-            onCreateImportedAudio(payload);
+            return onCreateImportedAudio(payload);
           }}
           onAppendToCurrent={appendAudioTranscription}
           onOpenDetectedScale={handleOpenDetectedScale}

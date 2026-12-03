@@ -1,5 +1,8 @@
 const { app, BrowserWindow, ipcMain, protocol, shell } = require('electron');
+const { execFile } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const MIME_TYPES = {
@@ -296,6 +299,110 @@ ipcMain.on('window:toggle-fullscreen', () => {
   mainWindow.setFullScreen(!mainWindow.isFullScreen());
 });
 ipcMain.handle('window:is-maximized', () => Boolean(mainWindow?.isMaximized()));
+
+function runExecFile(bin, args, timeoutMs = 45000) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { timeout: timeoutMs, windowsHide: true }, (err, _stdout, stderr) => {
+      if (err) {
+        reject(new Error(stderr ? `${err.message}: ${stderr}` : err.message));
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+// Offline OS-native audio transcoder (decodes M4A, AAC, MP4, MOV, CAF, AIFF, WMA, OGG, OPUS, FLAC, 3GP, AMR, MP3 -> 22.05kHz mono WAV)
+ipcMain.handle('audio:decode-to-wav', async (_event, payload) => {
+  if (!payload || !payload.bytes) {
+    throw new Error('No se recibieron datos de audio.');
+  }
+  const rawBuf = Buffer.from(payload.bytes);
+  if (rawBuf.length === 0 || rawBuf.length > 120 * 1024 * 1024) {
+    throw new Error('Tamaño de audio no válido (máx. 120 MB).');
+  }
+  const rawExt = path.extname(String(payload.fileName || '')).toLowerCase().replace(/[^a-z0-9.]/g, '');
+  const safeExt = rawExt && rawExt.length <= 8 ? rawExt : '.bin';
+  const token = crypto.randomBytes(8).toString('hex');
+  const tmpDir = os.tmpdir();
+  const inPath = path.join(tmpDir, `cuaderno-audio-in-${token}${safeExt}`);
+  const outPath = path.join(tmpDir, `cuaderno-audio-out-${token}.wav`);
+
+  try {
+    await fs.promises.writeFile(inPath, rawBuf);
+    let converted = false;
+
+    if (process.platform === 'darwin') {
+      // macOS built-in CoreAudio converter (handles M4A, AAC, MP4, MOV, CAF, AIFF, ALAC, MP3, WAV, 3GP, AMR, FLAC)
+      try {
+        await runExecFile('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@22050', '-c', '1', inPath, outPath]);
+        converted = fs.existsSync(outPath);
+      } catch {
+        converted = false;
+      }
+    }
+
+    if (!converted) {
+      // Cross-platform ffmpeg fallback if available on system PATH
+      const ffmpegBins = process.platform === 'win32'
+        ? ['ffmpeg.exe', 'ffmpeg']
+        : ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg', 'ffmpeg'];
+      for (const bin of ffmpegBins) {
+        try {
+          await runExecFile(bin, ['-y', '-v', 'error', '-i', inPath, '-vn', '-ac', '1', '-ar', '22050', '-sample_fmt', 's16', outPath]);
+          if (fs.existsSync(outPath)) {
+            converted = true;
+            break;
+          }
+        } catch {
+          // try next binary
+        }
+      }
+    }
+
+    if (!converted && process.platform === 'win32') {
+      // Built-in Windows Media Foundation transcoder via PowerShell (handles M4A, AAC, MP4, WMA, MP3, FLAC, WAV without external installs)
+      const psScript = [
+        'param([string]$inFile, [string]$outFile)',
+        'Add-Type -AssemblyName System.Runtime.WindowsRuntime',
+        '$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq "IAsyncOperation`1" })[0]',
+        '$asTaskAction = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq "IAsyncAction" })[0]',
+        'function AwaitOp($op, $type) { $t = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(); return $t.Result }',
+        'function AwaitAct($act) { $t = $asTaskAction.Invoke($null, @($act)); $t.Wait() }',
+        '$null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]',
+        '$null = [Windows.Media.Transcoding.MediaTranscoder,Windows.Media.Transcoding,ContentType=WindowsRuntime]',
+        '$null = [Windows.Media.MediaProperties.MediaEncodingProfile,Windows.Media.MediaProperties,ContentType=WindowsRuntime]',
+        '$src = AwaitOp ([Windows.Storage.StorageFile]::GetFileFromPathAsync($inFile)) ([Windows.Storage.StorageFile])',
+        '$dir = [System.IO.Path]::GetDirectoryName($outFile)',
+        '$name = [System.IO.Path]::GetFileName($outFile)',
+        '$folder = AwaitOp ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($dir)) ([Windows.Storage.StorageFolder])',
+        '$dst = AwaitOp ($folder.CreateFileAsync($name, [Windows.Storage.CreationCollisionOption]::ReplaceExisting)) ([Windows.Storage.StorageFile])',
+        '$profile = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateWav([Windows.Media.MediaProperties.AudioEncodingQuality]::Low)',
+        '$profile.Audio = [Windows.Media.MediaProperties.AudioEncodingProperties]::CreatePcm(22050, 1, 16)',
+        '$transcoder = New-Object Windows.Media.Transcoding.MediaTranscoder',
+        '$prep = AwaitOp ($transcoder.PrepareFileTranscodeAsync($src, $dst, $profile)) ([Windows.Media.Transcoding.PrepareTranscodeResult])',
+        'if (-not $prep.CanTranscode) { throw "MediaTranscoder cannot transcode" }',
+        'AwaitAct ($prep.TranscodeAsync())',
+      ].join('\n');
+      try {
+        await runExecFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript, '-inFile', inPath, '-outFile', outPath], 60000);
+        converted = fs.existsSync(outPath);
+      } catch {
+        converted = false;
+      }
+    }
+
+    if (!converted) {
+      throw new Error(`No hay decodificador nativo disponible para el formato ${safeExt}.`);
+    }
+
+    const wavBuffer = await fs.promises.readFile(outPath);
+    return new Uint8Array(wavBuffer.buffer, wavBuffer.byteOffset, wavBuffer.byteLength);
+  } finally {
+    await fs.promises.unlink(inPath).catch(() => {});
+    await fs.promises.unlink(outPath).catch(() => {});
+  }
+});
 
 app.setAppUserModelId('com.cuadernodelartista.crochet');
 

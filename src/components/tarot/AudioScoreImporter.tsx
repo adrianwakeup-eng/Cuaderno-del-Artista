@@ -13,6 +13,9 @@ import {
 } from './audioToGuitarScore';
 import { OPEN_STRING_MIDI, type StoredScore } from './guitarMelodies';
 
+export const UNIVERSAL_AUDIO_ACCEPT =
+  'audio/*,video/mp4,video/webm,video/quicktime,.mp3,.wav,.wave,.m4a,.aac,.ogg,.oga,.opus,.flac,.webm,.mp4,.m4v,.mov,.aif,.aiff,.aifc,.wma,.3gp,.amr,.caf,.mka,.mp2,.mid,.midi';
+
 const STRING_META = [
   { label: 'Mi agudo', name: '1ª Mi', color: '#71bdff' },
   { label: 'Si', name: '2ª Si', color: '#ff7474' },
@@ -31,15 +34,37 @@ function formatTime(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+interface CachedImportSession {
+  decoded: DecodedAudioInfo;
+  analysis: RawTranscriptionAnalysis | null;
+  title: string;
+  startSec: number;
+  endSec: number;
+  engine: TranscriptionEngine;
+  sensitivity: number;
+  maxPolyphony: 1 | 2 | 3 | 4;
+  fretZone: FretZone;
+  gridResolution: GridResolution;
+  bpm: number;
+  capo: number;
+  transpose: number;
+  savedMelodyId: string | null;
+}
+
+let lastImportSession: CachedImportSession | null = null;
+
+export interface AudioScorePayload {
+  title: string;
+  subtitle: string;
+  tempo: number;
+  score: StoredScore;
+  staveCount: number;
+  existingId?: string;
+}
+
 export interface AudioScoreImporterProps {
   onPlay: (notes: number[]) => void;
-  onSaveAsNewScore: (payload: {
-    title: string;
-    subtitle: string;
-    tempo: number;
-    score: StoredScore;
-    staveCount: number;
-  }) => void;
+  onSaveAsNewScore: (payload: AudioScorePayload) => string;
   onAppendToCurrent: (built: BuiltGuitarTab, effectiveBpm: number) => void;
   onOpenDetectedScale: (scale: DetectedScaleInfo) => void;
 }
@@ -50,32 +75,34 @@ export function AudioScoreImporter({
   onAppendToCurrent,
   onOpenDetectedScale,
 }: AudioScoreImporterProps) {
-  const [decoded, setDecoded] = useState<DecodedAudioInfo | null>(null);
+  const [decoded, setDecoded] = useState<DecodedAudioInfo | null>(() => lastImportSession?.decoded ?? null);
   const [decoding, setDecoding] = useState(false);
   const [error, setError] = useState('');
   const [dragActive, setDragActive] = useState(false);
+  const [autoOpenSheet, setAutoOpenSheet] = useState(true);
 
   // Trim & analysis settings
-  const [title, setTitle] = useState('');
-  const [startSec, setStartSec] = useState(0);
-  const [endSec, setEndSec] = useState(30);
-  const [engine, setEngine] = useState<TranscriptionEngine>('basic-pitch');
+  const [title, setTitle] = useState(() => lastImportSession?.title ?? '');
+  const [startSec, setStartSec] = useState(() => lastImportSession?.startSec ?? 0);
+  const [endSec, setEndSec] = useState(() => lastImportSession?.endSec ?? 35);
+  const [engine, setEngine] = useState<TranscriptionEngine>(() => lastImportSession?.engine ?? 'basic-pitch');
 
   // Analysis progress & cached raw matrices
   const [analyzing, setAnalyzing] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressStage, setProgressStage] = useState('');
-  const [analysis, setAnalysis] = useState<RawTranscriptionAnalysis | null>(null);
+  const [analysis, setAnalysis] = useState<RawTranscriptionAnalysis | null>(() => lastImportSession?.analysis ?? null);
+  const [savedMelodyId, setSavedMelodyId] = useState<string | null>(() => lastImportSession?.savedMelodyId ?? null);
   const abortRef = useRef<AbortController | null>(null);
 
   // Live refinement controls (recompute tab instantaneously without re-running AI!)
-  const [sensitivity, setSensitivity] = useState(0.5);
-  const [maxPolyphony, setMaxPolyphony] = useState<1 | 2 | 3 | 4>(3);
-  const [fretZone, setFretZone] = useState<FretZone>('abierta');
-  const [gridResolution, setGridResolution] = useState<GridResolution>('normal');
-  const [bpm, setBpm] = useState(104);
-  const [capo, setCapo] = useState(0);
-  const [transpose, setTranspose] = useState(0);
+  const [sensitivity, setSensitivity] = useState(() => lastImportSession?.sensitivity ?? 0.5);
+  const [maxPolyphony, setMaxPolyphony] = useState<1 | 2 | 3 | 4>(() => lastImportSession?.maxPolyphony ?? 3);
+  const [fretZone, setFretZone] = useState<FretZone>(() => lastImportSession?.fretZone ?? 'abierta');
+  const [gridResolution, setGridResolution] = useState<GridResolution>(() => lastImportSession?.gridResolution ?? 'normal');
+  const [bpm, setBpm] = useState(() => lastImportSession?.bpm ?? 104);
+  const [capo, setCapo] = useState(() => lastImportSession?.capo ?? 0);
+  const [transpose, setTranspose] = useState(() => lastImportSession?.transpose ?? 0);
 
   // A/B preview playback state
   const [playingOriginal, setPlayingOriginal] = useState(false);
@@ -90,6 +117,42 @@ export function AudioScoreImporter({
 
   const waveformCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Sync persistent cache so reopening the panel keeps waveform + neural matrices
+  useEffect(() => {
+    if (!decoded) return;
+    lastImportSession = {
+      decoded,
+      analysis,
+      title,
+      startSec,
+      endSec,
+      engine,
+      sensitivity,
+      maxPolyphony,
+      fretZone,
+      gridResolution,
+      bpm,
+      capo,
+      transpose,
+      savedMelodyId,
+    };
+  }, [
+    decoded,
+    analysis,
+    title,
+    startSec,
+    endSec,
+    engine,
+    sensitivity,
+    maxPolyphony,
+    fretZone,
+    gridResolution,
+    bpm,
+    capo,
+    transpose,
+    savedMelodyId,
+  ]);
 
   // Instant recomputation whenever any musical/fretboard parameter changes
   const builtTab = useMemo<BuiltGuitarTab | null>(() => {
@@ -159,17 +222,14 @@ export function AudioScoreImporter({
     const startFrac = Math.max(0, Math.min(1, startSec / decoded.durationSec));
     const endFrac = Math.max(startFrac, Math.min(1, endSec / decoded.durationSec));
 
-    // Background parchment tint
     ctx.fillStyle = '#fffdf7';
     ctx.fillRect(0, 0, width, height);
 
-    // Selected region highlight
     const selX = startFrac * width;
     const selW = Math.max(2, (endFrac - startFrac) * width);
     ctx.fillStyle = 'rgba(29, 76, 53, 0.14)';
     ctx.fillRect(selX, 0, selW, height);
 
-    // Center axis
     ctx.strokeStyle = 'rgba(130, 102, 65, 0.22)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -177,7 +237,6 @@ export function AudioScoreImporter({
     ctx.lineTo(width, height / 2);
     ctx.stroke();
 
-    // Waveform bars
     const peaks = decoded.waveformPeaks;
     const barW = width / peaks.length;
     for (let i = 0; i < peaks.length; i++) {
@@ -191,7 +250,6 @@ export function AudioScoreImporter({
       ctx.fillRect(x + 0.5, y, Math.max(1.4, barW - 1), barH);
     }
 
-    // Start & end boundary lines
     ctx.strokeStyle = '#9b6a1e';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -201,7 +259,6 @@ export function AudioScoreImporter({
     ctx.lineTo(selX + selW, height);
     ctx.stroke();
 
-    // Active playhead cursor
     if (originalPlayhead !== null) {
       const px = Math.max(0, Math.min(width, (originalPlayhead / decoded.durationSec) * width));
       ctx.strokeStyle = '#c83e2b';
@@ -213,61 +270,135 @@ export function AudioScoreImporter({
     }
   }, [decoded, startSec, endSec, originalPlayhead]);
 
-  async function handleSelectFile(file: File | null | undefined) {
-    if (!file) return;
+  function commitBuiltScore(
+    tab: BuiltGuitarTab,
+    res: RawTranscriptionAnalysis,
+    opts: {
+      scoreTitle: string;
+      usedBpm: number;
+      usedCapo: number;
+      usedGrid: GridResolution;
+      formatLabel: string;
+      existingId?: string;
+    }
+  ): string {
     stopOriginalAudio();
     stopGuitarPreview();
-    abortRef.current?.abort();
-    setError('');
-    setAnalysis(null);
-    setDecoding(true);
-    try {
-      const info = await decodeAudioFileTo22k(file);
-      setDecoded(info);
-      setTitle(info.titleSuggestion);
-      setStartSec(0);
-      // Default to first 35s for very long songs so transcription is snappy; user can click "Canción completa"
-      setEndSec(info.durationSec > 45 ? 35 : Number(info.durationSec.toFixed(1)));
-    } catch (err) {
-      setDecoded(null);
-      setError(err instanceof Error ? err.message : 'No se pudo leer este archivo de audio.');
-    } finally {
-      setDecoding(false);
-    }
+    const effectiveTempo =
+      opts.usedGrid === 'rapida'
+        ? Math.min(800, Math.round(opts.usedBpm * 2))
+        : Math.max(30, Math.min(800, Math.round(opts.usedBpm)));
+    const scaleLabel = `${res.detectedScale.rootLabel} ${res.detectedScale.scaleName}`;
+    const capoSuffix = opts.usedCapo > 0 ? ` · Cejilla traste ${opts.usedCapo}` : '';
+    const subtitle = `${opts.formatLabel} · ${Math.round(opts.usedBpm)} BPM · ${scaleLabel}${capoSuffix}`;
+    const id = onSaveAsNewScore({
+      title: opts.scoreTitle || tab.score.title,
+      subtitle,
+      tempo: effectiveTempo,
+      score: { ...tab.score, title: opts.scoreTitle || tab.score.title },
+      staveCount: tab.staveCount,
+      existingId: opts.existingId,
+    });
+    setSavedMelodyId(id);
+    return id;
   }
 
-  async function runTranscription() {
-    if (!decoded || analyzing) return;
+  async function runTranscriptionOn(
+    info: DecodedAudioInfo,
+    sliceStart: number,
+    sliceEnd: number,
+    selectedEngine: TranscriptionEngine,
+    scoreTitle: string,
+    shouldAutoCommit: boolean
+  ) {
     stopOriginalAudio();
     stopGuitarPreview();
     setError('');
     setAnalyzing(true);
-    setProgressPct(2);
-    setProgressStage('Preparando audio…');
+    setProgressPct(6);
+    setProgressStage(
+      info.midiData
+        ? 'Leyendo partitura MIDI sin conexión…'
+        : 'Reconociendo notas y acordes sin conexión (IA Basic Pitch)…'
+    );
 
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
       const res = await analyzeAudioSlice(
-        decoded,
-        startSec,
-        endSec,
-        engine,
+        info,
+        sliceStart,
+        sliceEnd,
+        selectedEngine,
         (pct, stage) => {
           setProgressPct(pct);
           setProgressStage(stage);
         },
         controller.signal
       );
+
+      const nextPoly: 1 | 2 | 3 | 4 = res.engineUsed === 'dsp' ? 1 : 3;
+      let nextSensitivity = sensitivity;
+      let autoTab = buildGuitarTabFromAnalysis(res, {
+        title: scoreTitle || info.titleSuggestion,
+        sensitivity: nextSensitivity,
+        maxPolyphony: nextPoly,
+        fretZone,
+        capo,
+        transpose,
+        bpm: res.detectedBpm,
+        gridResolution,
+      });
+
+      // If audio is very soft and default sensitivity caught 0 notes, boost sensitivity automatically
+      if (autoTab.noteCount === 0) {
+        nextSensitivity = 0.75;
+        autoTab = buildGuitarTabFromAnalysis(res, {
+          title: scoreTitle || info.titleSuggestion,
+          sensitivity: nextSensitivity,
+          maxPolyphony: nextPoly,
+          fretZone,
+          capo,
+          transpose,
+          bpm: res.detectedBpm,
+          gridResolution,
+        });
+      }
+
       setAnalysis(res);
       setBpm(res.detectedBpm);
-      // For monophonic DSP mode, default to 1-voice melody for cleanest results
-      if (res.engineUsed === 'dsp') {
-        setMaxPolyphony(1);
-      } else {
-        setMaxPolyphony(3);
+      setMaxPolyphony(nextPoly);
+      setSensitivity(nextSensitivity);
+
+      // Update module cache immediately before auto-opening sheet (which unmounts drawer)
+      let committedId: string | null = null;
+      if (shouldAutoCommit && autoTab.noteCount > 0) {
+        committedId = commitBuiltScore(autoTab, res, {
+          scoreTitle: scoreTitle || info.titleSuggestion,
+          usedBpm: res.detectedBpm,
+          usedCapo: capo,
+          usedGrid: gridResolution,
+          formatLabel: info.formatLabel,
+        });
       }
+
+      lastImportSession = {
+        decoded: info,
+        analysis: res,
+        title: scoreTitle || info.titleSuggestion,
+        startSec: sliceStart,
+        endSec: sliceEnd,
+        engine: selectedEngine,
+        sensitivity: nextSensitivity,
+        maxPolyphony: nextPoly,
+        fretZone,
+        gridResolution,
+        bpm: res.detectedBpm,
+        capo,
+        transpose,
+        savedMelodyId: committedId,
+      };
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         setError(err instanceof Error ? err.message : 'Error durante la transcripción musical.');
@@ -276,6 +407,53 @@ export function AudioScoreImporter({
       setAnalyzing(false);
       abortRef.current = null;
     }
+  }
+
+  async function handleSelectFile(file: File | null | undefined) {
+    if (!file) return;
+    stopOriginalAudio();
+    stopGuitarPreview();
+    abortRef.current?.abort();
+    setError('');
+    setAnalysis(null);
+    setSavedMelodyId(null);
+    setDecoding(true);
+    setProgressPct(2);
+    setProgressStage(`Decodificando ${file.name} sin conexión…`);
+
+    try {
+      const info = await decodeAudioFileTo22k(file);
+      const defaultStart = 0;
+      // Full song if <= 60s; otherwise first 45s automatically (user can switch to full song anytime)
+      const defaultEnd = info.durationSec > 65 ? 45 : Number(info.durationSec.toFixed(1));
+      const chosenEngine: TranscriptionEngine = info.midiData ? 'midi' : engine === 'midi' ? 'basic-pitch' : engine;
+
+      setDecoded(info);
+      setTitle(info.titleSuggestion);
+      setStartSec(defaultStart);
+      setEndSec(defaultEnd);
+      setEngine(chosenEngine);
+      setDecoding(false);
+
+      // Automatically transcribe offline and carry straight into the guitar score!
+      await runTranscriptionOn(
+        info,
+        defaultStart,
+        defaultEnd,
+        chosenEngine,
+        info.titleSuggestion,
+        autoOpenSheet
+      );
+    } catch (err) {
+      setDecoded(null);
+      setDecoding(false);
+      setError(err instanceof Error ? err.message : 'No se pudo leer este archivo de audio.');
+    }
+  }
+
+  async function runTranscription() {
+    if (!decoded || analyzing) return;
+    await runTranscriptionOn(decoded, startSec, endSec, engine, title, false);
   }
 
   function togglePlayOriginal() {
@@ -331,7 +509,6 @@ export function AudioScoreImporter({
     setPlayingGuitar(true);
     const stepMs = Math.round(((60 / Math.max(30, Math.min(800, bpm))) / (gridResolution === 'rapida' ? 2 : 1)) * 1000);
 
-    // Preview up to first 160 steps smoothly
     const maxPreview = Math.min(builtTab.audioSteps.length, 160);
     const timers: number[] = [];
     for (let i = 0; i < maxPreview; i++) {
@@ -349,21 +526,15 @@ export function AudioScoreImporter({
     guitarTimersRef.current = timers;
   }
 
-  function handleSaveNew() {
-    if (!builtTab || !analysis || builtTab.noteCount === 0) return;
-    stopOriginalAudio();
-    stopGuitarPreview();
-    const effectiveTempo =
-      gridResolution === 'rapida' ? Math.min(800, Math.round(bpm * 2)) : Math.max(30, Math.min(800, Math.round(bpm)));
-    const scaleLabel = `${analysis.detectedScale.rootLabel} ${analysis.detectedScale.scaleName}`;
-    const capoSuffix = capo > 0 ? ` · Cejilla traste ${capo}` : '';
-    const subtitle = `Audio importado · ${Math.round(bpm)} BPM · ${scaleLabel}${capoSuffix}`;
-    onSaveAsNewScore({
-      title: builtTab.score.title,
-      subtitle,
-      tempo: effectiveTempo,
-      score: builtTab.score,
-      staveCount: builtTab.staveCount,
+  function handleSaveNew(updateExisting = false) {
+    if (!builtTab || !analysis || !decoded || builtTab.noteCount === 0) return;
+    commitBuiltScore(builtTab, analysis, {
+      scoreTitle: title || builtTab.score.title,
+      usedBpm: bpm,
+      usedCapo: capo,
+      usedGrid: gridResolution,
+      formatLabel: decoded.formatLabel,
+      existingId: updateExisting && savedMelodyId ? savedMelodyId : undefined,
     });
   }
 
@@ -392,27 +563,43 @@ export function AudioScoreImporter({
     return Array.from({ length: highest + 1 }, (_, i) => i);
   }, [builtTab?.maxFret]);
 
+  const engineLabel =
+    analysis?.engineUsed === 'midi'
+      ? 'MIDI directo exacto'
+      : analysis?.engineUsed === 'basic-pitch'
+        ? 'IA Polifónica (Offline)'
+        : 'DSP Rápido (Offline)';
+
   return (
-    <section className="tarot-melodies-library tarot-melodies-panel tarot-audio-importer" aria-label="Importar audio MP3 a partitura de guitarra">
+    <section className="tarot-melodies-library tarot-melodies-panel tarot-audio-importer" aria-label="Importar audio a partitura de guitarra">
       <div className="tarot-melodies-header">
         <div>
-          <h3>🎵 Importar Audio MP3 → Partitura y Mástil</h3>
+          <h3>🎵 Importar Audio → Partitura y Mástil (Automático y 100% Sin Conexión)</h3>
           <p>
-            Convierte cualquier canción o grabación (MP3, WAV, M4A, OGG) en pentagrama + tablatura legible con ubicación automática en las 6 cuerdas (100% sin conexión).
+            Compatible con todos los formatos: <strong>MP3, M4A, AAC, WAV, OGG, OPUS, FLAC, AIFF, WEBM, MP4, MOV, WMA, 3GP, AMR y MIDI</strong>. Al elegir tu archivo, reconoce tonos, acordes, tempo y tonalidad y lo lleva automáticamente a la partitura.
           </p>
         </div>
         <div className="tarot-scale-actions">
+          <label className="tarot-audio-auto-toggle" title="Llevar el resultado automáticamente a la partitura al terminar">
+            <input
+              type="checkbox"
+              checked={autoOpenSheet}
+              onChange={(e) => setAutoOpenSheet(e.target.checked)}
+            />
+            <span>Abrir partitura al terminar</span>
+          </label>
           <button
             type="button"
+            className="tarot-audio-primary-btn"
             disabled={decoding || analyzing}
             onClick={() => fileInputRef.current?.click()}
           >
-            {decoded ? 'Cambiar archivo de audio' : 'Elegir archivo MP3 / WAV'}
+            {decoded ? 'Importar otro audio' : 'Elegir archivo de audio'}
           </button>
           <input
             ref={fileInputRef}
             type="file"
-            accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.webm"
+            accept={UNIVERSAL_AUDIO_ACCEPT}
             style={{ display: 'none' }}
             onChange={(event) => {
               handleSelectFile(event.target.files?.[0]);
@@ -447,8 +634,14 @@ export function AudioScoreImporter({
             handleSelectFile(e.dataTransfer.files?.[0]);
           }}
         >
-          <strong>{decoding ? 'Decodificando archivo de audio…' : 'Arrastra un MP3 aquí o haz clic para seleccionarlo'}</strong>
-          <span>Compatible con MP3, WAV, M4A, OGG y FLAC · Reconoce acordes, arpegios y melodías de guitarra o voz</span>
+          <strong>
+            {decoding
+              ? progressStage || 'Decodificando archivo de audio sin conexión…'
+              : 'Arrastra cualquier audio aquí o haz clic para convertirlo automáticamente a partitura'}
+          </strong>
+          <span>
+            MP3 · M4A · WAV · OGG · OPUS · FLAC · AAC · AIFF · MP4 · MOV · WMA · MIDI · 100% offline
+          </span>
         </div>
       )}
 
@@ -458,7 +651,7 @@ export function AudioScoreImporter({
         </p>
       )}
 
-      {/* Step 1: Waveform & trim selector once audio is decoded */}
+      {/* Waveform & trim selector once audio is decoded */}
       {decoded && (
         <div className="tarot-audio-stage">
           <div className="tarot-audio-file-row">
@@ -474,7 +667,8 @@ export function AudioScoreImporter({
             </label>
             <div className="tarot-audio-file-meta">
               <span><strong>Archivo:</strong> {decoded.fileName}</span>
-              <span><strong>Duración total:</strong> {formatTime(decoded.durationSec)}</span>
+              <span><strong>Formato:</strong> {decoded.formatLabel}</span>
+              <span><strong>Duración:</strong> {formatTime(decoded.durationSec)}</span>
               <span><strong>Fragmento:</strong> {formatTime(startSec)} – {formatTime(endSec)} ({Math.max(0.2, endSec - startSec).toFixed(1)}s)</span>
             </div>
           </div>
@@ -530,28 +724,32 @@ export function AudioScoreImporter({
             </div>
           </div>
 
-          {/* Engine selector + transcribe button */}
+          {/* Engine selector + re-analyze button */}
           <div className="tarot-audio-engine-row">
-            <div className="tarot-audio-engine-pills" role="group" aria-label="Motor de reconocimiento">
-              <button
-                type="button"
-                aria-pressed={engine === 'basic-pitch'}
-                disabled={analyzing}
-                onClick={() => setEngine('basic-pitch')}
-                title="Red neuronal polifónica local (Spotify Basic Pitch ONNX): reconoce acordes, bajo + melodía y arpegios"
-              >
-                ✨ IA Polifónica (Acordes y arpegios)
-              </button>
-              <button
-                type="button"
-                aria-pressed={engine === 'dsp'}
-                disabled={analyzing}
-                onClick={() => setEngine('dsp')}
-                title="Motor matemático ultra rápido: ideal para melodías limpias de una sola voz o punteo"
-              >
-                ⚡ DSP Rápido (Melodía limpia)
-              </button>
-            </div>
+            {!decoded.midiData ? (
+              <div className="tarot-audio-engine-pills" role="group" aria-label="Motor de reconocimiento">
+                <button
+                  type="button"
+                  aria-pressed={engine === 'basic-pitch'}
+                  disabled={analyzing}
+                  onClick={() => setEngine('basic-pitch')}
+                  title="Red neuronal polifónica local (Spotify Basic Pitch ONNX): reconoce acordes, bajo + melodía y arpegios"
+                >
+                  ✨ IA Polifónica (Acordes y arpegios)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={engine === 'dsp'}
+                  disabled={analyzing}
+                  onClick={() => setEngine('dsp')}
+                  title="Motor matemático ultra rápido: ideal para melodías limpias de una sola voz o punteo"
+                >
+                  ⚡ DSP Rápido (Melodía limpia)
+                </button>
+              </div>
+            ) : (
+              <span className="tarot-audio-badge"><strong>Modo:</strong> Conversión MIDI directa exacta</span>
+            )}
 
             <div className="tarot-audio-analyze-cta">
               {analyzing ? (
@@ -574,7 +772,7 @@ export function AudioScoreImporter({
             </div>
           </div>
 
-          {analyzing && (
+          {(decoding || analyzing) && (
             <div className="tarot-audio-progress" role="status" aria-live="polite">
               <div className="tarot-audio-progress-bar">
                 <span style={{ width: `${progressPct}%` }} />
@@ -585,17 +783,16 @@ export function AudioScoreImporter({
         </div>
       )}
 
-      {/* Step 2: Live musical & fretboard refinement */}
+      {/* Live musical & fretboard refinement */}
       {analysis && builtTab && (
         <div className="tarot-audio-results">
           {analysis.fallbackReason && (
             <p className="tarot-audio-notice">{analysis.fallbackReason}</p>
           )}
 
-          {/* Detected musical badges */}
           <div className="tarot-audio-badges">
             <span className="tarot-audio-badge">
-              <strong>Motor:</strong> {analysis.engineUsed === 'basic-pitch' ? 'IA Polifónica' : 'DSP Rápido'}
+              <strong>Motor:</strong> {engineLabel}
             </span>
             <span className="tarot-audio-badge">
               <strong>Tempo detectado:</strong> {analysis.detectedBpm} BPM
@@ -617,7 +814,6 @@ export function AudioScoreImporter({
             </span>
           </div>
 
-          {/* Instant live adjustment controls (zero AI re-run!) */}
           <div className="tarot-audio-controls-grid">
             <div className="tarot-audio-control">
               <label>
@@ -729,7 +925,6 @@ export function AudioScoreImporter({
             </div>
           </div>
 
-          {/* Interactive mini fretboard heatmap showing exact positions on the 6 strings */}
           <div className="tarot-audio-fretmap">
             <div className="tarot-audio-fretmap-head">
               <h4>Mapa de posiciones en el mástil (haz clic en cualquier traste para escucharlo)</h4>
@@ -795,7 +990,6 @@ export function AudioScoreImporter({
             </p>
           )}
 
-          {/* A/B preview & commit actions */}
           <div className="tarot-audio-commit-bar">
             <div className="tarot-audio-ab-group">
               <button type="button" onClick={togglePlayOriginal}>
@@ -817,15 +1011,25 @@ export function AudioScoreImporter({
                 disabled={builtTab.noteCount === 0}
                 onClick={handleAppend}
               >
-                + Añadir al final de esta hoja
+                + Añadir a la hoja actual
               </button>
+              {savedMelodyId && (
+                <button
+                  type="button"
+                  className="tarot-audio-primary-btn"
+                  disabled={builtTab.noteCount === 0}
+                  onClick={() => handleSaveNew(true)}
+                >
+                  ✓ Aplicar ajustes a la partitura
+                </button>
+              )}
               <button
                 type="button"
-                className="tarot-audio-primary-btn"
+                className={savedMelodyId ? undefined : 'tarot-audio-primary-btn'}
                 disabled={builtTab.noteCount === 0}
-                onClick={handleSaveNew}
+                onClick={() => handleSaveNew(false)}
               >
-                ✓ Guardar en Mis Melodías y abrir partitura
+                {savedMelodyId ? '+ Guardar copia nueva' : '✓ Abrir en partitura y guardar'}
               </button>
             </div>
           </div>

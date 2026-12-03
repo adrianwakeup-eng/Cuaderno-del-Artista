@@ -24,17 +24,29 @@ const MAX_FRET = 19;
 
 const ORT_WASM_CDN_FALLBACK = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
 
-export type TranscriptionEngine = 'basic-pitch' | 'dsp';
+export type TranscriptionEngine = 'basic-pitch' | 'dsp' | 'midi';
 export type FretZone = 'abierta' | 'media' | 'auto';
 export type GridResolution = 'normal' | 'rapida';
+
+export interface MidiNoteRecord {
+  midi: number;
+  startSec: number;
+  endSec: number;
+  velocity: number;
+}
 
 export interface DecodedAudioInfo {
   fileName: string;
   titleSuggestion: string;
+  formatLabel: string;
   durationSec: number;
   pcm22k: Float32Array;
   waveformPeaks: number[];
   audioBuffer: AudioBuffer;
+  midiData?: {
+    notes: MidiNoteRecord[];
+    bpm: number;
+  };
 }
 
 export interface DetectedScaleInfo {
@@ -113,66 +125,40 @@ function cleanTitleFromFilename(fileName: string): string {
   return spaced.slice(0, 72);
 }
 
-/**
- * Decodes any browser-supported audio file (MP3, WAV, M4A, OGG, FLAC, WEBM)
- * into mono 22,050 Hz PCM for transcription plus waveform peaks for the UI.
- */
-export async function decodeAudioFileTo22k(file: File): Promise<DecodedAudioInfo> {
-  const arrayBuffer = await file.arrayBuffer();
-  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) {
-    throw new Error('Tu navegador no soporta decodificación de audio Web Audio API.');
+function detectFormatLabel(fileName: string, bytes: Uint8Array): string {
+  const ext = fileName.split('.').pop()?.toLowerCase() ?? '';
+  if (bytes.length >= 4) {
+    const tag = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    if (tag === 'MThd') return 'MIDI';
+    if (tag === 'RIFF') return 'WAV';
+    if (tag === 'FORM') return 'AIFF';
+    if (tag === 'fLaC') return 'FLAC';
+    if (tag === 'OggS') return ext === 'opus' ? 'OPUS' : 'OGG';
+    if (tag === 'ID3\x02' || tag === 'ID3\x03' || tag === 'ID3\x04' || tag.startsWith('ID3')) return 'MP3';
+    if (bytes.length >= 8 && String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]) === 'ftyp') {
+      return ext === 'mp4' || ext === 'mov' || ext === 'm4v' ? 'MP4/M4A' : 'M4A/AAC';
+    }
   }
+  const map: Record<string, string> = {
+    mp3: 'MP3', mp2: 'MP2', wav: 'WAV', wave: 'WAV', m4a: 'M4A/AAC', aac: 'AAC',
+    ogg: 'OGG', oga: 'OGG', opus: 'OPUS', flac: 'FLAC', webm: 'WEBM',
+    mp4: 'MP4', mov: 'MOV', m4v: 'M4V', aif: 'AIFF', aiff: 'AIFF', aifc: 'AIFF',
+    wma: 'WMA', '3gp': '3GP', amr: 'AMR', caf: 'CAF', mka: 'MKA', mid: 'MIDI', midi: 'MIDI',
+  };
+  return map[ext] ?? (ext ? ext.toUpperCase() : 'AUDIO');
+}
 
-  const decodeCtx = new AudioCtx();
-  let decoded: AudioBuffer;
-  try {
-    decoded = await decodeCtx.decodeAudioData(arrayBuffer.slice(0));
-  } catch {
-    throw new Error('No se pudo decodificar este archivo de audio. Prueba con MP3, WAV o M4A.');
-  } finally {
-    await decodeCtx.close().catch(() => undefined);
-  }
-
-  const durationSec = decoded.duration;
-  if (!Number.isFinite(durationSec) || durationSec < 0.2) {
-    throw new Error('El audio es demasiado corto para transcribirlo.');
-  }
-
-  // Resample & mixdown to mono 22,050 Hz via OfflineAudioContext
-  const targetLength = Math.max(1, Math.ceil(durationSec * BASIC_PITCH_SAMPLE_RATE));
-  const offline = new OfflineAudioContext(1, targetLength, BASIC_PITCH_SAMPLE_RATE);
-  const src = offline.createBufferSource();
-  src.buffer = decoded;
-  src.connect(offline.destination);
-  src.start(0);
-  const rendered = await offline.startRendering();
-  const rawMono = rendered.getChannelData(0);
-  const pcm22k = new Float32Array(rawMono.length);
-
-  let peak = 0;
-  for (let i = 0; i < rawMono.length; i++) {
-    const a = Math.abs(rawMono[i]);
-    if (a > peak) peak = a;
-  }
-  // Gently normalize quiet recordings so both Basic Pitch and DSP perform cleanly
-  const gain = peak > 1e-4 && peak < 0.72 ? Math.min(4.0, 0.88 / peak) : peak > 0.98 ? 0.96 / peak : 1;
-  for (let i = 0; i < rawMono.length; i++) {
-    pcm22k[i] = Math.max(-1, Math.min(1, rawMono[i] * gain));
-  }
-
-  // Compute 180 visual waveform peaks for the trim timeline
-  const bars = 180;
+function computeWaveformPeaks(pcm: Float32Array, bars = 180): number[] {
   const waveformPeaks: number[] = new Array(bars).fill(0);
-  const step = Math.max(1, Math.floor(pcm22k.length / bars));
+  const step = Math.max(1, Math.floor(pcm.length / bars));
   let maxBar = 1e-4;
   for (let b = 0; b < bars; b++) {
     const start = b * step;
-    const end = Math.min(pcm22k.length, start + step);
+    const end = Math.min(pcm.length, start + step);
     let maxVal = 0;
     let sumSq = 0;
     for (let i = start; i < end; i++) {
-      const v = Math.abs(pcm22k[i]);
+      const v = Math.abs(pcm[i]);
       if (v > maxVal) maxVal = v;
       sumSq += v * v;
     }
@@ -184,15 +170,487 @@ export async function decodeAudioFileTo22k(file: File): Promise<DecodedAudioInfo
   for (let b = 0; b < bars; b++) {
     waveformPeaks[b] = Math.min(1, waveformPeaks[b] / maxBar);
   }
+  return waveformPeaks;
+}
 
-  return {
-    fileName: file.name,
-    titleSuggestion: cleanTitleFromFilename(file.name),
-    durationSec,
-    pcm22k,
-    waveformPeaks,
-    audioBuffer: decoded,
+function normalizePcm(rawMono: Float32Array): Float32Array {
+  const pcm = new Float32Array(rawMono.length);
+  let peak = 0;
+  for (let i = 0; i < rawMono.length; i++) {
+    const a = Math.abs(rawMono[i]);
+    if (a > peak) peak = a;
+  }
+  const gain = peak > 1e-4 && peak < 0.72 ? Math.min(4.0, 0.88 / peak) : peak > 0.98 ? 0.96 / peak : 1;
+  for (let i = 0; i < rawMono.length; i++) {
+    pcm[i] = Math.max(-1, Math.min(1, rawMono[i] * gain));
+  }
+  return pcm;
+}
+
+function resampleLinearMono(input: Float32Array, srcRate: number, dstRate: number): Float32Array {
+  if (srcRate === dstRate) return input;
+  const ratio = srcRate / dstRate;
+  const outLen = Math.max(1, Math.round(input.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const a = input[Math.min(input.length - 1, idx)];
+    const b = input[Math.min(input.length - 1, idx + 1)];
+    out[i] = a + (b - a) * frac;
+  }
+  return out;
+}
+
+/** Strips malformed ID3v2 / leading garbage up to the first valid MPEG audio frame sync */
+function stripMp3GarbageHeader(bytes: Uint8Array): ArrayBuffer | null {
+  let offset = 0;
+  // Skip ID3v2 tag if present
+  if (bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+    const size =
+      ((bytes[6] & 0x7f) << 21) |
+      ((bytes[7] & 0x7f) << 14) |
+      ((bytes[8] & 0x7f) << 7) |
+      (bytes[9] & 0x7f);
+    const hasFooter = (bytes[5] & 0x10) !== 0;
+    const candidate = 10 + size + (hasFooter ? 10 : 0);
+    if (candidate > 10 && candidate < bytes.length - 128) {
+      offset = candidate;
+    }
+  }
+  // Scan forward for valid MPEG frame sync (11 set bits: 0xFF followed by 0xE0 mask, valid layer != 0)
+  const scanEnd = Math.min(bytes.length - 4, offset + 131072);
+  for (let i = offset; i < scanEnd; i++) {
+    if (
+      bytes[i] === 0xff &&
+      (bytes[i + 1] & 0xe0) === 0xe0 &&
+      (bytes[i + 1] & 0x06) !== 0x00 &&
+      (bytes[i + 2] & 0xf0) !== 0xf0 &&
+      (bytes[i + 2] & 0x0c) !== 0x0c
+    ) {
+      if (i === 0) return null;
+      return bytes.slice(i).buffer;
+    }
+  }
+  return null;
+}
+
+/** Pure-TS RIFF WAV PCM/Float parser (8/16/24/32-bit, mono/multi-channel) */
+function parseWavPcm(buffer: ArrayBuffer): { mono: Float32Array; sampleRate: number } | null {
+  if (buffer.byteLength < 44) return null;
+  const view = new DataView(buffer);
+  const riff = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+  const wave = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+  if (riff !== 'RIFF' || wave !== 'WAVE') return null;
+
+  let audioFormat = 1;
+  let numChannels = 1;
+  let sampleRate = 44100;
+  let bitsPerSample = 16;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  let pos = 12;
+  while (pos + 8 <= buffer.byteLength) {
+    const id = String.fromCharCode(
+      view.getUint8(pos), view.getUint8(pos + 1), view.getUint8(pos + 2), view.getUint8(pos + 3)
+    );
+    const size = view.getUint32(pos + 4, true);
+    const body = pos + 8;
+    if (id === 'fmt ' && body + 16 <= buffer.byteLength) {
+      audioFormat = view.getUint16(body, true);
+      numChannels = Math.max(1, view.getUint16(body + 2, true));
+      sampleRate = view.getUint32(body + 4, true);
+      bitsPerSample = view.getUint16(body + 14, true);
+      // WAVE_FORMAT_EXTENSIBLE (0xFFFE): read real SubFormat GUID first 2 bytes
+      if (audioFormat === 0xfffe && size >= 40 && body + 26 <= buffer.byteLength) {
+        audioFormat = view.getUint16(body + 24, true);
+      }
+    } else if (id === 'data') {
+      dataOffset = body;
+      dataSize = Math.min(size, buffer.byteLength - body);
+      break;
+    }
+    pos = body + size + (size % 2);
+  }
+
+  if (dataOffset < 0 || dataSize <= 0 || (audioFormat !== 1 && audioFormat !== 3)) return null;
+  const bytesPerSample = bitsPerSample / 8;
+  if (![1, 2, 3, 4].includes(bytesPerSample)) return null;
+
+  const frameBytes = bytesPerSample * numChannels;
+  const numFrames = Math.floor(dataSize / frameBytes);
+  if (numFrames <= 0) return null;
+
+  const mono = new Float32Array(numFrames);
+  for (let f = 0; f < numFrames; f++) {
+    let sum = 0;
+    const base = dataOffset + f * frameBytes;
+    for (let ch = 0; ch < numChannels; ch++) {
+      const p = base + ch * bytesPerSample;
+      let sample = 0;
+      if (audioFormat === 3 && bytesPerSample === 4) {
+        sample = view.getFloat32(p, true);
+      } else if (bytesPerSample === 1) {
+        sample = (view.getUint8(p) - 128) / 128;
+      } else if (bytesPerSample === 2) {
+        sample = view.getInt16(p, true) / 32768;
+      } else if (bytesPerSample === 3) {
+        let v = view.getUint8(p) | (view.getUint8(p + 1) << 8) | (view.getUint8(p + 2) << 16);
+        if (v & 0x800000) v |= 0xff000000;
+        sample = v / 8388608;
+      } else if (bytesPerSample === 4) {
+        sample = view.getInt32(p, true) / 2147483648;
+      }
+      sum += sample;
+    }
+    mono[f] = sum / numChannels;
+  }
+  return { mono, sampleRate };
+}
+
+/** Pure-TS Apple AIFF / AIFC big-endian PCM parser */
+function parseAiffPcm(buffer: ArrayBuffer): { mono: Float32Array; sampleRate: number } | null {
+  if (buffer.byteLength < 54) return null;
+  const view = new DataView(buffer);
+  const form = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+  const aiff = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+  if (form !== 'FORM' || (aiff !== 'AIFF' && aiff !== 'AIFC')) return null;
+
+  let numChannels = 1;
+  let numFrames = 0;
+  let sampleSize = 16;
+  let sampleRate = 44100;
+  let ssndOffset = -1;
+  let ssndSize = 0;
+
+  let pos = 12;
+  while (pos + 8 <= buffer.byteLength) {
+    const id = String.fromCharCode(
+      view.getUint8(pos), view.getUint8(pos + 1), view.getUint8(pos + 2), view.getUint8(pos + 3)
+    );
+    const size = view.getUint32(pos + 4, false);
+    const body = pos + 8;
+    if (id === 'COMM' && body + 18 <= buffer.byteLength) {
+      numChannels = Math.max(1, view.getUint16(body, false));
+      numFrames = view.getUint32(body + 2, false);
+      sampleSize = view.getUint16(body + 6, false);
+      // Decode 80-bit IEEE extended sample rate
+      const exp = ((view.getUint8(body + 8) & 0x7f) << 8) | view.getUint8(body + 9);
+      const hiMant = view.getUint32(body + 10, false);
+      if (exp > 0) {
+        sampleRate = Math.round(hiMant * Math.pow(2, exp - 16383 - 31));
+      }
+    } else if (id === 'SSND' && body + 8 <= buffer.byteLength) {
+      const blockOffset = view.getUint32(body, false);
+      ssndOffset = body + 8 + blockOffset;
+      ssndSize = Math.min(size - 8 - blockOffset, buffer.byteLength - ssndOffset);
+      break;
+    }
+    pos = body + size + (size % 2);
+  }
+
+  const bytesPerSample = Math.ceil(sampleSize / 8);
+  if (ssndOffset < 0 || ssndSize <= 0 || ![1, 2, 3, 4].includes(bytesPerSample)) return null;
+  const frameBytes = bytesPerSample * numChannels;
+  const safeFrames = Math.min(numFrames || Infinity, Math.floor(ssndSize / frameBytes));
+  if (!Number.isFinite(safeFrames) || safeFrames <= 0) return null;
+
+  const mono = new Float32Array(safeFrames);
+  for (let f = 0; f < safeFrames; f++) {
+    let sum = 0;
+    const base = ssndOffset + f * frameBytes;
+    for (let ch = 0; ch < numChannels; ch++) {
+      const p = base + ch * bytesPerSample;
+      let sample = 0;
+      if (bytesPerSample === 1) sample = view.getInt8(p) / 128;
+      else if (bytesPerSample === 2) sample = view.getInt16(p, false) / 32768;
+      else if (bytesPerSample === 3) {
+        let v = (view.getUint8(p) << 16) | (view.getUint8(p + 1) << 8) | view.getUint8(p + 2);
+        if (v & 0x800000) v |= 0xff000000;
+        sample = v / 8388608;
+      } else if (bytesPerSample === 4) sample = view.getInt32(p, false) / 2147483648;
+      sum += sample;
+    }
+    mono[f] = sum / numChannels;
+  }
+  return { mono, sampleRate: Math.max(8000, Math.min(192000, sampleRate || 44100)) };
+}
+
+/** Pure-TS Standard MIDI File (.mid / .midi) parser -> exact note events + synthesized preview */
+function parseStandardMidi(buffer: ArrayBuffer): { notes: MidiNoteRecord[]; bpm: number; durationSec: number } | null {
+  if (buffer.byteLength < 14) return null;
+  const bytes = new Uint8Array(buffer);
+  if (bytes[0] !== 0x4d || bytes[1] !== 0x54 || bytes[2] !== 0x68 || bytes[3] !== 0x64) return null;
+  const view = new DataView(buffer);
+  const numTracks = view.getUint16(10, false);
+  const division = view.getUint16(12, false);
+  const ticksPerBeat = division & 0x8000 ? 480 : Math.max(1, division);
+
+  const tempoEvents: Array<{ tick: number; usPerBeat: number }> = [{ tick: 0, usPerBeat: 500000 }];
+  const rawNotes: Array<{ midi: number; startTick: number; endTick: number; velocity: number }> = [];
+
+  let pos = 8 + view.getUint32(4, false);
+  for (let tr = 0; tr < numTracks && pos + 8 <= bytes.length; tr++) {
+    const tag = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+    const len = view.getUint32(pos + 4, false);
+    pos += 8;
+    const end = Math.min(bytes.length, pos + len);
+    if (tag !== 'MTrk') {
+      pos = end;
+      continue;
+    }
+
+    let tick = 0;
+    let runningStatus = 0;
+    const active = new Map<string, { startTick: number; velocity: number }>();
+
+    const readVlq = () => {
+      let val = 0;
+      while (pos < end) {
+        const b = bytes[pos++];
+        val = (val << 7) | (b & 0x7f);
+        if ((b & 0x80) === 0) break;
+      }
+      return val;
+    };
+
+    while (pos < end) {
+      tick += readVlq();
+      if (pos >= end) break;
+      let status = bytes[pos];
+      if (status < 0x80) {
+        status = runningStatus;
+      } else {
+        pos++;
+        if (status < 0xf0) runningStatus = status;
+      }
+
+      if (status === 0xff) {
+        if (pos >= end) break;
+        const metaType = bytes[pos++];
+        const metaLen = readVlq();
+        if (metaType === 0x51 && metaLen === 3 && pos + 3 <= end) {
+          const us = (bytes[pos] << 16) | (bytes[pos + 1] << 8) | bytes[pos + 2];
+          if (us > 0) tempoEvents.push({ tick, usPerBeat: us });
+        }
+        pos = Math.min(end, pos + metaLen);
+      } else if (status === 0xf0 || status === 0xf7) {
+        const sysLen = readVlq();
+        pos = Math.min(end, pos + sysLen);
+      } else {
+        const type = status & 0xf0;
+        const ch = status & 0x0f;
+        if (type === 0xc0 || type === 0xd0) {
+          pos = Math.min(end, pos + 1);
+        } else {
+          const d1 = pos < end ? bytes[pos++] : 0;
+          const d2 = pos < end ? bytes[pos++] : 0;
+          if (ch !== 9) {
+            // Skip GM percussion channel 10 (index 9)
+            const key = `${ch}:${d1}`;
+            if (type === 0x90 && d2 > 0) {
+              active.set(key, { startTick: tick, velocity: d2 / 127 });
+            } else if (type === 0x80 || (type === 0x90 && d2 === 0)) {
+              const started = active.get(key);
+              if (started) {
+                rawNotes.push({
+                  midi: d1,
+                  startTick: started.startTick,
+                  endTick: Math.max(started.startTick + 1, tick),
+                  velocity: started.velocity,
+                });
+                active.delete(key);
+              }
+            }
+          }
+        }
+      }
+    }
+    pos = end;
+  }
+
+  if (rawNotes.length === 0) return null;
+  tempoEvents.sort((a, b) => a.tick - b.tick);
+
+  const tickToSec = (targetTick: number): number => {
+    let sec = 0;
+    let prevTick = 0;
+    let curUs = tempoEvents[0].usPerBeat;
+    for (let i = 1; i < tempoEvents.length; i++) {
+      const ev = tempoEvents[i];
+      if (ev.tick >= targetTick) break;
+      sec += ((ev.tick - prevTick) / ticksPerBeat) * (curUs / 1e6);
+      prevTick = ev.tick;
+      curUs = ev.usPerBeat;
+    }
+    sec += ((targetTick - prevTick) / ticksPerBeat) * (curUs / 1e6);
+    return sec;
   };
+
+  let maxSec = 0.5;
+  const notes: MidiNoteRecord[] = rawNotes.map((n) => {
+    const startSec = tickToSec(n.startTick);
+    const endSec = Math.max(startSec + 0.08, tickToSec(n.endTick));
+    if (endSec > maxSec) maxSec = endSec;
+    return { midi: n.midi, startSec, endSec, velocity: n.velocity };
+  });
+  notes.sort((a, b) => a.startSec - b.startSec);
+
+  const bpm = Math.max(40, Math.min(240, Math.round(60e6 / tempoEvents[0].usPerBeat)));
+  return { notes, bpm, durationSec: maxSec + 0.4 };
+}
+
+function buildAudioBufferFromPcm22k(
+  AudioCtx: typeof AudioContext,
+  pcm22k: Float32Array
+): AudioBuffer {
+  const ctx = new AudioCtx();
+  try {
+    const buf = ctx.createBuffer(1, Math.max(1, pcm22k.length), BASIC_PITCH_SAMPLE_RATE);
+    buf.getChannelData(0).set(pcm22k);
+    return buf;
+  } finally {
+    void ctx.close().catch(() => undefined);
+  }
+}
+
+interface ElectronAudioBridge {
+  decodeAudioToWav?: (bytes: Uint8Array, fileName: string) => Promise<Uint8Array>;
+}
+
+/**
+ * Universal 100% offline audio & MIDI decoder:
+ * Supports MP3, WAV, M4A, AAC, MP4, MOV, OGG, OPUS, FLAC, WEBM, AIFF, WMA, 3GP, AMR, CAF, and MIDI.
+ */
+export async function decodeAudioFileTo22k(file: File): Promise<DecodedAudioInfo> {
+  const arrayBuffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+  const formatLabel = detectFormatLabel(file.name, bytes);
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) {
+    throw new Error('Tu navegador no soporta decodificación de audio Web Audio API.');
+  }
+
+  // Layer 0: Standard MIDI (.mid / .midi) — exact direct parsing + preview synth
+  const parsedMidi = parseStandardMidi(arrayBuffer);
+  if (parsedMidi) {
+    const sampleCount = Math.min(BASIC_PITCH_SAMPLE_RATE * 180, Math.ceil(parsedMidi.durationSec * BASIC_PITCH_SAMPLE_RATE));
+    const pcm = new Float32Array(sampleCount);
+    for (const n of parsedMidi.notes) {
+      const f0 = 440 * Math.pow(2, (n.midi - 69) / 12);
+      const s0 = Math.floor(n.startSec * BASIC_PITCH_SAMPLE_RATE);
+      const len = Math.min(sampleCount - s0, Math.floor(Math.min(1.2, n.endSec - n.startSec + 0.15) * BASIC_PITCH_SAMPLE_RATE));
+      const amp = 0.22 * Math.max(0.3, n.velocity);
+      for (let i = 0; i < len && s0 + i < sampleCount; i++) {
+        const t = i / BASIC_PITCH_SAMPLE_RATE;
+        const env = Math.min(1, t / 0.008) * Math.exp(-t * 4.5);
+        pcm[s0 + i] += amp * env * (Math.sin(2 * Math.PI * f0 * t) + 0.35 * Math.sin(4 * Math.PI * f0 * t));
+      }
+    }
+    const pcm22k = normalizePcm(pcm);
+    return {
+      fileName: file.name,
+      titleSuggestion: cleanTitleFromFilename(file.name),
+      formatLabel: 'MIDI',
+      durationSec: parsedMidi.durationSec,
+      pcm22k,
+      waveformPeaks: computeWaveformPeaks(pcm22k),
+      audioBuffer: buildAudioBufferFromPcm22k(AudioCtx, pcm22k),
+      midiData: { notes: parsedMidi.notes, bpm: parsedMidi.bpm },
+    };
+  }
+
+  // Layer 1: Standard Web Audio API decodeAudioData
+  let decoded: AudioBuffer | null = null;
+  const decodeCtx = new AudioCtx();
+  try {
+    decoded = await decodeCtx.decodeAudioData(arrayBuffer.slice(0));
+  } catch {
+    // Layer 2: MP3 header/ID3 repair retry
+    const repairedMp3 = stripMp3GarbageHeader(bytes);
+    if (repairedMp3) {
+      try {
+        decoded = await decodeCtx.decodeAudioData(repairedMp3);
+      } catch {
+        decoded = null;
+      }
+    }
+  } finally {
+    await decodeCtx.close().catch(() => undefined);
+  }
+
+  if (decoded && Number.isFinite(decoded.duration) && decoded.duration >= 0.2) {
+    const targetLength = Math.max(1, Math.ceil(decoded.duration * BASIC_PITCH_SAMPLE_RATE));
+    const offline = new OfflineAudioContext(1, targetLength, BASIC_PITCH_SAMPLE_RATE);
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offline.destination);
+    src.start(0);
+    const rendered = await offline.startRendering();
+    const pcm22k = normalizePcm(rendered.getChannelData(0));
+    return {
+      fileName: file.name,
+      titleSuggestion: cleanTitleFromFilename(file.name),
+      formatLabel,
+      durationSec: decoded.duration,
+      pcm22k,
+      waveformPeaks: computeWaveformPeaks(pcm22k),
+      audioBuffer: decoded,
+    };
+  }
+
+  // Layer 3: Pure-TypeScript RIFF WAV & Apple AIFF/AIFC PCM decoder
+  const directPcm = parseWavPcm(arrayBuffer) ?? parseAiffPcm(arrayBuffer);
+  if (directPcm) {
+    const resampled = resampleLinearMono(directPcm.mono, directPcm.sampleRate, BASIC_PITCH_SAMPLE_RATE);
+    const pcm22k = normalizePcm(resampled);
+    const durationSec = pcm22k.length / BASIC_PITCH_SAMPLE_RATE;
+    if (durationSec >= 0.2) {
+      return {
+        fileName: file.name,
+        titleSuggestion: cleanTitleFromFilename(file.name),
+        formatLabel,
+        durationSec,
+        pcm22k,
+        waveformPeaks: computeWaveformPeaks(pcm22k),
+        audioBuffer: buildAudioBufferFromPcm22k(AudioCtx, pcm22k),
+      };
+    }
+  }
+
+  // Layer 4: Electron OS-native offline transcoder (macOS afconvert / Windows Media Foundation / ffmpeg)
+  const bridge = (window as unknown as { electronAPI?: ElectronAudioBridge }).electronAPI;
+  if (bridge?.decodeAudioToWav) {
+    try {
+      const wavBytes = await bridge.decodeAudioToWav(bytes, file.name);
+      const wavBuf = wavBytes.buffer.slice(wavBytes.byteOffset, wavBytes.byteOffset + wavBytes.byteLength) as ArrayBuffer;
+      const wavParsed = parseWavPcm(wavBuf);
+      if (wavParsed) {
+        const resampled = resampleLinearMono(wavParsed.mono, wavParsed.sampleRate, BASIC_PITCH_SAMPLE_RATE);
+        const pcm22k = normalizePcm(resampled);
+        const durationSec = pcm22k.length / BASIC_PITCH_SAMPLE_RATE;
+        if (durationSec >= 0.2) {
+          return {
+            fileName: file.name,
+            titleSuggestion: cleanTitleFromFilename(file.name),
+            formatLabel,
+            durationSec,
+            pcm22k,
+            waveformPeaks: computeWaveformPeaks(pcm22k),
+            audioBuffer: buildAudioBufferFromPcm22k(AudioCtx, pcm22k),
+          };
+        }
+      }
+    } catch {
+      // Fall through to informative error message
+    }
+  }
+
+  throw new Error(
+    `No se pudo decodificar este archivo (${formatLabel}). Verifica que no esté corrupto o prueba con MP3, WAV, M4A, OGG, FLAC, AIFF o MIDI.`
+  );
 }
 
 // Singleton ONNX Runtime session cache for Basic Pitch
@@ -243,8 +701,9 @@ async function getBasicPitchSession(): Promise<{ ort: OrtModuleLike; session: Or
   if (cachedSessionPromise) return cachedSessionPromise;
 
   cachedSessionPromise = (async () => {
-    // @ts-expect-error onnxruntime-web@1.21.0 exports omits root types field under bundler moduleResolution
-    const ort = (await import('onnxruntime-web')) as unknown as OrtModuleLike;
+    // Use pure WASM entry ('onnxruntime-web/wasm') so it loads our bundled local /ort/ort-wasm-simd-threaded.* 100% offline!
+    // @ts-expect-error onnxruntime-web@1.21.0 exports omits subpath types under bundler moduleResolution
+    const ort = (await import('onnxruntime-web/wasm')) as unknown as OrtModuleLike;
     // Force single-threaded WASM so no SharedArrayBuffer / COOP-COEP header is needed
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.proxy = false;
@@ -256,9 +715,17 @@ async function getBasicPitchSession(): Promise<{ ort: OrtModuleLike; session: Or
     }
     const modelBytes = new Uint8Array(await modelResponse.arrayBuffer());
 
-    // Try local offline WASM in /ort/ first, then CDN fallback
+    // Try explicit local offline WASM paths in /ort/ first (zero internet required!)
+    const localWasmMap = {
+      mjs: resolveAssetUrl('ort/ort-wasm-simd-threaded.mjs'),
+      wasm: resolveAssetUrl('ort/ort-wasm-simd-threaded.wasm'),
+    };
     const localWasmBase = resolveAssetUrl('ort/');
-    const wasmCandidates = [localWasmBase, ORT_WASM_CDN_FALLBACK];
+    const wasmCandidates: Array<string | Record<string, string>> = [
+      localWasmMap,
+      localWasmBase,
+      ORT_WASM_CDN_FALLBACK,
+    ];
 
     let lastError: unknown = null;
     for (const wasmBase of wasmCandidates) {
@@ -570,6 +1037,44 @@ export async function analyzeAudioSlice(
 ): Promise<RawTranscriptionAnalysis> {
   const safeStart = Math.max(0, Math.min(decoded.durationSec - 0.2, startSec));
   const safeEnd = Math.max(safeStart + 0.2, Math.min(decoded.durationSec, endSec));
+
+  // Direct exact path for Standard MIDI files (.mid / .midi)
+  if (decoded.midiData) {
+    onProgress?.(45, 'Leyendo notas exactas del archivo MIDI…');
+    const sliceDur = Math.max(0.2, safeEnd - safeStart);
+    const totalFrames = Math.max(2, Math.ceil(sliceDur * BASIC_PITCH_FPS));
+    const noteMatrix = new Float32Array(totalFrames * PITCH_BINS);
+    const onsetMatrix = new Float32Array(totalFrames * PITCH_BINS);
+
+    for (const n of decoded.midiData.notes) {
+      if (n.endSec < safeStart || n.startSec > safeEnd) continue;
+      const bin = n.midi - MIDI_OFFSET;
+      if (bin < 0 || bin >= PITCH_BINS) continue;
+      const fStart = Math.max(1, Math.min(totalFrames - 2, Math.round((n.startSec - safeStart) * BASIC_PITCH_FPS)));
+      const fEnd = Math.max(fStart + 4, Math.min(totalFrames - 1, Math.round((n.endSec - safeStart) * BASIC_PITCH_FPS)));
+      const conf = Math.max(0.75, Math.min(1, 0.72 + n.velocity * 0.28));
+      onsetMatrix[fStart * PITCH_BINS + bin] = conf;
+      for (let f = fStart; f <= fEnd; f++) {
+        noteMatrix[f * PITCH_BINS + bin] = Math.max(noteMatrix[f * PITCH_BINS + bin], conf);
+      }
+    }
+
+    const detectedScale = detectScaleFromNotes(noteMatrix, onsetMatrix, totalFrames);
+    onProgress?.(100, '¡MIDI convertido a partitura!');
+    return {
+      engineUsed: 'midi',
+      startSec: safeStart,
+      endSec: safeEnd,
+      durationSec: sliceDur,
+      fps: BASIC_PITCH_FPS,
+      frames: totalFrames,
+      noteMatrix,
+      onsetMatrix,
+      detectedBpm: decoded.midiData.bpm,
+      detectedScale,
+    };
+  }
+
   const startIdx = Math.floor(safeStart * BASIC_PITCH_SAMPLE_RATE);
   const endIdx = Math.min(decoded.pcm22k.length, Math.ceil(safeEnd * BASIC_PITCH_SAMPLE_RATE));
   const pcmSlice = decoded.pcm22k.subarray(startIdx, endIdx);
