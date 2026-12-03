@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, protocol, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, protocol, shell } = require('electron');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -299,6 +299,30 @@ ipcMain.on('window:toggle-fullscreen', () => {
   mainWindow.setFullScreen(!mainWindow.isFullScreen());
 });
 ipcMain.handle('window:is-maximized', () => Boolean(mainWindow?.isMaximized()));
+
+// Native Save As dialog for exporting MP3 / audio / score files cleanly on macOS & Windows
+ipcMain.handle('file:save-binary', async (_event, payload) => {
+  if (!payload || !payload.bytes) {
+    return { saved: false, canceled: false, error: 'Sin datos para guardar.' };
+  }
+  const defaultName = String(payload.defaultName || 'partitura.mp3').replace(/[<>:"/\\|?*]/g, '-');
+  const ext = path.extname(defaultName).replace(/^\./, '').toLowerCase() || 'mp3';
+  const defaultDir = app.getPath('music') || app.getPath('downloads') || app.getPath('desktop');
+  const result = await dialog.showSaveDialog(mainWindow || undefined, {
+    title: payload.title || 'Guardar audio MP3',
+    defaultPath: path.join(defaultDir, defaultName),
+    filters: [
+      { name: payload.filterName || 'Audio MP3', extensions: [ext] },
+      { name: 'Todos los archivos', extensions: ['*'] },
+    ],
+  });
+  if (result.canceled || !result.filePath) {
+    return { saved: false, canceled: true };
+  }
+  const buf = Buffer.from(payload.bytes);
+  await fs.promises.writeFile(result.filePath, buf);
+  return { saved: true, canceled: false, filePath: result.filePath };
+});
 
 function runExecFile(bin, args, timeoutMs = 45000) {
   return new Promise((resolve, reject) => {

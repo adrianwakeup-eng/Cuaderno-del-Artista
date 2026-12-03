@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   toggleFullscreen: () => ipcRenderer.send('window:toggle-fullscreen'),
   isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
   decodeAudioToWav: (bytes, fileName) => ipcRenderer.invoke('audio:decode-to-wav', { bytes, fileName }),
+  saveBinaryFile: (bytes, defaultName, options) =>
+    ipcRenderer.invoke('file:save-binary', { bytes, defaultName, ...(options || {}) }),
   onMaximizedChange: (callback) => {
     const handler = (_event, maximized) => callback(Boolean(maximized));
     ipcRenderer.on('window:maximized-change', handler);

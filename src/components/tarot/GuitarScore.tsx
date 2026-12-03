@@ -283,6 +283,13 @@ function ScoreSheet({
   useEffect(() => {
     setExportHz(hz);
   }, [hz]);
+
+  // Ensure top drawers are always visible immediately even when scrolled down a long score
+  useEffect(() => {
+    if (drawer !== 'none' && drawer !== 'export') {
+      dialog.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [drawer]);
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
   const [selectionEnd, setSelectionEnd] = useState<number | null>(null);
   const selectionDrag = useRef<{ pointer: number; x: number; y: number } | null>(null);
@@ -494,22 +501,58 @@ function ScoreSheet({
     const { notes } = scoreRange();
     if (!notes.some((chord) => chord.length)) {
       setStatus('Añade al menos una nota en el tramo que quieres exportar.');
+      onChangeDrawer('none');
       return;
     }
     setExporting(true);
+    setStatus(`Generando MP3 en ${selectedHz} Hz…`);
     try {
       const blob = await onExport(notes, 60 / Math.max(30, Math.min(800, tempo)), selectedHz);
+      const safeTitle = score.title.trim().replace(/[<>:"/\\|?*]/g, '-') || 'Partitura de guitarra';
+      const fileName = `${safeTitle} (${selectedHz} Hz).mp3`;
+
+      const electronSave = (window as unknown as {
+        electronAPI?: {
+          saveBinaryFile?: (
+            bytes: Uint8Array,
+            defaultName: string,
+            options?: { title?: string; filterName?: string }
+          ) => Promise<{ saved: boolean; canceled?: boolean; filePath?: string; error?: string }>;
+        };
+      }).electronAPI?.saveBinaryFile;
+
+      if (electronSave) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const res = await electronSave(bytes, fileName, {
+          title: `Guardar partitura en MP3 (${selectedHz} Hz)`,
+          filterName: 'Audio MP3',
+        });
+        if (res.canceled) {
+          setStatus('Exportación cancelada.');
+          return;
+        }
+        if (!res.saved) {
+          throw new Error(res.error || 'No se pudo escribir el archivo MP3.');
+        }
+        setStatus(`✓ MP3 guardado en ${selectedHz} Hz (${fileName}).`);
+        onChangeDrawer('none');
+        return;
+      }
+
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      const safeTitle = score.title.trim().replace(/[<>:"/\\|?*]/g, '-') || 'Partitura de guitarra';
-      anchor.download = `${safeTitle} (${selectedHz} Hz).mp3`;
+      anchor.download = fileName;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
       anchor.click();
+      document.body.removeChild(anchor);
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setStatus(`MP3 guardado en ${selectedHz} Hz.`);
+      setStatus(`✓ MP3 descargado en ${selectedHz} Hz (${fileName}).`);
       onChangeDrawer('none');
-    } catch {
-      setStatus('El navegador no pudo generar el MP3.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setStatus(msg ? `Error al exportar MP3: ${msg}` : 'No se pudo generar el MP3.');
     } finally {
       setExporting(false);
     }
@@ -870,54 +913,84 @@ function ScoreSheet({
         )}
       </header>
 
-      {/* ↓ Exportar MP3 con selector de frecuencia */}
+      {/* ↓ Exportar MP3: modal centrado siempre visible sin importar el scroll */}
       {drawer === 'export' && (
-        <section className="tarot-melodies-library tarot-melodies-panel tarot-export-mp3-panel" aria-label="Exportar partitura a MP3">
-          <div className="tarot-melodies-header">
-            <div>
-              <h3>↓ Exportar partitura a MP3</h3>
-              <p>
-                Elige la frecuencia de afinación para guardar <strong>{score.title.trim() || 'Partitura de guitarra'}</strong> a <strong>{tempo} BPM</strong>.
-              </p>
-            </div>
-            <div className="tarot-scale-actions">
+        <div
+          className="tarot-export-modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !exporting) onChangeDrawer('none');
+          }}
+        >
+          <section
+            className="tarot-export-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Exportar partitura a MP3"
+          >
+            <div className="tarot-export-modal-head">
+              <div>
+                <h3>↓ Exportar partitura a MP3</h3>
+                <p>
+                  Elige la frecuencia de afinación para guardar{' '}
+                  <strong>{score.title.trim() || 'Partitura de guitarra'}</strong> a{' '}
+                  <strong>{tempo} BPM</strong>.
+                </p>
+              </div>
               <button
                 type="button"
-                className="tarot-audio-primary-btn"
-                disabled={exporting}
-                onClick={() => downloadMp3(exportHz)}
-              >
-                {exporting ? `Generando MP3 en ${exportHz} Hz…` : `↓ Guardar MP3 (${exportHz} Hz)`}
-              </button>
-              <button
-                type="button"
-                className="tarot-export-cancel-btn"
+                className="tarot-export-close-x"
+                aria-label="Cerrar ventana de exportación"
                 disabled={exporting}
                 onClick={() => onChangeDrawer('none')}
               >
-                Cancelar
+                ×
               </button>
             </div>
-          </div>
 
-          <div className="tarot-export-freq-row">
-            <span className="tarot-export-freq-label">Frecuencia del audio:</span>
-            <div className="tarot-export-freq-pills" role="group" aria-label="Frecuencia para exportar MP3">
-              {TUNER_FREQUENCIES.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={exportHz === value}
-                  disabled={exporting}
-                  onClick={() => setExportHz(value)}
-                >
-                  <strong>{value} Hz</strong>
-                  {value === hz && <span>actual</span>}
-                </button>
-              ))}
+            <div className="tarot-export-freq-row">
+              <span className="tarot-export-freq-label">Frecuencia del audio:</span>
+              <div className="tarot-export-freq-pills" role="group" aria-label="Frecuencia para exportar MP3">
+                {TUNER_FREQUENCIES.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={exportHz === value}
+                    disabled={exporting}
+                    onClick={() => setExportHz(value)}
+                  >
+                    <strong>{value} Hz</strong>
+                    {value === hz && <span>actual</span>}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        </section>
+
+            <div className="tarot-export-modal-foot">
+              <small className="tarot-export-filename-preview">
+                Archivo: <strong>{(score.title.trim() || 'Partitura de guitarra')} ({exportHz} Hz).mp3</strong>
+              </small>
+              <div className="tarot-scale-actions">
+                <button
+                  type="button"
+                  className="tarot-export-cancel-btn"
+                  disabled={exporting}
+                  onClick={() => onChangeDrawer('none')}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="tarot-audio-primary-btn"
+                  disabled={exporting}
+                  onClick={() => downloadMp3(exportHz)}
+                >
+                  {exporting ? `Generando MP3 en ${exportHz} Hz…` : `↓ Guardar MP3 (${exportHz} Hz)`}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
 
       {/* 🖼 Importar partitura desde imagen (panel limpio y desplegable) */}

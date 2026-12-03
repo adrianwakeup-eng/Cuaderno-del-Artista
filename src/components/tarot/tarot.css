@@ -2466,7 +2466,74 @@
   outline-offset: 1px;
 }
 
-/* Panel de exportación a MP3 con selector de frecuencia */
+/* Modal centrado de exportación a MP3 con selector de frecuencia */
+.tarot-export-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(24, 15, 8, .52);
+  backdrop-filter: blur(3px);
+}
+.tarot-export-modal-card {
+  width: min(94vw, 37rem);
+  display: grid;
+  gap: .85rem;
+  padding: 1.05rem 1.2rem;
+  border: 1.5px solid #c99d4a;
+  border-radius: .85rem;
+  background: linear-gradient(165deg, #fdf6e7, #f1e3c7);
+  color: #2c1e12;
+  box-shadow: 0 20px 55px rgba(18, 10, 4, .42), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+.tarot-export-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: .75rem;
+}
+.tarot-export-modal-head h3 {
+  margin: 0;
+  font: 700 1.08rem Georgia, serif;
+  color: #193b2a;
+}
+.tarot-export-modal-head p {
+  margin: .22rem 0 0;
+  font-size: .82rem;
+  color: #57412b;
+}
+.tarot-export-close-x {
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid #c9b086;
+  border-radius: 50%;
+  background: #fffaf0;
+  color: #46321f;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.tarot-export-close-x:hover {
+  background: #f2e4ca;
+}
+.tarot-export-modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .65rem;
+  padding-top: .45rem;
+  border-top: 1px solid #d7c097;
+}
+.tarot-export-filename-preview {
+  font-size: .76rem;
+  color: #5b452e;
+}
 .tarot-export-mp3-panel {
   gap: .65rem;
 }
