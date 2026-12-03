@@ -53,10 +53,11 @@ function notesAt(frets: StoredScore['frets'], position: number, columns: number,
   });
 }
 
-const modes = { lines: 'Trastes', text: 'Texto libre', ink: 'Lápiz', move: 'Mover' };
+const modes = { lines: 'Trastes', text: 'Texto', ink: 'Lápiz', move: 'Mover' };
 
 type BoundaryKind = 'tabStart' | 'tabEnd';
-type ActiveDrawer = 'none' | 'melodies' | 'scales' | 'audio';
+type ActiveDrawer = 'none' | 'melodies' | 'scales' | 'audio' | 'image';
+type MelodyFilter = 'all' | 'clasica' | 'baladas' | 'tremolo' | 'custom';
 type Gesture = { pointer: number; id: string; start: ScorePoint; origin: ScorePoint; mode: 'ink' | 'move' };
 
 function pagePoint(event: PointerEvent<SVGSVGElement>): ScorePoint {
@@ -280,6 +281,10 @@ function ScoreSheet({
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
   const [selectionEnd, setSelectionEnd] = useState<number | null>(null);
   const selectionDrag = useRef<{ pointer: number; x: number; y: number } | null>(null);
+
+  // Library search & category filter
+  const [melodyFilter, setMelodyFilter] = useState<MelodyFilter>('all');
+  const [melodySearch, setMelodySearch] = useState('');
 
   // Interactive Scales state
   const [scaleRoot, setScaleRoot] = useState<number>(4); // Mi (E)
@@ -584,8 +589,20 @@ function ScoreSheet({
       : { ...mark, x: active.origin.x + dx, y: active.origin.y + dy });
   }
 
-  const classicWorks = CLASSIC_MELODIES.filter((m) => m.group === 'clasica');
-  const tremoloWorks = CLASSIC_MELODIES.filter((m) => m.group === 'tremolo');
+  const query = melodySearch.trim().toLowerCase();
+  const matchesQuery = (title: string, composer = '', subtitle = '') =>
+    !query || `${title} ${composer} ${subtitle}`.toLowerCase().includes(query);
+
+  const classicWorks = CLASSIC_MELODIES.filter(
+    (m) => m.group === 'clasica' && matchesQuery(m.title, m.composer, m.subtitle)
+  );
+  const balladWorks = CLASSIC_MELODIES.filter(
+    (m) => m.group === 'baladas' && matchesQuery(m.title, m.composer, m.subtitle)
+  );
+  const tremoloWorks = CLASSIC_MELODIES.filter(
+    (m) => m.group === 'tremolo' && matchesQuery(m.title, m.composer, m.subtitle)
+  );
+  const filteredCustom = customMelodies.filter((m) => matchesQuery(m.title, '', m.subtitle ?? ''));
   const totalMelodies = CLASSIC_MELODIES.length + customMelodies.length;
   const fretsByString = getScaleFretsByString(selectedScale, scaleRoot);
 
@@ -594,142 +611,272 @@ function ScoreSheet({
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation(); }}>
       <header className="tarot-guitar-score-toolbar">
-        <h2 id="tarot-score-title">Notas de guitarra</h2>
-        <div className="tarot-score-tools" role="group" aria-label="Herramientas de la partitura">
-          <button
-            type="button"
-            aria-pressed={drawer === 'melodies'}
-            onClick={() => onChangeDrawer(drawer === 'melodies' ? 'none' : 'melodies')}
-          >
-            ♪ Mis Melodías ({totalMelodies})
-          </button>
-          <button
-            type="button"
-            className="tarot-scale-note-btn"
-            aria-pressed={drawer === 'scales'}
-            title="Escalas musicales de la guitarra (diapasón interactivo, audio y partitura)"
-            onClick={() => onChangeDrawer(drawer === 'scales' ? 'none' : 'scales')}
-          >
-            ♫ Escala
-          </button>
-          <button
-            type="button"
-            className="tarot-audio-import-btn"
-            aria-pressed={drawer === 'audio'}
-            title="Importar archivo MP3 / WAV y convertirlo automáticamente a partitura y mástil"
-            onClick={() => onChangeDrawer(drawer === 'audio' ? 'none' : 'audio')}
-          >
-            🎵 Importar audio (MP3)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              save();
-              onCreateCustom();
-            }}
-          >
-            + Nueva partitura
-          </button>
-          {Object.entries(modes).map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={mode === value}
-              onClick={() => { setMode(value as keyof typeof modes); setDraftId(null); setPlacement(null); }}>{label}</button>
-          ))}
-          {(['tabStart', 'tabEnd'] as const).map((kind) => {
-            const label = kind === 'tabStart' ? 'inicio TAB' : 'final';
-            return (
-              <div key={kind} className="tarot-tab-placement-tools">
-                <button type="button" aria-pressed={placement === kind} onClick={() => {
-                  setMode('lines');
-                  setDraftId(null);
-                  setPlacement(placement === kind ? null : kind);
-                }}>{score[kind] ? `Mover ${label}` : `Insertar ${label}`}</button>
-                {score[kind] && (
-                  <button type="button" aria-label={`Quitar ${label}`} onClick={async () => {
-                    const ok = await requestConfirm({
-                      title: `¿Quitar marca de ${label}?`,
-                      message: `Se quitará la marca de ${label} de la tablatura actual.`,
-                      confirmLabel: 'Sí, quitar',
-                    });
-                    if (!ok) return;
-                    setScore((current) => ({ ...current, [kind]: undefined }));
-                    setPlacement(null);
-                  }}>×</button>
-                )}
-              </div>
-            );
-          })}
-          {preset && (
+        {/* Fila 1: Marca, navegación principal y acciones de archivo */}
+        <div className="tarot-score-topbar">
+          <div className="tarot-score-brand">
+            <span className="tarot-score-clef-badge" aria-hidden="true">𝄞</span>
+            <h2 id="tarot-score-title">Notas de guitarra</h2>
+          </div>
+
+          <nav className="tarot-score-nav" aria-label="Secciones de partituras">
             <button
               type="button"
-              title="Restaurar arreglo original de esta obra"
-              onClick={async () => {
-                const ok = await requestConfirm({
-                  title: '¿Restaurar la partitura original?',
-                  itemName: preset.title,
-                  message: 'Se descartarán los cambios, notas o trazos que hayas editado en esta obra.',
-                  confirmLabel: 'Sí, restaurar',
-                  tone: 'warning',
-                });
-                if (!ok) return;
-                resetPresetScore(preset.id);
-                setScore(preset.build());
-                setReader(null);
-                setStatus(`Partitura «${preset.title}» restaurada.`);
+              className="tarot-score-nav-btn"
+              aria-pressed={drawer === 'melodies'}
+              onClick={() => onChangeDrawer(drawer === 'melodies' ? 'none' : 'melodies')}
+            >
+              <span>♪ Mis Melodías</span>
+              <em className="tarot-score-count-pill">{totalMelodies}</em>
+            </button>
+            <button
+              type="button"
+              className="tarot-score-nav-btn"
+              aria-pressed={drawer === 'scales'}
+              title="Escalas musicales de la guitarra (diapasón interactivo, audio y partitura)"
+              onClick={() => onChangeDrawer(drawer === 'scales' ? 'none' : 'scales')}
+            >
+              ♫ Escalas
+            </button>
+            <button
+              type="button"
+              className="tarot-score-nav-btn tarot-audio-import-btn"
+              aria-pressed={drawer === 'audio'}
+              title="Importar archivo MP3 / WAV y convertirlo automáticamente a partitura y mástil"
+              onClick={() => onChangeDrawer(drawer === 'audio' ? 'none' : 'audio')}
+            >
+              🎵 Importar MP3
+            </button>
+            <button
+              type="button"
+              className="tarot-score-nav-btn"
+              aria-pressed={drawer === 'image'}
+              title="Importar una tablatura desde una imagen"
+              onClick={() => onChangeDrawer(drawer === 'image' ? 'none' : 'image')}
+            >
+              🖼 Imagen
+            </button>
+            <button
+              type="button"
+              className="tarot-score-nav-btn tarot-score-new-btn"
+              onClick={() => {
+                save();
+                onCreateCustom();
               }}
             >
-              Restaurar
+              + Nueva
             </button>
-          )}
-          <button type="button" onClick={() => setStatus(save() ? 'Partitura guardada.' : 'El navegador no pudo guardar la partitura.')}>Guardar</button>
-          <button type="button" onClick={downloadMp3} disabled={exporting}>{exporting ? 'Generando MP3…' : 'Exportar MP3'}</button>
-          <button type="button" onClick={onClose} autoFocus>Cerrar</button>
-        </div>
-        {placement ? (
-          <p role="status">{placement === 'tabStart'
-            ? 'Elige la casilla donde comienza la tablatura.'
-            : 'Elige la última casilla. La doble barra quedará después de ella.'}</p>
-        ) : status && <p role="status">{status}</p>}
+          </nav>
 
-        <div className="tarot-score-reader" role="group" aria-label="Lector de tablatura">
-          <button type="button" onClick={startReader}>{reader?.playing ? 'Pausar' : reader ? 'Continuar' : 'Reproducir'}</button>
-          <button type="button" disabled={!reader} onClick={() => setReader(null)}>Detener</button>
-          <label>Tempo <input type="number" min="30" max="800" value={tempo}
-            onChange={(event) => onTempoChange(Number(event.target.value))} onBlur={() => onTempoChange(Math.max(30, Math.min(800, Number.isFinite(tempo) ? tempo : 100)))} /> BPM</label>
-          <label>Nota
-            <select value={insertFret} onChange={(event) => setInsertFret(Number(event.target.value))}>
-              {Array.from({ length: 20 }, (_, fret) => (
-                <option key={fret} value={fret}>{noteName(openPitches[selectedString] + scoreCapo + fret)} · {fret}</option>
-              ))}
-            </select>
-          </label>
-          <button type="button" disabled={selectedCell === null || Boolean(reader?.playing)} onClick={() => {
-            if (selectedCell === null) return;
-            setFret(selectedCell, String(insertFret));
-            onPlay([openPitches[selectedString] + scoreCapo + insertFret]);
-          }}>Insertar nota</button>
-          <span>{selectedCell === null ? 'Selecciona una casilla para insertar una nota.' : `Cuerda ${strings[selectedString].label}`}</span>
-        </div>
-        <details className="tarot-score-import">
-          <summary>Importar partitura desde imagen</summary>
-          <div>
-            <label>Imagen <input type="file" accept="image/png,image/jpeg,image/webp" disabled={importing}
-              onChange={(event) => { setTranscription(null); setFile(event.target.files?.[0] ?? null); }} /></label>
-            <button type="button" disabled={importing || !file} onClick={analyzeFile}>
-              {importing ? 'Leyendo imagen…' : 'Leer tablatura sin conexión'}
+          <div className="tarot-score-file-actions" role="group" aria-label="Archivo y exportación">
+            {preset && (
+              <button
+                type="button"
+                className="tarot-score-ghost-btn"
+                title="Restaurar arreglo original de esta obra"
+                onClick={async () => {
+                  const ok = await requestConfirm({
+                    title: '¿Restaurar la partitura original?',
+                    itemName: preset.title,
+                    message: 'Se descartarán los cambios, notas o trazos que hayas editado en esta obra.',
+                    confirmLabel: 'Sí, restaurar',
+                    tone: 'warning',
+                  });
+                  if (!ok) return;
+                  resetPresetScore(preset.id);
+                  setScore(preset.build());
+                  setReader(null);
+                  setStatus(`Partitura «${preset.title}» restaurada.`);
+                }}
+              >
+                ↺ Restaurar
+              </button>
+            )}
+            <button
+              type="button"
+              className="tarot-score-secondary-btn"
+              onClick={() => setStatus(save() ? 'Partitura guardada.' : 'El navegador no pudo guardar la partitura.')}
+            >
+              Guardar
             </button>
-            {transcription && <button type="button" onClick={appendTranscription}>Añadir {transcription.length} pulsos</button>}
+            <button
+              type="button"
+              className="tarot-score-export-btn"
+              onClick={downloadMp3}
+              disabled={exporting}
+            >
+              {exporting ? 'Generando…' : '↓ Exportar MP3'}
+            </button>
+            <button type="button" className="tarot-score-close-btn" onClick={onClose} autoFocus>
+              ✕ Cerrar
+            </button>
           </div>
-          <p>Usa una imagen nítida de tablatura numérica de seis cuerdas. Revisa los trastes reconocidos después de importarla.</p>
-        </details>
+        </div>
+
+        {/* Fila 2: Consola de estudio (Reproductor · Modo de edición · Marcadores · Nota rápida) */}
+        <div className="tarot-score-studio-bar">
+          <div className="tarot-score-group tarot-score-transport" role="group" aria-label="Reproductor de tablatura">
+            <button type="button" className="tarot-score-play-btn" onClick={startReader}>
+              {reader?.playing ? '⏸ Pausar' : reader ? '▶ Continuar' : '▶ Reproducir'}
+            </button>
+            <button
+              type="button"
+              className="tarot-score-stop-btn"
+              disabled={!reader}
+              title="Detener reproducción"
+              onClick={() => setReader(null)}
+            >
+              ⏹ Detener
+            </button>
+            <label className="tarot-score-tempo-pill">
+              <span>Tempo</span>
+              <input
+                type="number"
+                min="30"
+                max="800"
+                value={tempo}
+                onChange={(event) => onTempoChange(Number(event.target.value))}
+                onBlur={() => onTempoChange(Math.max(30, Math.min(800, Number.isFinite(tempo) ? tempo : 100)))}
+              />
+              <em>BPM</em>
+            </label>
+          </div>
+
+          <div className="tarot-score-divider" aria-hidden="true" />
+
+          <div className="tarot-score-segmented" role="group" aria-label="Modo de edición">
+            {Object.entries(modes).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={mode === value}
+                onClick={() => { setMode(value as keyof typeof modes); setDraftId(null); setPlacement(null); }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="tarot-score-divider" aria-hidden="true" />
+
+          <div className="tarot-score-markers" role="group" aria-label="Marcadores de tablatura">
+            {(['tabStart', 'tabEnd'] as const).map((kind) => {
+              const label = kind === 'tabStart' ? 'Inicio TAB' : 'Final';
+              return (
+                <div key={kind} className="tarot-tab-split-pill" data-active={placement === kind}>
+                  <button
+                    type="button"
+                    aria-pressed={placement === kind}
+                    onClick={() => {
+                      setMode('lines');
+                      setDraftId(null);
+                      setPlacement(placement === kind ? null : kind);
+                    }}
+                  >
+                    {score[kind] ? label : `+ ${label}`}
+                  </button>
+                  {score[kind] && (
+                    <button
+                      type="button"
+                      className="tarot-tab-split-remove"
+                      aria-label={`Quitar ${label}`}
+                      title={`Quitar marca de ${label}`}
+                      onClick={async () => {
+                        const ok = await requestConfirm({
+                          title: `¿Quitar marca de ${label}?`,
+                          message: `Se quitará la marca de ${label} de la tablatura actual.`,
+                          confirmLabel: 'Sí, quitar',
+                        });
+                        if (!ok) return;
+                        setScore((current) => ({ ...current, [kind]: undefined }));
+                        setPlacement(null);
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="tarot-score-divider" aria-hidden="true" />
+
+          <div className="tarot-score-note-insert" role="group" aria-label="Insertar nota rápida">
+            <label className="tarot-score-select-pill">
+              <span>Nota</span>
+              <select value={insertFret} onChange={(event) => setInsertFret(Number(event.target.value))}>
+                {Array.from({ length: 20 }, (_, fret) => (
+                  <option key={fret} value={fret}>{noteName(openPitches[selectedString] + scoreCapo + fret)} · {fret}</option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="tarot-score-insert-btn"
+              disabled={selectedCell === null || Boolean(reader?.playing)}
+              onClick={() => {
+                if (selectedCell === null) return;
+                setFret(selectedCell, String(insertFret));
+                onPlay([openPitches[selectedString] + scoreCapo + insertFret]);
+              }}
+            >
+              + Insertar
+            </button>
+            <span className="tarot-score-hint">
+              {selectedCell === null ? 'Toca una casilla' : `Cuerda ${strings[selectedString].label}`}
+            </span>
+          </div>
+        </div>
+
+        {(placement || status) && (
+          <p className="tarot-score-status-banner" role="status">
+            {placement
+              ? placement === 'tabStart'
+                ? 'Haz clic en la casilla donde comienza la tablatura.'
+                : 'Haz clic en la última casilla. La doble barra final quedará después de ella.'
+              : status}
+          </p>
+        )}
       </header>
 
-      {/* Mis Melodías (fuera del header sticky para scroll fluido sin solapamientos) */}
+      {/* 🖼 Importar partitura desde imagen (panel limpio y desplegable) */}
+      {drawer === 'image' && (
+        <section className="tarot-melodies-library tarot-melodies-panel tarot-image-import-panel" aria-label="Importar partitura desde imagen">
+          <div className="tarot-melodies-header">
+            <div>
+              <h3>🖼 Importar tablatura desde imagen</h3>
+              <p>Usa una captura nítida de tablatura numérica de seis cuerdas. Podrás corregir los trastes después de importarla.</p>
+            </div>
+            <div className="tarot-scale-actions">
+              <label className="tarot-image-file-pill">
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={importing}
+                  onChange={(event) => { setTranscription(null); setFile(event.target.files?.[0] ?? null); }}
+                />
+                <span>{file ? file.name : 'Elegir imagen (PNG / JPG / WEBP)'}</span>
+              </label>
+              <button type="button" disabled={importing || !file} onClick={analyzeFile}>
+                {importing ? 'Leyendo imagen…' : 'Leer tablatura sin conexión'}
+              </button>
+              {transcription && (
+                <button type="button" className="tarot-audio-primary-btn" onClick={appendTranscription}>
+                  ✓ Añadir {transcription.length} pulsos
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Mis Melodías (biblioteca ampliada con 32 obras completas + filtro y buscador) */}
       {drawer === 'melodies' && (
         <section className="tarot-melodies-library tarot-melodies-panel" aria-label="Mis Melodías">
           <div className="tarot-melodies-header">
             <div>
-              <h3>♪ Mis Melodías · Biblioteca de Partituras</h3>
-              <p>Elige una obra clásica, un trémolo popular o crea tus propias partituras editables.</p>
+              <h3>♪ Mis Melodías · Repertorio Completo ({totalMelodies} partituras)</h3>
+              <p>Explora {CLASSIC_MELODIES.length} obras completas con pentagrama y tablatura, o crea tus propias partituras editables.</p>
             </div>
             <form
               className="tarot-melodies-create"
@@ -750,87 +897,153 @@ function ScoreSheet({
             </form>
           </div>
 
-          <div className="tarot-melodies-section">
-            <h4>Obras Clásicas, Baladas y Cine ({classicWorks.length})</h4>
-            <div className="tarot-melodies-grid">
-              {classicWorks.map((item) => (
+          <div className="tarot-melodies-filterbar">
+            <input
+              type="search"
+              className="tarot-melodies-search"
+              value={melodySearch}
+              onChange={(event) => setMelodySearch(event.target.value)}
+              placeholder="Buscar obra, compositor o estilo (ej. Bach, Tárrega, Trémolo, Vals)..."
+              aria-label="Buscar partitura"
+            />
+            <div className="tarot-melodies-tabs" role="tablist" aria-label="Categorías de repertorio">
+              {([
+                ['all', `Todas (${totalMelodies})`],
+                ['clasica', `Clásicas y Barrocas (${CLASSIC_MELODIES.filter((m) => m.group === 'clasica').length})`],
+                ['baladas', `Baladas, Cine y Latinas (${CLASSIC_MELODIES.filter((m) => m.group === 'baladas').length})`],
+                ['tremolo', `Trémolos (${CLASSIC_MELODIES.filter((m) => m.group === 'tremolo').length})`],
+                ['custom', `Propias (${customMelodies.length})`],
+              ] as const).map(([key, label]) => (
                 <button
-                  key={item.id}
+                  key={key}
                   type="button"
-                  className="tarot-melody-card"
-                  data-active={!transientScale && item.id === melodyId}
-                  onClick={() => {
-                    save();
-                    onSelectMelody(item.id);
-                  }}
+                  role="tab"
+                  aria-selected={melodyFilter === key}
+                  onClick={() => setMelodyFilter(key)}
                 >
-                  <span className="tarot-melody-title">{item.title}</span>
-                  <span className="tarot-melody-meta">{item.composer} · {item.tempo} BPM</span>
-                  <span className="tarot-melody-sub">{item.subtitle}</span>
+                  {label}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="tarot-melodies-section">
-            <h4>Trémolos Clásicos Más Populares ({tremoloWorks.length})</h4>
-            <div className="tarot-melodies-grid">
-              {tremoloWorks.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="tarot-melody-card"
-                  data-active={!transientScale && item.id === melodyId}
-                  onClick={() => {
-                    save();
-                    onSelectMelody(item.id);
-                  }}
-                >
-                  <span className="tarot-melody-title">{item.title}</span>
-                  <span className="tarot-melody-meta">{item.composer} · {item.tempo} BPM</span>
-                  <span className="tarot-melody-sub">{item.subtitle}</span>
-                </button>
-              ))}
+          {(melodyFilter === 'all' || melodyFilter === 'clasica') && classicWorks.length > 0 && (
+            <div className="tarot-melodies-section">
+              <h4>Obras Clásicas, Españolas y Barrocas ({classicWorks.length})</h4>
+              <div className="tarot-melodies-grid">
+                {classicWorks.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="tarot-melody-card"
+                    data-active={!transientScale && item.id === melodyId}
+                    onClick={() => {
+                      save();
+                      onSelectMelody(item.id);
+                    }}
+                  >
+                    <span className="tarot-melody-title">{item.title}</span>
+                    <span className="tarot-melody-meta">{item.composer} · {item.tempo} BPM · {item.staveCount} sistemas</span>
+                    <span className="tarot-melody-sub">{item.subtitle}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="tarot-melodies-section">
-            <h4>Mis Partituras Propias ({customMelodies.length})</h4>
-            <div className="tarot-melodies-grid">
-              {customMelodies.map((item) => {
-                const isActive = !transientScale && item.id === melodyId;
-                return (
-                  <div key={item.id} className="tarot-melody-card-wrap" data-active={isActive}>
-                    <button
-                      type="button"
-                      className="tarot-melody-card"
-                      data-active={isActive}
-                      onClick={() => {
-                        save();
-                        onSelectMelody(item.id);
-                      }}
-                    >
-                      <span className="tarot-melody-title">{item.title}</span>
-                      <span className="tarot-melody-meta">
-                        {item.subtitle ? item.subtitle : `Hoja personal editable · ${item.staveCount ?? CUSTOM_STAVE_COUNT} sistemas`}
-                      </span>
-                    </button>
-                    {customMelodies.length > 1 && (
+          {(melodyFilter === 'all' || melodyFilter === 'baladas') && balladWorks.length > 0 && (
+            <div className="tarot-melodies-section">
+              <h4>Baladas, Cine y Repertorio Latinoamericano ({balladWorks.length})</h4>
+              <div className="tarot-melodies-grid">
+                {balladWorks.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="tarot-melody-card"
+                    data-active={!transientScale && item.id === melodyId}
+                    onClick={() => {
+                      save();
+                      onSelectMelody(item.id);
+                    }}
+                  >
+                    <span className="tarot-melody-title">{item.title}</span>
+                    <span className="tarot-melody-meta">{item.composer} · {item.tempo} BPM · {item.staveCount} sistemas</span>
+                    <span className="tarot-melody-sub">{item.subtitle}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(melodyFilter === 'all' || melodyFilter === 'tremolo') && tremoloWorks.length > 0 && (
+            <div className="tarot-melodies-section">
+              <h4>Trémolos Clásicos de Concierto · p-a-m-i ({tremoloWorks.length})</h4>
+              <div className="tarot-melodies-grid">
+                {tremoloWorks.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="tarot-melody-card"
+                    data-active={!transientScale && item.id === melodyId}
+                    onClick={() => {
+                      save();
+                      onSelectMelody(item.id);
+                    }}
+                  >
+                    <span className="tarot-melody-title">{item.title}</span>
+                    <span className="tarot-melody-meta">{item.composer} · {item.tempo} BPM · {item.staveCount} sistemas</span>
+                    <span className="tarot-melody-sub">{item.subtitle}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(melodyFilter === 'all' || melodyFilter === 'custom') && filteredCustom.length > 0 && (
+            <div className="tarot-melodies-section">
+              <h4>Mis Partituras Propias ({filteredCustom.length})</h4>
+              <div className="tarot-melodies-grid">
+                {filteredCustom.map((item) => {
+                  const isActive = !transientScale && item.id === melodyId;
+                  return (
+                    <div key={item.id} className="tarot-melody-card-wrap" data-active={isActive}>
                       <button
                         type="button"
-                        className="tarot-melody-delete"
-                        aria-label={`Eliminar ${item.title}`}
-                        title="Eliminar partitura"
-                        onClick={() => onDeleteCustom(item.id)}
+                        className="tarot-melody-card"
+                        data-active={isActive}
+                        onClick={() => {
+                          save();
+                          onSelectMelody(item.id);
+                        }}
                       >
-                        ×
+                        <span className="tarot-melody-title">{item.title}</span>
+                        <span className="tarot-melody-meta">
+                          {item.subtitle ? item.subtitle : `Hoja personal editable · ${item.staveCount ?? CUSTOM_STAVE_COUNT} sistemas`}
+                        </span>
                       </button>
-                    )}
-                  </div>
-                );
-              })}
+                      {customMelodies.length > 1 && (
+                        <button
+                          type="button"
+                          className="tarot-melody-delete"
+                          aria-label={`Eliminar ${item.title}`}
+                          title="Eliminar partitura"
+                          onClick={() => onDeleteCustom(item.id)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
+
+          {classicWorks.length === 0 && balladWorks.length === 0 && tremoloWorks.length === 0 && filteredCustom.length === 0 && (
+            <p className="tarot-audio-notice">
+              No se encontraron partituras con «{melodySearch}». Prueba con otro título o compositor.
+            </p>
+          )}
         </section>
       )}
 

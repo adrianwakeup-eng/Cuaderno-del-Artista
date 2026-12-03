@@ -2084,3 +2084,423 @@
   flex-wrap: wrap;
   gap: .4rem;
 }
+
+/* ---------- Barra Superior Rediseñada · Conservatorio / Atelier ---------- */
+.tarot-guitar-score-toolbar {
+  display: grid;
+  gap: .52rem;
+  padding: .62rem 1rem .68rem;
+  background: linear-gradient(180deg, #fbf4e4 0%, #f1e4cb 100%);
+  border-top: 2px solid #c99d4a;
+  border-bottom: 1px solid #cbb184;
+  box-shadow: 0 6px 20px rgba(42, 26, 10, .12), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+
+.tarot-score-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem .85rem;
+}
+
+.tarot-score-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: fit-content;
+}
+.tarot-score-clef-badge {
+  width: 1.95rem;
+  height: 1.95rem;
+  display: grid;
+  place-items: center;
+  border-radius: .5rem;
+  background: linear-gradient(145deg, #214e39, #143224);
+  border: 1px solid #d5ab59;
+  color: #fce7b4;
+  font: 700 1.25rem/1 Georgia, serif;
+  box-shadow: 0 2px 6px rgba(20, 50, 36, .25);
+}
+.tarot-score-brand h2 {
+  font: 700 1.12rem/1.1 Georgia, serif;
+  letter-spacing: .01em;
+  color: #261a10;
+}
+
+.tarot-score-nav {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .28rem;
+  padding: .22rem;
+  border-radius: .65rem;
+  background: rgba(132, 100, 56, .12);
+  border: 1px solid rgba(176, 141, 86, .42);
+}
+
+.tarot-guitar-score-toolbar .tarot-score-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .36rem;
+  padding: .38rem .72rem;
+  border: 1px solid transparent;
+  border-radius: .48rem;
+  background: transparent;
+  color: #3a291a;
+  font-size: .8rem;
+  font-weight: 600;
+  letter-spacing: .005em;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
+}
+.tarot-guitar-score-toolbar .tarot-score-nav-btn:hover {
+  background: rgba(255, 252, 243, .78);
+  color: #193829;
+  border-color: rgba(182, 144, 82, .45);
+}
+.tarot-guitar-score-toolbar .tarot-score-nav-btn[aria-pressed="true"] {
+  background: linear-gradient(180deg, #214e39, #173828);
+  color: #fff3d2;
+  border-color: #c99e4b;
+  box-shadow: 0 2px 7px rgba(23, 56, 40, .24);
+}
+.tarot-score-count-pill {
+  font-style: normal;
+  font-size: .7rem;
+  font-weight: 700;
+  padding: .06rem .4rem;
+  border-radius: 999px;
+  background: rgba(27, 56, 41, .13);
+  color: inherit;
+}
+.tarot-score-nav-btn[aria-pressed="true"] .tarot-score-count-pill {
+  background: rgba(255, 240, 200, .22);
+}
+.tarot-guitar-score-toolbar .tarot-score-nav-btn.tarot-audio-import-btn[aria-pressed="false"] {
+  background: linear-gradient(180deg, #f7e6bf, #e7ca90);
+  color: #36220c;
+  border-color: #c39747;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+.tarot-guitar-score-toolbar .tarot-score-nav-btn.tarot-audio-import-btn[aria-pressed="false"]:hover {
+  background: linear-gradient(180deg, #faeccb, #edd39e);
+}
+.tarot-guitar-score-toolbar .tarot-score-nav-btn.tarot-score-new-btn {
+  background: rgba(255, 252, 243, .75);
+  border-color: #c8ae82;
+  color: #1e4231;
+}
+.tarot-guitar-score-toolbar .tarot-score-nav-btn.tarot-score-new-btn:hover {
+  background: #fffdf7;
+  border-color: #8f6b2d;
+}
+
+.tarot-score-file-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .32rem;
+}
+.tarot-guitar-score-toolbar .tarot-score-ghost-btn,
+.tarot-guitar-score-toolbar .tarot-score-secondary-btn,
+.tarot-guitar-score-toolbar .tarot-score-export-btn,
+.tarot-guitar-score-toolbar .tarot-score-close-btn {
+  padding: .4rem .74rem;
+  border-radius: .5rem;
+  font-size: .79rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+}
+.tarot-guitar-score-toolbar .tarot-score-ghost-btn {
+  background: transparent;
+  border-color: #c9b086;
+  color: #4f3a24;
+}
+.tarot-guitar-score-toolbar .tarot-score-ghost-btn:hover {
+  background: rgba(255, 252, 243, .8);
+  border-color: #9e7840;
+}
+.tarot-guitar-score-toolbar .tarot-score-secondary-btn {
+  background: #fffaf0;
+  border-color: #bfa272;
+  color: #2e2012;
+  box-shadow: 0 1px 2px rgba(42, 26, 10, .06);
+}
+.tarot-guitar-score-toolbar .tarot-score-secondary-btn:hover {
+  background: #fffdf8;
+  border-color: #8e6728;
+}
+.tarot-guitar-score-toolbar .tarot-score-export-btn {
+  background: linear-gradient(180deg, #21503a, #173a29);
+  border-color: #c59b49;
+  color: #fff2cf;
+  box-shadow: 0 2px 6px rgba(23, 58, 41, .2);
+}
+.tarot-guitar-score-toolbar .tarot-score-export-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+.tarot-guitar-score-toolbar .tarot-score-close-btn {
+  background: #442f20;
+  border-color: #6b4c33;
+  color: #fcefd4;
+}
+.tarot-guitar-score-toolbar .tarot-score-close-btn:hover {
+  background: #5a3c27;
+}
+
+/* Fila 2 · Consola de estudio unificada */
+.tarot-score-studio-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .6rem;
+  padding: .42rem .65rem;
+  border-radius: .65rem;
+  background: rgba(255, 251, 242, .88);
+  border: 1px solid #d7c097;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8);
+}
+
+.tarot-score-divider {
+  width: 1px;
+  height: 1.55rem;
+  background: #d8c29c;
+  flex-shrink: 0;
+}
+
+.tarot-score-transport,
+.tarot-score-markers,
+.tarot-score-note-insert {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+}
+
+.tarot-guitar-score-toolbar .tarot-score-play-btn {
+  padding: .38rem .85rem;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #22543d, #163b2a);
+  border: 1px solid #c99f4f;
+  color: #fff4d6;
+  font-size: .8rem;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(22, 59, 42, .22);
+}
+.tarot-guitar-score-toolbar .tarot-score-play-btn:hover {
+  filter: brightness(1.08);
+}
+.tarot-guitar-score-toolbar .tarot-score-stop-btn {
+  padding: .38rem .68rem;
+  border-radius: 999px;
+  background: #f5ead4;
+  border: 1px solid #c9b086;
+  color: #3c2b1b;
+  font-size: .78rem;
+  font-weight: 600;
+}
+.tarot-guitar-score-toolbar .tarot-score-stop-btn:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+
+.tarot-score-tempo-pill,
+.tarot-score-select-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .32rem;
+  padding: .2rem .5rem;
+  border: 1px solid #c8af84;
+  border-radius: .5rem;
+  background: #fffdf8;
+  color: #46331f;
+  font-size: .77rem;
+  font-weight: 600;
+}
+.tarot-score-tempo-pill input {
+  width: 3.4rem;
+  padding: .14rem .22rem;
+  border: 0;
+  border-radius: .25rem;
+  background: #f4ebd8;
+  color: #1f3d2d;
+  font: 700 .8rem ui-monospace, monospace;
+  text-align: center;
+}
+.tarot-score-tempo-pill em {
+  font-style: normal;
+  font-size: .7rem;
+  font-weight: 700;
+  color: #7c5c30;
+}
+.tarot-score-select-pill select {
+  border: 0;
+  background: transparent;
+  color: #24190e;
+  font-size: .78rem;
+  font-weight: 700;
+  padding: .1rem .15rem;
+  cursor: pointer;
+}
+
+/* Segmented Control (Trastes | Texto | Lápiz | Mover) */
+.tarot-score-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: .15rem;
+  border-radius: .52rem;
+  background: #eadcc1;
+  border: 1px solid #cbb288;
+}
+.tarot-guitar-score-toolbar .tarot-score-segmented button {
+  padding: .3rem .62rem;
+  border-radius: .4rem;
+  border: 0;
+  background: transparent;
+  color: #453220;
+  font-size: .77rem;
+  font-weight: 600;
+  transition: background 130ms ease, color 130ms ease;
+}
+.tarot-guitar-score-toolbar .tarot-score-segmented button:hover {
+  color: #1b3c2c;
+}
+.tarot-guitar-score-toolbar .tarot-score-segmented button[aria-pressed="true"] {
+  background: #1d4633;
+  color: #fff4d8;
+  box-shadow: 0 1px 4px rgba(24, 56, 40, .25);
+}
+
+/* Marcadores TAB en cápsula dividida */
+.tarot-tab-split-pill {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: .48rem;
+  overflow: hidden;
+  border: 1px solid #c8af84;
+  background: #f7eedb;
+}
+.tarot-tab-split-pill[data-active="true"] {
+  border-color: #1e4734;
+}
+.tarot-guitar-score-toolbar .tarot-tab-split-pill button {
+  padding: .3rem .56rem;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  color: #3a291a;
+  font-size: .76rem;
+  font-weight: 600;
+}
+.tarot-guitar-score-toolbar .tarot-tab-split-pill button[aria-pressed="true"] {
+  background: #1e4734;
+  color: #fff3d4;
+}
+.tarot-guitar-score-toolbar .tarot-tab-split-pill .tarot-tab-split-remove {
+  padding: .3rem .42rem;
+  border-left: 1px solid #d1ba92;
+  color: #7c3a2b;
+  font-weight: 700;
+}
+.tarot-guitar-score-toolbar .tarot-tab-split-pill .tarot-tab-split-remove:hover {
+  background: #f3d6cf;
+  color: #6b1d12;
+}
+
+.tarot-guitar-score-toolbar .tarot-score-insert-btn {
+  padding: .34rem .68rem;
+  border-radius: .48rem;
+  background: #234c38;
+  border: 1px solid #1d402f;
+  color: #fff3d4;
+  font-size: .78rem;
+  font-weight: 600;
+}
+.tarot-guitar-score-toolbar .tarot-score-insert-btn:disabled {
+  background: #d8ccb4;
+  border-color: #c5b699;
+  color: #6f614d;
+  opacity: .75;
+  cursor: not-allowed;
+}
+.tarot-score-hint {
+  font-size: .74rem;
+  color: #6f573d;
+  font-style: italic;
+}
+
+.tarot-score-status-banner {
+  margin: 0;
+  padding: .32rem .68rem;
+  border-radius: .45rem;
+  background: #e7f0e9;
+  border: 1px solid #8eb39a;
+  color: #193e2c;
+  font-size: .78rem;
+  font-weight: 600;
+}
+
+/* Buscador y filtros en Mis Melodías */
+.tarot-melodies-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+}
+.tarot-melodies-search {
+  flex: 1 1 16rem;
+  padding: .44rem .72rem;
+  border: 1px solid #bfa172;
+  border-radius: .5rem;
+  background: #fffdf8;
+  color: #2b1e12;
+  font-size: .82rem;
+}
+.tarot-melodies-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .28rem;
+}
+.tarot-melodies-tabs button {
+  padding: .34rem .68rem;
+  border: 1px solid #c8ae82;
+  border-radius: 999px;
+  background: #fffaf0;
+  color: #3c2a1a;
+  font-size: .76rem;
+  font-weight: 600;
+  transition: background 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+.tarot-melodies-tabs button:hover {
+  border-color: #8f6626;
+}
+.tarot-melodies-tabs button[aria-selected="true"] {
+  background: #1b4331;
+  border-color: #1b4331;
+  color: #fff2cf;
+}
+
+/* Panel limpio de importación desde imagen */
+.tarot-image-file-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: .4rem .72rem;
+  border: 1px dashed #b18d54;
+  border-radius: .45rem;
+  background: #fffdf8;
+  color: #3a2818;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tarot-image-file-pill input {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .tarot-score-divider {
+    display: none;
+  }
+}
