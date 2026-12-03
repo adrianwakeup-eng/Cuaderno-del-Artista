@@ -2432,6 +2432,40 @@
   font-style: italic;
 }
 
+/* Selector de frecuencia en la parte superior derecha (sincronizado con el afinador) */
+.tarot-score-freq-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: .32rem;
+  padding: .22rem .58rem;
+  border: 1px solid #c59b49;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #faf0d8, #eedab2);
+  color: #2f1f0c;
+  font-size: .77rem;
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(64, 42, 14, .12), inset 0 1px 0 rgba(255, 255, 255, .65);
+}
+.tarot-score-freq-icon {
+  color: #8f6318;
+  font-size: .84rem;
+  line-height: 1;
+}
+.tarot-score-freq-pill select {
+  border: 0;
+  border-radius: .35rem;
+  padding: .12rem .22rem;
+  background: rgba(255, 253, 247, .82);
+  color: #193e2c;
+  font: 700 .79rem ui-monospace, monospace;
+  cursor: pointer;
+}
+.tarot-score-freq-pill select:focus-visible {
+  outline: 2px solid #1e4b36;
+  outline-offset: 1px;
+}
+
 .tarot-score-status-banner {
   margin: 0;
   padding: .32rem .68rem;

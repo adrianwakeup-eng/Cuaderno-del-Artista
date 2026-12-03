@@ -2,6 +2,7 @@ import type { ImageFret } from './scoreImage';
 import { AudioScoreImporter } from './AudioScoreImporter';
 import type { BuiltGuitarTab, DetectedScaleInfo } from './audioToGuitarScore';
 import { GuitarStaff } from './GuitarStaff';
+import { TUNER_FREQUENCIES } from './GuitarTuner';
 import { requestConfirm } from '../../utils/confirmDialog';
 import {
   CLASSIC_MELODIES,
@@ -72,6 +73,8 @@ type GuitarScoreProps = {
   onClose: () => void;
   onPlay: (notes: number[]) => void;
   onExport: (notes: number[][], secondsPerBeat: number) => Promise<Blob>;
+  hz: number;
+  onHzChange: (value: number) => void;
   tempo: number;
   onTempoChange: (value: number) => void;
 };
@@ -211,6 +214,8 @@ function ScoreSheet({
   onClose,
   onPlay,
   onExport,
+  hz,
+  onHzChange,
   tempo,
   onTempoChange,
   melodyId,
@@ -829,6 +834,23 @@ function ScoreSheet({
               {selectedCell === null ? 'Toca una casilla' : `Cuerda ${strings[selectedString].label}`}
             </span>
           </div>
+
+          <label
+            className="tarot-score-freq-pill"
+            title="Frecuencia de afinación (sincronizada con el afinador de la guitarra)"
+          >
+            <span className="tarot-score-freq-icon" aria-hidden="true">✧</span>
+            <span>Frecuencia</span>
+            <select
+              aria-label="Frecuencia de afinación en Hz"
+              value={hz}
+              onChange={(event) => onHzChange(Number(event.target.value))}
+            >
+              {TUNER_FREQUENCIES.map((value) => (
+                <option key={value} value={value}>{value} Hz</option>
+              ))}
+            </select>
+          </label>
         </div>
 
         {(placement || status) && (

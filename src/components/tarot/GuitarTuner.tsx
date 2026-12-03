@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 const names = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
 const defaultStrings = [40, 45, 50, 55, 59, 64] as const;
+export const TUNER_FREQUENCIES = [432, 444, 528, 639, 852, 963] as const;
 const hzFormatter = new Intl.NumberFormat('es', {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
@@ -136,7 +137,7 @@ export function GuitarTuner({ hz, onChange, lastPluck, onString, openStrings = d
         </output>
       </div>
       <div className="tarot-tuner-options" role="group" aria-label="Frecuencia de referencia">
-        {[432, 444, 528, 639, 852, 963].map((value) => (
+        {TUNER_FREQUENCIES.map((value) => (
           <button key={value} type="button" aria-pressed={hz === value} onClick={() => onChange(value)}>{value} Hz</button>
         ))}
       </div>

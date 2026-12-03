@@ -517,7 +517,17 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
       </div>
       <button type="button" className="tarot-guitar-add-score" aria-label="Abrir lector de partituras" title="Abrir lector de partituras"
         onClick={() => setScoreOpen(true)}>+</button>
-      {scoreOpen && <GuitarScore tempo={tempo} onTempoChange={setTempo} onPlay={playChord} onExport={(notes, beat) => scoreMp3(notes, beat, scheduleChord)} onClose={() => setScoreOpen(false)} />}
+      {scoreOpen && (
+        <GuitarScore
+          hz={hz}
+          onHzChange={setHz}
+          tempo={tempo}
+          onTempoChange={setTempo}
+          onPlay={playChord}
+          onExport={(notes, beat) => scoreMp3(notes, beat, scheduleChord)}
+          onClose={() => setScoreOpen(false)}
+        />
+      )}
     </section>
   );
 }
