@@ -2466,6 +2466,68 @@
   outline-offset: 1px;
 }
 
+/* Panel de exportación a MP3 con selector de frecuencia */
+.tarot-export-mp3-panel {
+  gap: .65rem;
+}
+.tarot-export-freq-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+  padding: .55rem .7rem;
+  border: 1px solid #d4bc94;
+  border-radius: .55rem;
+  background: #fffdf7;
+}
+.tarot-export-freq-label {
+  font-size: .8rem;
+  font-weight: 700;
+  color: #4d3822;
+}
+.tarot-export-freq-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+.tarot-export-freq-pills button {
+  display: inline-flex;
+  align-items: center;
+  gap: .32rem;
+  padding: .38rem .75rem;
+  border: 1px solid #c5a676;
+  border-radius: 999px;
+  background: #fffaf0;
+  color: #342313;
+  font-size: .8rem;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+.tarot-export-freq-pills button:hover:not(:disabled) {
+  border-color: #8f631e;
+  transform: translateY(-1px);
+}
+.tarot-export-freq-pills button[aria-pressed="true"] {
+  background: linear-gradient(180deg, #21503a, #163828);
+  border-color: #c99d4a;
+  color: #fff3d2;
+  box-shadow: 0 2px 7px rgba(22, 56, 40, .24);
+}
+.tarot-export-freq-pills button span {
+  font-size: .66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+  padding: .06rem .35rem;
+  border-radius: 999px;
+  background: rgba(186, 141, 63, .22);
+  color: inherit;
+}
+.tarot-export-cancel-btn {
+  background: #f4e8d2 !important;
+  color: #3a2817 !important;
+  border: 1px solid #c6ac80 !important;
+}
+
 .tarot-score-status-banner {
   margin: 0;
   padding: .32rem .68rem;

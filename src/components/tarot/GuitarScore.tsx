@@ -57,7 +57,7 @@ function notesAt(frets: StoredScore['frets'], position: number, columns: number,
 const modes = { lines: 'Trastes', text: 'Texto', ink: 'Lápiz', move: 'Mover' };
 
 type BoundaryKind = 'tabStart' | 'tabEnd';
-type ActiveDrawer = 'none' | 'melodies' | 'scales' | 'audio' | 'image';
+type ActiveDrawer = 'none' | 'melodies' | 'scales' | 'audio' | 'image' | 'export';
 type MelodyFilter = 'all' | 'clasica' | 'baladas' | 'arpegios' | 'tremolo' | 'custom';
 type Gesture = { pointer: number; id: string; start: ScorePoint; origin: ScorePoint; mode: 'ink' | 'move' };
 
@@ -72,7 +72,7 @@ function pagePoint(event: PointerEvent<SVGSVGElement>): ScorePoint {
 type GuitarScoreProps = {
   onClose: () => void;
   onPlay: (notes: number[]) => void;
-  onExport: (notes: number[][], secondsPerBeat: number) => Promise<Blob>;
+  onExport: (notes: number[][], secondsPerBeat: number, exportHz: number) => Promise<Blob>;
   hz: number;
   onHzChange: (value: number) => void;
   tempo: number;
@@ -282,7 +282,12 @@ function ScoreSheet({
   const [file, setFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportHz, setExportHz] = useState<number>(hz);
   const [transcription, setTranscription] = useState<ImageFret[][] | null>(null);
+
+  useEffect(() => {
+    setExportHz(hz);
+  }, [hz]);
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
   const [selectionEnd, setSelectionEnd] = useState<number | null>(null);
   const selectionDrag = useRef<{ pointer: number; x: number; y: number } | null>(null);
@@ -489,7 +494,7 @@ function ScoreSheet({
     onChangeDrawer('scales');
   }
 
-  async function downloadMp3() {
+  async function downloadMp3(selectedHz = exportHz) {
     if (exporting) return;
     const { notes } = scoreRange();
     if (!notes.some((chord) => chord.length)) {
@@ -498,14 +503,16 @@ function ScoreSheet({
     }
     setExporting(true);
     try {
-      const blob = await onExport(notes, 60 / Math.max(30, Math.min(800, tempo)));
+      const blob = await onExport(notes, 60 / Math.max(30, Math.min(800, tempo)), selectedHz);
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = (score.title.trim().replace(/[<>:"/\\|?*]/g, '-') || 'Partitura de guitarra') + '.mp3';
+      const safeTitle = score.title.trim().replace(/[<>:"/\\|?*]/g, '-') || 'Partitura de guitarra';
+      anchor.download = `${safeTitle} (${selectedHz} Hz).mp3`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setStatus('MP3 preparado.');
+      setStatus(`MP3 guardado en ${selectedHz} Hz.`);
+      onChangeDrawer('none');
     } catch {
       setStatus('El navegador no pudo generar el MP3.');
     } finally {
@@ -709,10 +716,14 @@ function ScoreSheet({
             <button
               type="button"
               className="tarot-score-export-btn"
-              onClick={downloadMp3}
+              aria-pressed={drawer === 'export'}
+              onClick={() => {
+                setExportHz(hz);
+                onChangeDrawer(drawer === 'export' ? 'none' : 'export');
+              }}
               disabled={exporting}
             >
-              {exporting ? 'Generando…' : '↓ Exportar MP3'}
+              {exporting ? `Generando (${exportHz} Hz)…` : '↓ Exportar MP3'}
             </button>
             <button type="button" className="tarot-score-close-btn" onClick={onClose} autoFocus>
               ✕ Cerrar
@@ -863,6 +874,56 @@ function ScoreSheet({
           </p>
         )}
       </header>
+
+      {/* ↓ Exportar MP3 con selector de frecuencia */}
+      {drawer === 'export' && (
+        <section className="tarot-melodies-library tarot-melodies-panel tarot-export-mp3-panel" aria-label="Exportar partitura a MP3">
+          <div className="tarot-melodies-header">
+            <div>
+              <h3>↓ Exportar partitura a MP3</h3>
+              <p>
+                Elige la frecuencia de afinación para guardar <strong>{score.title.trim() || 'Partitura de guitarra'}</strong> a <strong>{tempo} BPM</strong>.
+              </p>
+            </div>
+            <div className="tarot-scale-actions">
+              <button
+                type="button"
+                className="tarot-audio-primary-btn"
+                disabled={exporting}
+                onClick={() => downloadMp3(exportHz)}
+              >
+                {exporting ? `Generando MP3 en ${exportHz} Hz…` : `↓ Guardar MP3 (${exportHz} Hz)`}
+              </button>
+              <button
+                type="button"
+                className="tarot-export-cancel-btn"
+                disabled={exporting}
+                onClick={() => onChangeDrawer('none')}
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+
+          <div className="tarot-export-freq-row">
+            <span className="tarot-export-freq-label">Frecuencia del audio:</span>
+            <div className="tarot-export-freq-pills" role="group" aria-label="Frecuencia para exportar MP3">
+              {TUNER_FREQUENCIES.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={exportHz === value}
+                  disabled={exporting}
+                  onClick={() => setExportHz(value)}
+                >
+                  <strong>{value} Hz</strong>
+                  {value === hz && <span>actual</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* 🖼 Importar partitura desde imagen (panel limpio y desplegable) */}
       {drawer === 'image' && (

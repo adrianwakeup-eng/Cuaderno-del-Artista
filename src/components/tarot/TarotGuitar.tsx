@@ -183,10 +183,10 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
     scheduleChord(context, pitches, start);
   }
 
-  function scheduleChord(context: BaseAudioContext, pitches: number[], start: number) {
+  function scheduleChord(context: BaseAudioContext, pitches: number[], start: number, referenceHz = hz) {
     const opts = getPlayOptions();
     pitches.forEach((note, index) =>
-      playGuitarNote(context, hz * 2 ** ((note - 69) / 12), .22, start + index * .032, opts)
+      playGuitarNote(context, referenceHz * 2 ** ((note - 69) / 12), .22, start + index * .032, opts)
     );
   }
 
@@ -524,7 +524,9 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
           tempo={tempo}
           onTempoChange={setTempo}
           onPlay={playChord}
-          onExport={(notes, beat) => scoreMp3(notes, beat, scheduleChord)}
+          onExport={(notes, beat, exportHz) =>
+            scoreMp3(notes, beat, (ctx, pitches, start) => scheduleChord(ctx, pitches, start, exportHz))
+          }
           onClose={() => setScoreOpen(false)}
         />
       )}
