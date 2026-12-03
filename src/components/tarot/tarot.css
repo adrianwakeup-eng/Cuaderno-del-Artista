@@ -1669,3 +1669,418 @@
   font-size: .85rem;
   line-height: 1;
 }
+
+/* ---------- Importar Audio MP3 → Partitura y Mástil ---------- */
+.tarot-score-tools .tarot-audio-import-btn[aria-pressed="false"] {
+  background: linear-gradient(180deg, #f3e0b8, #e2c48c);
+  color: #2f1f0f;
+  border: 1px solid #b98f46;
+  font-weight: 700;
+}
+.tarot-score-tools .tarot-audio-import-btn[aria-pressed="true"] {
+  background: linear-gradient(180deg, #1d4934, #143224);
+  color: #fff3d2;
+  border: 1px solid #d5ab59;
+  font-weight: 700;
+}
+
+.tarot-audio-importer {
+  gap: .85rem;
+}
+.tarot-audio-dropzone {
+  display: grid;
+  gap: .3rem;
+  place-items: center;
+  text-align: center;
+  padding: 1.4rem 1rem;
+  border: 2px dashed #b28c51;
+  border-radius: .65rem;
+  background: rgba(255, 252, 243, .85);
+  color: #2e2014;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+.tarot-audio-dropzone:hover,
+.tarot-audio-dropzone[data-drag="true"] {
+  border-color: #1c4a35;
+  background: #edf4ee;
+  transform: translateY(-1px);
+}
+.tarot-audio-dropzone strong {
+  font: 700 .95rem Georgia, serif;
+  color: #1a392a;
+}
+.tarot-audio-dropzone span {
+  font-size: .78rem;
+  color: #5d4730;
+}
+.tarot-audio-error {
+  padding: .5rem .75rem;
+  border: 1px solid #b55447;
+  border-radius: .45rem;
+  background: #fdeceb;
+  color: #792218;
+  font-size: .82rem;
+  font-weight: 600;
+}
+.tarot-audio-notice {
+  padding: .45rem .7rem;
+  border: 1px solid #c9a667;
+  border-radius: .45rem;
+  background: #fcf4df;
+  color: #5b3e17;
+  font-size: .78rem;
+}
+.tarot-audio-stage,
+.tarot-audio-results {
+  display: grid;
+  gap: .75rem;
+}
+.tarot-audio-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: .6rem 1rem;
+}
+.tarot-audio-title-field {
+  display: grid;
+  gap: .22rem;
+  flex: 1 1 16rem;
+  font-size: .76rem;
+  font-weight: 700;
+  color: #5a4127;
+}
+.tarot-audio-title-field input {
+  padding: .42rem .65rem;
+  border: 1px solid #b59769;
+  border-radius: .4rem;
+  background: #fffdf8;
+  color: #2a1d11;
+  font: 700 .9rem Georgia, serif;
+}
+.tarot-audio-file-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem .85rem;
+  font-size: .76rem;
+  color: #4f3a25;
+}
+.tarot-audio-waveform-box {
+  display: grid;
+  gap: .5rem;
+  padding: .6rem .7rem;
+  border: 1px solid #d1b78d;
+  border-radius: .55rem;
+  background: #fffdf7;
+}
+.tarot-audio-waveform-canvas {
+  width: 100%;
+  height: 78px;
+  display: block;
+  border-radius: .35rem;
+  border: 1px solid #e4d4b6;
+}
+.tarot-audio-trim-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+.tarot-audio-trim-controls label {
+  flex: 1 1 11rem;
+  display: grid;
+  gap: .18rem;
+  font-size: .75rem;
+  font-weight: 600;
+  color: #4b3824;
+}
+.tarot-audio-trim-controls input[type="range"] {
+  accent-color: #1c4934;
+}
+.tarot-audio-trim-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+.tarot-audio-trim-quick button,
+.tarot-audio-ab-group button,
+.tarot-audio-save-group button {
+  padding: .42rem .72rem;
+  border: 1px solid #b89a6a;
+  border-radius: .42rem;
+  background: #fff8ea;
+  color: #2c1e12;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.tarot-audio-trim-quick button:hover,
+.tarot-audio-ab-group button:hover,
+.tarot-audio-save-group button:hover {
+  border-color: #875e20;
+  background: #f5e9cf;
+}
+.tarot-audio-engine-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .55rem;
+}
+.tarot-audio-engine-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+.tarot-audio-engine-pills button {
+  padding: .42rem .72rem;
+  border: 1px solid #c2a475;
+  border-radius: .45rem;
+  background: #fffaf0;
+  color: #362516;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.tarot-audio-engine-pills button[aria-pressed="true"] {
+  background: #1b3d2d;
+  border-color: #1b3d2d;
+  color: #ffefc8;
+}
+.tarot-audio-primary-btn {
+  padding: .48rem .95rem !important;
+  border: 1px solid #c99d4a !important;
+  border-radius: .45rem !important;
+  background: linear-gradient(180deg, #1f4f38, #153626) !important;
+  color: #fff2cf !important;
+  font-size: .84rem !important;
+  font-weight: 700 !important;
+  box-shadow: 0 2px 8px rgba(21, 54, 38, .22);
+}
+.tarot-audio-primary-btn:disabled,
+.tarot-audio-save-group button:disabled,
+.tarot-audio-ab-group button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.tarot-audio-cancel-btn {
+  padding: .45rem .85rem;
+  border: 1px solid #a8493c;
+  border-radius: .45rem;
+  background: #872e22;
+  color: #fff3eb;
+  font-size: .82rem;
+  font-weight: 700;
+}
+.tarot-audio-progress {
+  display: grid;
+  gap: .25rem;
+}
+.tarot-audio-progress-bar {
+  height: .55rem;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #dfd0b4;
+  border: 1px solid #c5ae86;
+}
+.tarot-audio-progress-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #1f533a, #c79a42);
+  transition: width 160ms ease;
+}
+.tarot-audio-progress small {
+  font-size: .76rem;
+  font-weight: 600;
+  color: #3a2b1c;
+}
+.tarot-audio-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .38rem;
+}
+.tarot-audio-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .28rem;
+  padding: .28rem .6rem;
+  border: 1px solid #ceb489;
+  border-radius: 999px;
+  background: #fffcf4;
+  color: #312214;
+  font-size: .75rem;
+}
+.tarot-audio-scale-badge {
+  background: #e6f0e8;
+  border-color: #2f654a;
+  color: #163b29;
+  font-weight: 600;
+}
+.tarot-audio-scale-badge:hover {
+  background: #d7e8dc;
+}
+.tarot-audio-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14.5rem, 1fr));
+  gap: .55rem;
+  padding: .65rem;
+  border: 1px solid #d4bc94;
+  border-radius: .55rem;
+  background: rgba(255, 252, 245, .82);
+}
+.tarot-audio-control {
+  display: grid;
+  gap: .28rem;
+  align-content: start;
+  font-size: .76rem;
+  color: #4d3924;
+}
+.tarot-audio-control > span,
+.tarot-audio-control > label {
+  font-weight: 700;
+  display: grid;
+  gap: .22rem;
+}
+.tarot-audio-control small {
+  font-size: .69rem;
+  color: #6b543b;
+}
+.tarot-audio-control input[type="range"] {
+  accent-color: #1c4934;
+}
+.tarot-audio-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .24rem;
+}
+.tarot-audio-seg button {
+  padding: .24rem .48rem;
+  border: 1px solid #c9af84;
+  border-radius: .36rem;
+  background: #fffaf0;
+  color: #352517;
+  font-size: .73rem;
+  font-weight: 600;
+}
+.tarot-audio-seg button[aria-pressed="true"] {
+  background: #1b3d2d;
+  border-color: #1b3d2d;
+  color: #ffefc8;
+}
+.tarot-audio-inline-inputs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .4rem;
+}
+.tarot-audio-inline-inputs label {
+  display: grid;
+  gap: .2rem;
+  font-size: .73rem;
+  font-weight: 700;
+}
+.tarot-audio-inline-inputs input,
+.tarot-audio-inline-inputs select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: .3rem .35rem;
+  border: 1px solid #b59769;
+  border-radius: .36rem;
+  background: #fffdf8;
+  color: #2b1e12;
+  font-size: .76rem;
+}
+.tarot-audio-fretmap {
+  display: grid;
+  gap: .38rem;
+  padding: .6rem .65rem;
+  border: 1px solid #d4bc94;
+  border-radius: .55rem;
+  background: #fffdf7;
+  overflow-x: auto;
+}
+.tarot-audio-fretmap-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .4rem;
+}
+.tarot-audio-fretmap-head h4 {
+  font: 700 .76rem system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #6b4e2f;
+}
+.tarot-audio-capo-pill {
+  padding: .18rem .5rem;
+  border-radius: 999px;
+  background: #f3e0b5;
+  color: #4f340e;
+  font-size: .7rem;
+  font-weight: 700;
+}
+.tarot-audio-fretmap-grid {
+  display: grid;
+  gap: .2rem;
+  min-width: 34rem;
+}
+.tarot-audio-fretmap-row {
+  display: grid;
+  grid-template-columns: 3.7rem repeat(var(--fret-cols, 13), minmax(1.85rem, 1fr));
+  gap: .16rem;
+  align-items: center;
+}
+.tarot-audio-fretmap-numbers {
+  font-size: .68rem;
+  font-weight: 700;
+  color: #775c3d;
+  text-align: center;
+}
+.tarot-audio-fretmap-str {
+  font-size: .72rem;
+  font-weight: 700;
+  color: #45311f;
+  padding-left: .35rem;
+  border-left: 3px solid transparent;
+  text-align: left;
+}
+.tarot-audio-fret-cell {
+  display: grid;
+  place-items: center;
+  min-height: 1.75rem;
+  padding: .08rem .1rem;
+  border: 1px solid #e4d4b7;
+  border-radius: .3rem;
+  background: #faf3e4;
+  color: #9e8a6e;
+  font-size: .67rem;
+  line-height: 1.05;
+}
+.tarot-audio-fret-cell[data-used="true"] {
+  border-color: #194430;
+  color: #fff6dc;
+}
+.tarot-audio-fret-cell[data-used="true"] strong {
+  font-size: .74rem;
+}
+.tarot-audio-fret-cell[data-used="true"] span {
+  font-size: .58rem;
+  opacity: .92;
+}
+.tarot-audio-fret-cell:hover {
+  border-color: #9d6c21;
+  transform: translateY(-1px);
+}
+.tarot-audio-commit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .55rem;
+  padding-top: .35rem;
+  border-top: 1px solid #d5bd95;
+}
+.tarot-audio-ab-group,
+.tarot-audio-save-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}

@@ -1,4 +1,6 @@
 import type { ImageFret } from './scoreImage';
+import { AudioScoreImporter } from './AudioScoreImporter';
+import type { BuiltGuitarTab, DetectedScaleInfo } from './audioToGuitarScore';
 import { GuitarStaff } from './GuitarStaff';
 import { requestConfirm } from '../../utils/confirmDialog';
 import {
@@ -42,19 +44,19 @@ function noteName(pitch: number) {
   return `${pitchNames[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
 }
 
-function notesAt(frets: StoredScore['frets'], position: number, columns: number) {
+function notesAt(frets: StoredScore['frets'], position: number, columns: number, capo = 0) {
   const stave = Math.floor(position / columns);
   const column = position % columns;
   return openPitches.flatMap((pitch, string) => {
     const fret = frets[(stave * strings.length + string) * columns + column];
-    return fret === undefined ? [] : [pitch + Number(fret)];
+    return fret === undefined ? [] : [pitch + capo + Number(fret)];
   });
 }
 
 const modes = { lines: 'Trastes', text: 'Texto libre', ink: 'Lápiz', move: 'Mover' };
 
 type BoundaryKind = 'tabStart' | 'tabEnd';
-type ActiveDrawer = 'none' | 'melodies' | 'scales';
+type ActiveDrawer = 'none' | 'melodies' | 'scales' | 'audio';
 type Gesture = { pointer: number; id: string; start: ScorePoint; origin: ScorePoint; mode: 'ink' | 'move' };
 
 function pagePoint(event: PointerEvent<SVGSVGElement>): ScorePoint {
@@ -126,6 +128,32 @@ export function GuitarScore(props: GuitarScoreProps) {
     setDrawer('none');
   }
 
+  function handleCreateImportedAudioScore(payload: {
+    title: string;
+    subtitle: string;
+    tempo: number;
+    score: StoredScore;
+    staveCount: number;
+  }) {
+    setTransientScale(null);
+    const cleanTitle = payload.title.trim() || `Audio transcrito ${customMelodies.length + 1}`;
+    const entry: CustomMelodyEntry = {
+      id: `audio-${Date.now()}`,
+      title: cleanTitle,
+      subtitle: payload.subtitle,
+      staveCount: payload.staveCount,
+      createdAt: new Date().toISOString(),
+      tempo: payload.tempo,
+    };
+    const nextList = [entry, ...customMelodies];
+    setCustomMelodies(nextList);
+    saveCustomMelodies(nextList);
+    saveMelodyScore(entry.id, { ...payload.score, title: cleanTitle });
+    setActiveId(entry.id);
+    props.onTempoChange(payload.tempo);
+    setDrawer('none');
+  }
+
   function handleRenameCustom(id: string, title: string) {
     setCustomMelodies((current) => {
       const next = current.map((item) =>
@@ -171,6 +199,7 @@ export function GuitarScore(props: GuitarScoreProps) {
       newTitle={newTitle}
       onChangeNewTitle={setNewTitle}
       onCreateCustom={handleCreateCustom}
+      onCreateImportedAudio={handleCreateImportedAudioScore}
       onRenameCustom={handleRenameCustom}
       onDeleteCustom={handleDeleteCustom}
     />
@@ -195,6 +224,7 @@ function ScoreSheet({
   newTitle,
   onChangeNewTitle,
   onCreateCustom,
+  onCreateImportedAudio,
   onRenameCustom,
   onDeleteCustom,
 }: GuitarScoreProps & {
@@ -210,14 +240,16 @@ function ScoreSheet({
   newTitle: string;
   onChangeNewTitle: (value: string) => void;
   onCreateCustom: (title?: string) => void;
+  onCreateImportedAudio: (payload: {
+    title: string;
+    subtitle: string;
+    tempo: number;
+    score: StoredScore;
+    staveCount: number;
+  }) => void;
   onRenameCustom: (id: string, title: string) => void;
   onDeleteCustom: (id: string) => void;
 }) {
-  const staveCount = transientScale
-    ? Math.max(1, Math.round(transientScale.score.lines.length / strings.length))
-    : preset
-      ? preset.staveCount
-      : CUSTOM_STAVE_COUNT;
   const columns = transientScale
     ? CUSTOM_COLUMNS
     : preset
@@ -231,6 +263,12 @@ function ScoreSheet({
       ? transientScale.score
       : loadMelodyScore(melodyId, preset, customMeta?.title ?? 'Mi partitura')
   );
+  const staveCount = transientScale
+    ? Math.max(1, Math.round(transientScale.score.lines.length / strings.length))
+    : preset
+      ? preset.staveCount
+      : Math.max(CUSTOM_STAVE_COUNT, Math.round(score.lines.length / strings.length));
+  const scoreCapo = score.capo ?? 0;
   const [placement, setPlacement] = useState<BoundaryKind | null>(null);
   const [mode, setMode] = useState<keyof typeof modes>('lines');
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -322,7 +360,7 @@ function ScoreSheet({
 
   useEffect(() => {
     if (!reader?.playing) return;
-    const notes = notesAt(score.frets, reader.position, columns);
+    const notes = notesAt(score.frets, reader.position, columns, scoreCapo);
     if (notes.length) onPlayRef.current(notes);
     const system = Math.floor(reader.position / columns);
     dialog.current?.querySelectorAll('.tarot-score-system')[system]?.scrollIntoView({ block: 'nearest' });
@@ -330,7 +368,7 @@ function ScoreSheet({
       setReader(reader.position + 1 < reader.end ? { ...reader, position: reader.position + 1 } : null);
     }, 60000 / Math.max(30, Math.min(240, tempo)));
     return () => window.clearTimeout(timer);
-  }, [reader, tempo, score.frets, columns]);
+  }, [reader, tempo, score.frets, columns, scoreCapo]);
 
   function scoreRange() {
     const positions = Object.keys(score.frets).map((key) => {
@@ -343,7 +381,7 @@ function ScoreSheet({
       start,
       end,
       notes: Array.from({ length: Math.max(0, end - start) }, (_, index) =>
-        notesAt(score.frets, start + index, columns)
+        notesAt(score.frets, start + index, columns, scoreCapo)
       ),
     };
   }
@@ -395,6 +433,50 @@ function ScoreSheet({
     setFile(null);
     setReader(null);
     setStatus('Partitura añadida.');
+  }
+
+  function appendAudioTranscription(built: BuiltGuitarTab, effectiveBpm: number) {
+    const hasExistingNotes = Object.keys(score.frets).length > 0;
+    const startStave = hasExistingNotes ? importStart() : 0;
+    const neededStaves = Math.max(staveCount, startStave + Math.ceil(built.steps.length / columns));
+    const nextLines =
+      neededStaves * strings.length > score.lines.length
+        ? [...score.lines, ...Array<string>(neededStaves * strings.length - score.lines.length).fill('')]
+        : score.lines;
+
+    const nextFrets = { ...score.frets };
+    built.steps.forEach((placements, pos) => {
+      const stave = startStave + Math.floor(pos / columns);
+      const col = pos % columns;
+      placements.forEach(({ string: strIdx, fret }) => {
+        nextFrets[(stave * strings.length + strIdx) * columns + col] = String(fret);
+      });
+    });
+
+    const lastPos = Math.max(0, built.steps.length - 1);
+    const nextEndStave = startStave + Math.floor(lastPos / columns);
+    const nextEndCol = (lastPos % columns) + 1;
+
+    setScore((current) => ({
+      ...current,
+      lines: nextLines,
+      frets: nextFrets,
+      capo: !hasExistingNotes ? built.score.capo : current.capo,
+      tabStart: current.tabStart ?? { stave: 0, column: 0 },
+      tabEnd: { stave: nextEndStave, column: nextEndCol },
+    }));
+    if (!hasExistingNotes) {
+      onTempoChange(effectiveBpm);
+    }
+    setReader(null);
+    onChangeDrawer('none');
+    setStatus(`Audio transcrito añadido: ${built.noteCount} notas ubicadas en el mástil.`);
+  }
+
+  function handleOpenDetectedScale(detected: DetectedScaleInfo) {
+    setScaleRoot(detected.rootSemitone);
+    setSelectedScaleId(detected.scaleId);
+    onChangeDrawer('scales');
   }
 
   async function downloadMp3() {
@@ -532,6 +614,15 @@ function ScoreSheet({
           </button>
           <button
             type="button"
+            className="tarot-audio-import-btn"
+            aria-pressed={drawer === 'audio'}
+            title="Importar archivo MP3 / WAV y convertirlo automáticamente a partitura y mástil"
+            onClick={() => onChangeDrawer(drawer === 'audio' ? 'none' : 'audio')}
+          >
+            🎵 Importar audio (MP3)
+          </button>
+          <button
+            type="button"
             onClick={() => {
               save();
               onCreateCustom();
@@ -607,14 +698,14 @@ function ScoreSheet({
           <label>Nota
             <select value={insertFret} onChange={(event) => setInsertFret(Number(event.target.value))}>
               {Array.from({ length: 20 }, (_, fret) => (
-                <option key={fret} value={fret}>{noteName(openPitches[selectedString] + fret)} · {fret}</option>
+                <option key={fret} value={fret}>{noteName(openPitches[selectedString] + scoreCapo + fret)} · {fret}</option>
               ))}
             </select>
           </label>
           <button type="button" disabled={selectedCell === null || Boolean(reader?.playing)} onClick={() => {
             if (selectedCell === null) return;
             setFret(selectedCell, String(insertFret));
-            onPlay([openPitches[selectedString] + insertFret]);
+            onPlay([openPitches[selectedString] + scoreCapo + insertFret]);
           }}>Insertar nota</button>
           <span>{selectedCell === null ? 'Selecciona una casilla para insertar una nota.' : `Cuerda ${strings[selectedString].label}`}</span>
         </div>
@@ -720,7 +811,9 @@ function ScoreSheet({
                       }}
                     >
                       <span className="tarot-melody-title">{item.title}</span>
-                      <span className="tarot-melody-meta">Hoja personal editable · 9 sistemas</span>
+                      <span className="tarot-melody-meta">
+                        {item.subtitle ? item.subtitle : `Hoja personal editable · ${item.staveCount ?? CUSTOM_STAVE_COUNT} sistemas`}
+                      </span>
                     </button>
                     {customMelodies.length > 1 && (
                       <button
@@ -835,7 +928,20 @@ function ScoreSheet({
         </section>
       )}
 
-      <div className="tarot-guitar-score-sheet" data-score-page={preset || transientScale ? 'example' : 'personal'}
+      {/* 🎵 Importar Audio MP3 → Partitura y Mástil */}
+      {drawer === 'audio' && (
+        <AudioScoreImporter
+          onPlay={onPlay}
+          onSaveAsNewScore={(payload) => {
+            save();
+            onCreateImportedAudio(payload);
+          }}
+          onAppendToCurrent={appendAudioTranscription}
+          onOpenDetectedScale={handleOpenDetectedScale}
+        />
+      )}
+
+      <div className="tarot-guitar-score-sheet" data-score-page={preset || transientScale || staveCount > CUSTOM_STAVE_COUNT ? 'example' : 'personal'}
         onPointerDown={startSelection} onPointerMove={extendSelection}
         onPointerUp={(event) => {
           if (selectionDrag.current?.pointer !== event.pointerId) return;
@@ -854,6 +960,8 @@ function ScoreSheet({
             }} />
           {preset && <small>{preset.composer} · {preset.subtitle}</small>}
           {transientScale && <small>{transientScale.subtitle}</small>}
+          {!preset && !transientScale && customMeta?.subtitle && <small>{customMeta.subtitle}</small>}
+          {scoreCapo > 0 && <small>Cejilla (Capo) en traste {scoreCapo} · Los números indican trastes relativos a la cejilla</small>}
           <small>Pentagrama y tablatura · Cada columna equivale a un pulso · 0 = cuerda al aire</small>
         </div>
         {Array.from({ length: staveCount }, (_, stave) => (
@@ -866,7 +974,7 @@ function ScoreSheet({
             <span className="tarot-score-start-bar" aria-hidden="true"
               style={{ '--boundary': score.tabStart.column / columns } as CSSProperties} />
           )}
-          <GuitarStaff chords={Array.from({ length: columns }, (_, column) => notesAt(score.frets, stave * columns + column, columns))}
+          <GuitarStaff chords={Array.from({ length: columns }, (_, column) => notesAt(score.frets, stave * columns + column, columns, scoreCapo))}
             activeColumn={reader && Math.floor(reader.position / columns) === stave ? reader.position % columns : null}
             startColumn={score.tabStart?.stave === stave ? score.tabStart.column : undefined}
             endColumn={score.tabEnd?.stave === stave ? score.tabEnd.column : undefined} />

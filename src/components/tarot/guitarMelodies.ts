@@ -11,6 +11,7 @@ export type StoredScore = {
   lines: string[];
   frets: Record<number, string>;
   marks: ScoreMark[];
+  capo?: number;
 };
 
 export type MelodyGroup = 'clasica' | 'tremolo';
@@ -33,6 +34,8 @@ export interface CustomMelodyEntry {
   title: string;
   createdAt: string;
   tempo: number;
+  subtitle?: string;
+  staveCount?: number;
 }
 
 export interface GuitarScaleDef {
@@ -944,18 +947,26 @@ export function loadMelodyScore(
   preset?: MelodyPreset,
   fallbackTitle = 'Mi partitura'
 ): StoredScore {
-  const staveCount = preset ? preset.staveCount : CUSTOM_STAVE_COUNT;
+  const defaultStaveCount = preset ? preset.staveCount : CUSTOM_STAVE_COUNT;
   const columns = preset ? preset.columns : CUSTOM_COLUMNS;
-  const lineCount = staveCount * STRINGS_COUNT;
+  const defaultLineCount = defaultStaveCount * STRINGS_COUNT;
 
   try {
     const value = JSON.parse(localStorage.getItem(storageKeyForMelody(melodyId)) ?? 'null');
     const lines = Array.isArray(value) ? value : value?.lines;
+    const isValidCustomMultiStave =
+      !preset &&
+      Array.isArray(lines) &&
+      lines.length >= STRINGS_COUNT &&
+      lines.length % STRINGS_COUNT === 0 &&
+      lines.length <= 60 * STRINGS_COUNT;
     if (
       Array.isArray(lines) &&
-      lines.length === lineCount &&
+      (lines.length === defaultLineCount || isValidCustomMultiStave) &&
       lines.every((line) => typeof line === 'string')
     ) {
+      const lineCount = lines.length;
+      const staveCount = Math.round(lineCount / STRINGS_COUNT);
       const frets: Record<number, string> = {};
       if (value?.frets && typeof value.frets === 'object') {
         for (const [key, fret] of Object.entries(value.frets)) {
@@ -986,6 +997,10 @@ export function loadMelodyScore(
         return '';
       });
       const tabEnd = value?.tabEnd;
+      const capo =
+        typeof value?.capo === 'number' && Number.isInteger(value.capo) && value.capo >= 1 && value.capo <= 7
+          ? value.capo
+          : undefined;
       return {
         title: typeof value?.title === 'string' ? value.title : preset?.title ?? fallbackTitle,
         tabStart:
@@ -1000,6 +1015,7 @@ export function loadMelodyScore(
         lines: remaining,
         frets,
         marks: Array.isArray(value?.marks) ? value.marks : [],
+        ...(capo ? { capo } : {}),
       };
     }
   } catch {
