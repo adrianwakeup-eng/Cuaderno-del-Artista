@@ -49,7 +49,7 @@ export const MANNEQUIN_CATEGORIES: Array<{
   { id: 'bustos', label: 'Bustos Alta Costura' },
   { id: 'pasarela', label: 'Pasarela Femenina' },
   { id: 'masculino', label: 'Editorial Masculino' },
-  { id: 'articulados', label: 'Articulados & 3D' },
+  { id: 'articulados', label: 'Articulados Atelier' },
 ];
 
 export const MANNEQUIN_FINISHES: MannequinFinish[] = [
@@ -239,7 +239,7 @@ export const MANNEQUINS_CATALOG: MannequinItem[] = [
     badge: 'Dorsal 24k',
   },
 
-  // 4. Articulados Clásicos & Escultura Couture 3D Femenina (6)
+  // 4. Articulados Clásicos de Atelier (2)
   {
     id: 'articulado-frontal',
     name: 'Articulado Clásico · Frontal',
@@ -259,45 +259,5 @@ export const MANNEQUINS_CATALOG: MannequinItem[] = [
     defaultWidthPx: 215,
     imageSrc: '/maniquies/articulado-espalda.webp',
     badge: 'Clásico Atelier',
-  },
-  {
-    id: 'mujer-3d-frontal',
-    name: 'Escultura Couture · Frontal',
-    pose: 'Porcelana marfil satinada · Pedestal y cinturón oro 24k',
-    category: 'articulados',
-    idealFor: 'Vestidos, enterizos y conjuntos a medida',
-    defaultWidthPx: 205,
-    model3D: { gender: 'female', yawDeg: 0 },
-    badge: 'Porcelana & 24k',
-  },
-  {
-    id: 'mujer-3d-tres-cuartos',
-    name: 'Escultura Couture · Giro ¾',
-    pose: 'Ángulo editorial 38° · Marfil satinado y herraje 24k',
-    category: 'articulados',
-    idealFor: 'Chales envolventes, vestidos midi y capas',
-    defaultWidthPx: 205,
-    model3D: { gender: 'female', yawDeg: 38 },
-    badge: 'Porcelana & 24k',
-  },
-  {
-    id: 'mujer-3d-perfil',
-    name: 'Escultura Couture · Perfil',
-    pose: 'Vista lateral 90° · Curvatura anatómica en marfil y oro',
-    category: 'articulados',
-    idealFor: 'Faldas con vuelo, mangas y siluetas entalladas',
-    defaultWidthPx: 195,
-    model3D: { gender: 'female', yawDeg: 90 },
-    badge: 'Porcelana & 24k',
-  },
-  {
-    id: 'mujer-3d-espalda',
-    name: 'Escultura Couture · Espalda',
-    pose: 'Vista posterior 180° · Base circular y cuello oro 24k',
-    category: 'articulados',
-    idealFor: 'Vestidos de espalda abierta y capas tejidas',
-    defaultWidthPx: 205,
-    model3D: { gender: 'female', yawDeg: 180 },
-    badge: 'Porcelana & 24k',
   },
 ];
