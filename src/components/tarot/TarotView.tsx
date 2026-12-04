@@ -153,6 +153,7 @@ function TarotReading({ date, familyId, sign, onBack }: {
   const [narrating, setNarrating] = useState(false);
   const readerRef = useRef<HTMLVideoElement>(null);
   const [lightBurst, setLightBurst] = useState(0);
+  const [burstCard, setBurstCard] = useState<number | null>(null);
   const [readerPlaying, setReaderPlaying] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -214,6 +215,7 @@ function TarotReading({ date, familyId, sign, onBack }: {
     if (closingRef.current || selectedIndex !== null) return;
     setRevealed((current) => current.includes(index) ? current : [...current, index]);
     setSelectedIndex(index);
+    setBurstCard(index);
     setLightBurst((value) => value + 1);
     readCard(index);
   };
@@ -382,8 +384,10 @@ function TarotReading({ date, familyId, sign, onBack }: {
             {!reducedMotion && (
               <TarotPalmLights
                 videoRef={readerRef}
+                cardRefs={tableCards}
                 playing={readerPlaying}
                 burst={lightBurst}
+                burstCard={burstCard}
                 hoveredCard={hoveredCard}
               />
             )}
@@ -406,6 +410,7 @@ function TarotReading({ date, familyId, sign, onBack }: {
                     onBlur={() => setHoveredCard((cur) => cur === index ? null : cur)}
                     onPointerDown={(event) => {
                       if (!event.isPrimary || event.button !== 0) return;
+                      setHoveredCard(index);
                       cardGesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
                       event.currentTarget.setPointerCapture(event.pointerId);
                     }}
