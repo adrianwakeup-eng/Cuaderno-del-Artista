@@ -684,6 +684,97 @@ function buildBaladaParaAdeline(): StoredScore {
   return buildFromSteps('Balada para Adeline', 18, steps);
 }
 
+/* ---------- 17b. Mariage d'Amour — Paul de Senneville (Completa en Mi menor · 6/8) ---------- */
+function buildMariageDAmour(): StoredScore {
+  const steps: Pluck[][] = [];
+  // Compás arpegiado romántico (6 corcheas) con bajo + voces interiores + melodía cantabile
+  const waltzBar = (
+    bass: Pluck,
+    inner1: Pluck,
+    inner2: Pluck,
+    m1?: Pluck,
+    m2?: Pluck,
+    m3?: Pluck,
+    m4?: Pluck,
+    m5?: Pluck,
+    m6?: Pluck
+  ) => {
+    steps.push(
+      m1 ? [bass, m1] : [bass],
+      m2 ? [inner1, m2] : [inner1],
+      m3 ? [inner2, m3] : [inner2],
+      m4 ? [inner1, m4] : [inner1],
+      m5 ? [inner2, m5] : [inner2],
+      m6 ? [inner1, m6] : [inner1]
+    );
+  };
+
+  // I. Introducción arpegiada (3 compases en Mi menor · Stave 0)
+  steps.push([[5, 0]], [[4, 2]], [[3, 2]], [[2, 0]], [[1, 0]], [[2, 0]]);
+  steps.push([[5, 0]], [[4, 2]], [[3, 2]], [[2, 0]], [[1, 0]], [[0, 0]]);
+  steps.push([[5, 0], [0, 0]], [[3, 2]], [[2, 0], [0, 2]], [[1, 0], [0, 3]], [[2, 0], [0, 2]], [[1, 0], [0, 0]]);
+
+  // II. Tema Principal A — Mi menor lírico (12 compases · Staves 1–4)
+  // Frase A1: Em - Em - Am - D7
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 3], undefined, [0, 7], [0, 5], [0, 7], undefined);
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 3], undefined, [0, 7], [0, 5], [0, 7], [0, 8]);
+  waltzBar([4, 0], [2, 2], [1, 1], [0, 5], undefined, [0, 8], [0, 7], [0, 8], undefined);
+  waltzBar([3, 0], [2, 2], [1, 3], [0, 10], undefined, [0, 8], [0, 7], [0, 5], undefined);
+
+  // Frase A2: G - C - Am - B7
+  waltzBar([5, 3], [2, 0], [1, 0], [0, 7], undefined, [0, 5], [0, 3], [0, 5], [0, 7]);
+  waltzBar([4, 3], [2, 0], [1, 1], [0, 0], [0, 3], [0, 5], [0, 7], [0, 5], [0, 3]);
+  waltzBar([4, 0], [2, 2], [1, 1], [0, 2], undefined, [0, 5], [0, 3], [0, 2], [0, 0]);
+  waltzBar([4, 2], [3, 1], [2, 2], [0, 2], undefined, [1, 4], [0, 2], [0, 5], [0, 7]);
+
+  // Frase A3 (Variación ornamentada): Em - Am - B7 - Em
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 7], [0, 8], [0, 7], [0, 5], [0, 3], [0, 2]);
+  waltzBar([4, 0], [2, 2], [1, 1], [0, 5], [0, 7], [0, 5], [0, 3], [0, 2], [0, 0]);
+  waltzBar([4, 2], [3, 1], [2, 2], [1, 4], undefined, [0, 2], [0, 5], [0, 7], [0, 11]);
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 12], undefined, [0, 7], [0, 3], [0, 7], undefined);
+
+  // III. Tema B — Clímax apasionado en octava alta (12 compases · Staves 5–8)
+  // Gran secuencia descendente: Em - Am - D7 - G
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 12], [0, 12], [0, 10], [0, 8], [0, 7], [0, 5]);
+  waltzBar([4, 0], [2, 2], [1, 1], [0, 8], [0, 8], [0, 7], [0, 5], [0, 3], [0, 2]);
+  waltzBar([3, 0], [2, 2], [1, 3], [0, 10], [0, 10], [0, 8], [0, 7], [0, 5], [0, 3]);
+  waltzBar([5, 3], [2, 0], [1, 0], [0, 7], [0, 7], [0, 5], [0, 3], [0, 2], [0, 0]);
+
+  // Expansión emotiva: C - Am - B7 - Em
+  waltzBar([4, 3], [2, 0], [1, 1], [0, 12], undefined, [0, 10], [0, 8], [0, 7], [0, 5]);
+  waltzBar([4, 0], [2, 2], [1, 1], [0, 8], undefined, [0, 7], [0, 5], [0, 3], [0, 2]);
+  waltzBar([4, 2], [3, 1], [2, 2], [0, 11], undefined, [0, 8], [0, 7], [0, 5], [0, 2]);
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 12], undefined, [0, 7], [0, 3], [0, 7], [0, 12]);
+
+  // Cúspide brillante hasta traste 15: Em - Am - B7 - Em
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 15], undefined, [0, 14], [0, 12], [0, 10], [0, 12]);
+  waltzBar([4, 0], [2, 2], [1, 1], [0, 12], undefined, [0, 10], [0, 8], [0, 7], [0, 8]);
+  waltzBar([4, 2], [3, 1], [2, 2], [0, 11], undefined, [0, 12], [0, 14], [0, 11], [0, 7]);
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 12], undefined, [0, 10], [0, 7], [0, 3], [0, 0]);
+
+  // IV. Interludio luminoso en Sol mayor (6 compases · Staves 9–10)
+  waltzBar([5, 3], [2, 0], [1, 0], [0, 3], undefined, [0, 7], [0, 10], [0, 7], [0, 3]);
+  waltzBar([4, 3], [2, 0], [1, 1], [0, 8], undefined, [0, 7], [0, 5], [0, 3], [0, 5]);
+  waltzBar([3, 0], [2, 2], [1, 3], [0, 7], undefined, [0, 5], [0, 3], [0, 2], [0, 5]);
+  waltzBar([5, 3], [2, 0], [1, 0], [0, 3], undefined, [0, 7], [0, 5], [0, 3], [0, 2]);
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 0], undefined, [0, 3], [0, 7], [0, 5], [0, 3]);
+  waltzBar([4, 2], [3, 1], [2, 2], [0, 2], undefined, [1, 4], [0, 2], [0, 5], [0, 7]);
+
+  // V. Reprise expresivo y Coda celeste en Mi menor (9 compases · Staves 11–13)
+  waltzBar([5, 0], [2, 0], [1, 0], [0, 3], undefined, [0, 7], [0, 5], [0, 7], undefined);
+  waltzBar([4, 0], [2, 2], [1, 1], [0, 5], undefined, [0, 8], [0, 7], [0, 8], undefined);
+  waltzBar([3, 0], [2, 2], [1, 3], [0, 10], undefined, [0, 8], [0, 7], [0, 5], undefined);
+  waltzBar([5, 3], [2, 0], [1, 0], [0, 7], undefined, [0, 5], [0, 3], [0, 5], [0, 7]);
+  waltzBar([4, 3], [2, 0], [1, 1], [0, 8], undefined, [0, 7], [0, 5], [0, 3], [0, 2]);
+  waltzBar([4, 2], [3, 1], [2, 2], [0, 2], undefined, [1, 4], [0, 2], [0, 5], [0, 7]);
+  // Coda arpegiada de cierre
+  steps.push([[5, 0], [0, 7]], [[3, 2]], [[2, 0]], [[1, 0]], [[0, 3]], [[0, 0]]);
+  steps.push([[5, 0]], [[4, 2]], [[3, 2]], [[2, 0]], [[1, 0]], [[0, 12]]);
+  steps.push([[5, 0], [4, 2], [3, 2], [2, 0], [1, 0], [0, 12]], [], [], [[5, 0], [2, 0], [1, 0], [0, 0]], [], []);
+
+  return buildFromSteps("Mariage d'Amour (Paul de Senneville)", 18, steps);
+}
+
 /* ---------- 18. Ave María — Franz Schubert (Completa en Sol mayor) ---------- */
 function buildAveMaria(): StoredScore {
   const steps: Pluck[][] = [];
@@ -1264,6 +1355,23 @@ export const CLASSIC_MELODIES: MelodyPreset[] = [
   }),
 
   /* ==================== BALADAS, CINE Y LATINOAMÉRICA ==================== */
+  makePreset({
+    id: 'mariage-d-amour',
+    title: "Mariage d'Amour",
+    composer: 'Paul de Senneville · Mi menor',
+    subtitle: 'Completa · Intro arpegiada, tema A, clímax en octava alta, interludio en Sol y coda',
+    group: 'baladas' as MelodyGroup,
+    tempo: 132,
+    columns: 18,
+    sectionHeadings: {
+      0: 'I · Introducción arpegiada (Mi menor)',
+      1: 'II · Tema A · Melodía romántica',
+      5: 'III · Tema B · Clímax apasionado',
+      9: 'IV · Interludio luminoso (Sol mayor)',
+      11: 'V · Reprise y Coda celeste',
+    },
+    build: buildMariageDAmour,
+  }),
   makePreset({
     id: 'interstellar',
     title: 'Interstellar (First Step)',
