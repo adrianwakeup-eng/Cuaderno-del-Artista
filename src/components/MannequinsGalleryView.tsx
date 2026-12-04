@@ -471,20 +471,25 @@ export const MannequinsGalleryView: React.FC<MannequinsGalleryViewProps> = ({
               return (
                 <article
                   key={item.id}
-                  className="group rounded-2xl border border-[#c99552]/40 bg-gradient-to-b from-[#2f180b]/95 via-[#221107]/95 to-[#180b04]/98 shadow-xl overflow-hidden flex flex-col transition-all duration-200 hover:border-[#f3c66c]/80 hover:shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
+                  className="group rounded-2xl border border-[#cfa05b]/45 ring-1 ring-inset ring-[#f5d287]/12 bg-gradient-to-b from-[#331a0c]/96 via-[#231107]/96 to-[#160a03]/99 shadow-[0_14px_32px_rgba(0,0,0,0.48)] overflow-hidden flex flex-col transition-all duration-300 hover:-translate-y-0.5 hover:border-[#f5cd78]/85 hover:shadow-[0_18px_40px_rgba(0,0,0,0.62),0_0_24px_rgba(243,198,108,0.14)]"
                 >
-                  {/* Visual Studio Stage */}
+                  {/* Luxury Parisian Atelier Spotlight Stage */}
                   <div
                     onClick={() => setPreviewItem(item)}
-                    className="relative h-72 flex items-center justify-center px-4 py-4 cursor-pointer overflow-hidden"
+                    className="relative h-80 flex items-center justify-center px-4 py-4 cursor-pointer overflow-hidden"
                     style={{
                       backgroundImage:
-                        'radial-gradient(ellipse 68% 58% at 50% 42%, rgba(246, 204, 122, 0.16) 0%, rgba(42, 22, 10, 0.32) 60%, rgba(16, 8, 3, 0.88) 100%), linear-gradient(rgba(214,167,92,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(214,167,92,0.04) 1px, transparent 1px)',
-                      backgroundSize: '100% 100%, 22px 22px, 22px 22px',
+                        'radial-gradient(ellipse 62% 54% at 50% 34%, rgba(255, 224, 158, 0.24) 0%, rgba(168, 108, 48, 0.14) 38%, rgba(34, 16, 7, 0.65) 74%, rgba(15, 7, 3, 0.94) 100%), radial-gradient(ellipse 46% 10% at 50% 91%, rgba(246, 206, 128, 0.22) 0%, rgba(0, 0, 0, 0) 76%), linear-gradient(rgba(232,188,112,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(232,188,112,0.04) 1px, transparent 1px)',
+                      backgroundSize: '100% 100%, 100% 100%, 24px 24px, 24px 24px',
                     }}
                   >
+                    {/* Subtle couture arch hairline framing the mannequin */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-4 top-3 bottom-3 rounded-t-[999px] rounded-b-xl border border-[#f2ca78]/14 group-hover:border-[#f5d287]/28 transition-colors duration-300"
+                    />
                     {item.badge && (
-                      <span className="absolute top-2.5 left-2.5 z-10 px-2 py-0.5 rounded-full text-[9.5px] font-semibold tracking-wide bg-[#1b0d05]/85 border border-[#e3b568]/45 text-[#f7dca5]">
+                      <span className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-full text-[9.5px] font-semibold tracking-wider uppercase bg-[#1a0c04]/88 border border-[#e7bc6c]/55 text-[#fae1ab] shadow-sm backdrop-blur-xs">
                         {item.badge}
                       </span>
                     )}
@@ -495,7 +500,7 @@ export const MannequinsGalleryView: React.FC<MannequinsGalleryViewProps> = ({
                       flipped={flipped}
                       traceMode={traceMode}
                       model3DVersion={model3DVersion}
-                      className="h-full w-full max-h-[256px] group-hover:scale-[1.04]"
+                      className="relative z-[1] h-full w-full max-h-[288px] group-hover:scale-[1.045]"
                     />
 
                     <button

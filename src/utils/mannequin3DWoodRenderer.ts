@@ -314,12 +314,13 @@ function createPentelicMarbleMaps(): WoodTextureSet {
         (Math.sin(nx * 3 - ny * 2 + warp1 * 0.6) * 0.5 + 0.5) * 0.55 +
         (Math.cos(nx * 6 + ny * 5 + warp2) * 0.5 + 0.5) * 0.45;
 
-      // Warm antique Pentelic Museum Marble (#dfd5c4 base -> luminous sunlit highlights & sculptural shadows on cream paper!)
-      const cloudAmt = softCloud * 0.22;
-      const veinAmt = fineVein * 0.30;
-      const r = Math.round(224 - cloudAmt * 32 - veinAmt * 72);
-      const g = Math.round(214 - cloudAmt * 36 - veinAmt * 76);
-      const b = Math.round(198 - cloudAmt * 40 - veinAmt * 78);
+      // Warm Parisian satin champagne-ivory couture porcelain (#eadac2 base -> luminous editorial warmth, zero cold plastic!)
+      const cloudAmt = softCloud * 0.18;
+      const veinAmt = fineVein * 0.16;
+      const silkMicro = (Math.sin(nx * 44) * Math.cos(ny * 44)) * 2.5;
+      const r = Math.min(255, Math.max(0, Math.round(236 - cloudAmt * 26 - veinAmt * 44 + silkMicro)));
+      const g = Math.min(255, Math.max(0, Math.round(220 - cloudAmt * 30 - veinAmt * 48 + silkMicro * 0.9)));
+      const b = Math.min(255, Math.max(0, Math.round(196 - cloudAmt * 34 - veinAmt * 52 + silkMicro * 0.8)));
 
       const idx = (y * size + x) * 4;
       dImg.data[idx] = r;
@@ -327,14 +328,14 @@ function createPentelicMarbleMaps(): WoodTextureSet {
       dImg.data[idx + 2] = b;
       dImg.data[idx + 3] = 255;
 
-      const bump = Math.round(150 - fineVein * 28 + (softCloud - 0.5) * 16);
+      const bump = Math.round(146 - fineVein * 18 + (softCloud - 0.5) * 14 + silkMicro * 2);
       bImg.data[idx] = bump;
       bImg.data[idx + 1] = bump;
       bImg.data[idx + 2] = bump;
       bImg.data[idx + 3] = 255;
 
-      // Hand-polished satin-gloss museum marble surface
-      const rough = Math.round(78 + fineVein * 34 + softCloud * 24);
+      // Velvety satin couture bisque-porcelain finish (eliminates harsh plastic specular hotspots)
+      const rough = Math.round(108 + fineVein * 24 + softCloud * 22);
       rImg.data[idx] = rough;
       rImg.data[idx + 1] = rough;
       rImg.data[idx + 2] = rough;
@@ -1623,6 +1624,7 @@ interface RendererSingleton {
   woodMats: THREE.MeshPhysicalMaterial[];
   sculptedMarbleMat: THREE.MeshPhysicalMaterial;
   sculptedWoodMat: THREE.MeshPhysicalMaterial;
+  coutureGoldMat: THREE.MeshPhysicalMaterial;
   glbMeshes: THREE.Mesh[];
   glbLoaded: { male: boolean; female: boolean };
 }
@@ -1652,6 +1654,174 @@ function notifyModelsLoaded(): void {
   }
 }
 
+/** Create brushed 24K champagne-gold metal material for couture pedestal & tailor hardware */
+function createCoutureGoldMaterial(): THREE.MeshPhysicalMaterial {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, size, size);
+  grad.addColorStop(0, '#f3d284');
+  grad.addColorStop(0.35, '#d7a446');
+  grad.addColorStop(0.65, '#f6db96');
+  grad.addColorStop(1, '#c58f34');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < size; i += 2) {
+    ctx.fillStyle = i % 4 === 0 ? 'rgba(255,248,220,0.08)' : 'rgba(110,68,14,0.06)';
+    ctx.fillRect(0, i, size, 1);
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color('#f4d282'),
+    map,
+    metalness: 0.88,
+    roughness: 0.24,
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 1.15,
+  });
+}
+
+/** Measure horizontal cross-section bounds of a GLB scene around targetY for snug couture rings */
+function measureCrossSectionAtY(
+  root: THREE.Object3D,
+  targetY: number,
+  bandHalf: number,
+  maxAbsX = 0.22
+): { cx: number; cz: number; rx: number; rz: number } | null {
+  root.updateWorldMatrix(true, true);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let count = 0;
+  const v = new THREE.Vector3();
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+    const pos = obj.geometry.getAttribute('position');
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld);
+      if (Math.abs(v.y - targetY) <= bandHalf && Math.abs(v.x) <= maxAbsX) {
+        if (v.x < minX) minX = v.x;
+        if (v.x > maxX) maxX = v.x;
+        if (v.z < minZ) minZ = v.z;
+        if (v.z > maxZ) maxZ = v.z;
+        count++;
+      }
+    }
+  });
+
+  if (count < 16 || !Number.isFinite(minX)) return null;
+  const rx = (maxX - minX) * 0.5;
+  const rz = (maxZ - minZ) * 0.5;
+  if (rx < 0.03 || rz < 0.03 || rx > 0.25 || rz > 0.22) return null;
+  return {
+    cx: (minX + maxX) * 0.5,
+    cz: (minZ + maxZ) * 0.5,
+    rx,
+    rz,
+  };
+}
+
+/** Build a precision elliptical 24K gold couture ring hugging the silhouette */
+function createEllipticalGoldBand(
+  rx: number,
+  rz: number,
+  tube: number,
+  cx: number,
+  y: number,
+  cz: number,
+  goldMat: THREE.Material
+): THREE.Mesh {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1, tube / Math.max(rx, rz), 14, 64), goldMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.scale.set(rx * 1.015, rz * 1.015, Math.max(rx, rz));
+  ring.position.set(cx, y, cz);
+  ring.castShadow = true;
+  ring.receiveShadow = true;
+  return ring;
+}
+
+/** Build brushed 24K champagne-gold circular pedestal + tailored couture waist & collar hardware */
+function createCouturePedestalAndHardware(
+  gltfScene: THREE.Group,
+  goldMat: THREE.Material
+): THREE.Group {
+  const hw = new THREE.Group();
+  const box = new THREE.Box3().setFromObject(gltfScene);
+  const minY = Number.isFinite(box.min.y) ? box.min.y : -0.885;
+  const maxY = Number.isFinite(box.max.y) ? box.max.y : 0.88;
+  const height = Math.max(1.2, maxY - minY);
+  const cx = Number.isFinite(box.min.x) ? (box.min.x + box.max.x) * 0.5 : 0;
+  const cz = Number.isFinite(box.min.z) ? (box.min.z + box.max.z) * 0.5 : 0;
+
+  // 1. Brushed 24K champagne-gold circular pedestal disc flush under soles
+  const discH = 0.015;
+  const discR = 0.255;
+  const disc = new THREE.Mesh(
+    new THREE.CylinderGeometry(discR * 0.97, discR, discH, 64),
+    goldMat
+  );
+  disc.position.set(cx, minY - discH * 0.45, cz + 0.012);
+  disc.receiveShadow = true;
+  disc.castShadow = true;
+  hw.add(disc);
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(discR * 0.985, 0.0045, 12, 64), goldMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(cx, minY + 0.001, cz + 0.012);
+  hw.add(rim);
+
+  // Subtle dark contact shadow directly under pedestal
+  const shadow = createShadowDisc();
+  shadow.position.set(cx, minY - discH - 0.002, cz + 0.012);
+  shadow.scale.set(1.18, 1.18, 1);
+  hw.add(shadow);
+
+  // 2. Precision-measured 24K gold couture waist belt (narrowest torso slice around ~61.5% height)
+  const waistY = minY + height * 0.618;
+  const waistSlice = measureCrossSectionAtY(gltfScene, waistY, 0.022, 0.16);
+  if (waistSlice) {
+    hw.add(
+      createEllipticalGoldBand(
+        waistSlice.rx,
+        waistSlice.rz,
+        0.0068,
+        waistSlice.cx,
+        waistY,
+        waistSlice.cz,
+        goldMat
+      )
+    );
+  }
+
+  // 3. Delicate 24K gold couture collar ring at neck base (~83.2% height)
+  const neckY = minY + height * 0.832;
+  const neckSlice = measureCrossSectionAtY(gltfScene, neckY, 0.016, 0.09);
+  if (neckSlice) {
+    hw.add(
+      createEllipticalGoldBand(
+        neckSlice.rx,
+        neckSlice.rz,
+        0.0046,
+        neckSlice.cx,
+        neckY,
+        neckSlice.cz,
+        goldMat
+      )
+    );
+  }
+
+  return hw;
+}
+
 function attachSculptedGlbScene(
   s: RendererSingleton,
   gender: MannequinGender,
@@ -1667,9 +1837,10 @@ function attachSculptedGlbScene(
     }
   });
   container.add(gltfScene);
-  container.add(createShadowDisc());
+  container.add(createCouturePedestalAndHardware(gltfScene, s.coutureGoldMat));
   if (gender === 'female') {
-    container.scale.set(0.985, 0.985, 0.985);
+    container.scale.set(0.96, 0.96, 0.96);
+    container.position.set(0, 0.012, 0);
   }
   container.visible = false;
 
@@ -1834,23 +2005,26 @@ function getSingleton(): RendererSingleton | null {
     const maleTorsoMat = makeWoodMat(maleTorsoMaps, 0.016);
     const femaleTorsoMat = makeWoodMat(femaleTorsoMaps, 0.016);
 
-    // Classical Greek Pentelic / Carrara Marble Material (Louvre translucent alabaster-marble glow!)
+    // Parisian Haute-Couture Warm Satin Champagne-Ivory Porcelain Material (velvety editorial finish!)
     const sculptedMarbleMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color('#ffffff'),
       map: marbleMaps.map,
       bumpMap: marbleMaps.bumpMap,
-      bumpScale: 0.0032,
+      bumpScale: 0.0028,
       roughnessMap: marbleMaps.roughnessMap,
-      roughness: 0.34,
+      roughness: 0.44,
       metalness: 0.0,
-      clearcoat: 0.36,
-      clearcoatRoughness: 0.24,
-      sheen: 0.26,
-      sheenColor: new THREE.Color('#fff7eb'),
-      sheenRoughness: 0.42,
-      envMapIntensity: 0.18,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.36,
+      sheen: 0.48,
+      sheenColor: new THREE.Color('#ffebd0'),
+      sheenRoughness: 0.46,
+      envMapIntensity: 0.24,
       vertexColors: true,
     });
+
+    // Brushed 24K Champagne-Gold Hardware Material (stays gleaming gold across Obsidian & Walnut finishes!)
+    const coutureGoldMat = createCoutureGoldMaterial();
 
     // Optional Carved Italian Beechwood Material (when user chooses 'wood')
     const sculptedWoodMat = new THREE.MeshPhysicalMaterial({
@@ -1932,6 +2106,7 @@ function getSingleton(): RendererSingleton | null {
       ],
       sculptedMarbleMat,
       sculptedWoodMat,
+      coutureGoldMat,
       glbMeshes: [],
       glbLoaded: { male: false, female: false },
     };
@@ -1985,18 +2160,20 @@ function renderInternal(opts: MannequinRenderOptions): HTMLCanvasElement | null 
     s.rimLeft.color.setHex(0xffe0b4);
     s.rimLeft.intensity = 1.12;
   } else {
-    // Dramatic Louvre gallery chiaroscuro -> breathtaking carved marble relief & rich contrast on cream paper!
-    s.renderer.toneMappingExposure = 0.78;
-    s.hemi.color.setHex(0xfff8ee);
-    s.hemi.groundColor.setHex(0x3f3429);
-    s.hemi.intensity = 0.19;
-    s.keyLight.color.setHex(0xfff6e8);
-    s.keyLight.position.set(4.0, 2.8, 1.85);
-    s.keyLight.intensity = 2.68;
-    s.fillLight.color.setHex(0xb8ab98);
-    s.fillLight.intensity = 0.16;
-    s.rimLeft.color.setHex(0xffefd6);
-    s.rimLeft.intensity = 1.05;
+    // Warm Parisian Haute-Couture Atelier studio lighting -> rich champagne-ivory relief & gleaming 24K gold hardware!
+    s.renderer.toneMappingExposure = 0.86;
+    s.hemi.color.setHex(0xfff1dc);
+    s.hemi.groundColor.setHex(0x5c3618);
+    s.hemi.intensity = 0.32;
+    s.keyLight.color.setHex(0xfff1d4);
+    s.keyLight.position.set(3.8, 2.9, 2.15);
+    s.keyLight.intensity = 2.65;
+    s.fillLight.color.setHex(0xd4945a);
+    s.fillLight.intensity = 0.34;
+    s.rimLeft.color.setHex(0xffd996);
+    s.rimLeft.intensity = 1.28;
+    s.rimRight.color.setHex(0xf2be6b);
+    s.rimRight.intensity = 0.72;
   }
 
   for (const mat of s.woodMats) {
