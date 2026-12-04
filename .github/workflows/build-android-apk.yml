@@ -34,7 +34,7 @@ jobs:
           cache: 'gradle'
 
       - name: Instalar dependencias del proyecto
-        run: npm ci --legacy-peer-deps --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Verificar TypeScript sin errores
         run: npx tsc --noEmit

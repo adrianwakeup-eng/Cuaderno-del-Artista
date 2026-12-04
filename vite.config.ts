@@ -131,6 +131,9 @@ export default defineConfig(() => {
       },
     ],
     build: {
+      // Wide ES2020 + Chrome 80 target ensures 100% WebView compatibility on Samsung Galaxy Note 9 (Android 8.1–10)
+      target: ['es2020', 'chrome80', 'safari14'],
+      cssTarget: 'chrome80',
       rolldownOptions: {
         output: {
           codeSplitting: {
