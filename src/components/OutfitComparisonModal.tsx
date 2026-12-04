@@ -9,17 +9,17 @@ const COMPARE_ANGLES: Array<{
   label: string;
   officialSrc: string;
 }> = [
-  { key: 'front', label: 'Frente (0°)', officialSrc: '/vestidor/modelo-oficial/frente.png?v=hd5' },
+  { key: 'front', label: 'Frente (0°)', officialSrc: '/vestidor/modelo-oficial/frente.png?v=hd6' },
   {
     key: 'profileLeft',
     label: 'Perfil Izq. (90°)',
-    officialSrc: '/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd5',
+    officialSrc: '/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd6',
   },
-  { key: 'back', label: 'Espalda (180°)', officialSrc: '/vestidor/modelo-oficial/espalda.png?v=hd5' },
+  { key: 'back', label: 'Espalda (180°)', officialSrc: '/vestidor/modelo-oficial/espalda.png?v=hd6' },
   {
     key: 'profileRight',
     label: 'Perfil Der. (270°)',
-    officialSrc: '/vestidor/modelo-oficial/perfil-derecho.png?v=hd5',
+    officialSrc: '/vestidor/modelo-oficial/perfil-derecho.png?v=hd6',
   },
 ];
 

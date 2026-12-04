@@ -18,25 +18,25 @@
           "id": "frente",
           "angleDeg": 0,
           "label": "Frente (0°)",
-          "src": "/vestidor/modelo-oficial/frente.png?v=hd5"
+          "src": "/vestidor/modelo-oficial/frente.png?v=hd6"
         },
         {
           "id": "perfil-izquierdo",
           "angleDeg": 90,
           "label": "Perfil Izquierdo (90°)",
-          "src": "/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd5"
+          "src": "/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd6"
         },
         {
           "id": "espalda",
           "angleDeg": 180,
           "label": "Espalda (180°)",
-          "src": "/vestidor/modelo-oficial/espalda.png?v=hd5"
+          "src": "/vestidor/modelo-oficial/espalda.png?v=hd6"
         },
         {
           "id": "perfil-derecho",
           "angleDeg": 270,
           "label": "Perfil Derecho (270°)",
-          "src": "/vestidor/modelo-oficial/perfil-derecho.png?v=hd5"
+          "src": "/vestidor/modelo-oficial/perfil-derecho.png?v=hd6"
         }
       ]
     },
@@ -47,13 +47,13 @@
           "id": "perfil-izquierdo",
           "angleDeg": 90,
           "label": "Perfil Izquierdo (90°)",
-          "src": "/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd5"
+          "src": "/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd6"
         },
         {
           "id": "perfil-derecho",
           "angleDeg": 270,
           "label": "Perfil Derecho (270°)",
-          "src": "/vestidor/modelo-oficial/perfil-derecho.png?v=hd5"
+          "src": "/vestidor/modelo-oficial/perfil-derecho.png?v=hd6"
         }
       ]
     }

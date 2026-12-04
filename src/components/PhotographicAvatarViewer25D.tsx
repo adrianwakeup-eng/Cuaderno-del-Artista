@@ -252,12 +252,14 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       const el = stageAssemblyRef.current;
       if (!el) return;
       const updateBox = () => {
-        const rect = el.getBoundingClientRect();
-        if (rect.width > 40 && rect.height > 40) {
+        // IMPORTANT: Use clientWidth/clientHeight (layout dimensions), NEVER getBoundingClientRect(),
+        // because stageAssemblyRef sits inside a CSS `scale(zoom)` wrapper — getBoundingClientRect()
+        // returns CSS-scaled pixels and corrupts modelH/rugW whenever zoom !== 1!
+        const w = el.clientWidth;
+        const h = el.clientHeight;
+        if (w > 40 && h > 40) {
           setStageBox((prev) =>
-            Math.abs(prev.w - rect.width) < 1 && Math.abs(prev.h - rect.height) < 1
-              ? prev
-              : { w: rect.width, h: rect.height }
+            Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }
           );
         }
       };
@@ -796,68 +798,94 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       ]
     );
 
-    const getPanLimits = useCallback((z: number) => {
-      const sh = stageRef.current?.clientHeight || 640;
-      const maxPanY = Math.round(Math.max(120, sh * Math.max(0.24, (z - 0.6) * 0.62)));
-      const maxPanX = Math.round(Math.max(80, 260 * Math.max(0.25, z - 0.65)));
-      return { maxPanX, maxPanY };
-    }, []);
+    const zoomRef = useRef<number>(zoom);
+    zoomRef.current = zoom;
+
+    const getPanLimits = useCallback(
+      (z: number) => {
+        const sh = stageRef.current?.clientHeight || stageBox.h || 600;
+        const sw = stageRef.current?.clientWidth || stageBox.w || 520;
+        // Generous head-to-toe vertical & horizontal travel so even at 340% zoom
+        // the user can freely move the model all the way down (crown of head centered)
+        // AND all the way up (shorts, legs, shoes & crochet rug centered).
+        const maxPanY = Math.round(Math.max(sh * 0.42, sh * (0.58 * z + 0.14)));
+        const maxPanX = Math.round(Math.max(sw * 0.32, sw * (0.44 * z)));
+        return { maxPanX, maxPanY };
+      },
+      [stageBox.h, stageBox.w]
+    );
+
+    const updateZoomWithPan = useCallback(
+      (nextScale: number, notifyParent: boolean) => {
+        const prevZoom = zoomRef.current;
+        const clamped = Math.max(0.55, Math.min(3.4, Number(nextScale.toFixed(2))));
+        zoomRef.current = clamped;
+        setZoom(clamped);
+        if (clamped <= 1.02) {
+          setPan({ x: 0, y: 0 });
+        } else {
+          const { maxPanX, maxPanY } = getPanLimits(clamped);
+          const scaleRatio = prevZoom > 1.02 ? clamped / prevZoom : 1;
+          setPan((prev) => ({
+            x: Math.max(-maxPanX, Math.min(maxPanX, Math.round(prev.x * scaleRatio))),
+            y: Math.max(-maxPanY, Math.min(maxPanY, Math.round(prev.y * scaleRatio))),
+          }));
+        }
+        if (notifyParent) {
+          onChangeModelScale?.(clamped);
+        }
+      },
+      [getPanLimits, onChangeModelScale]
+    );
 
     // Sync controlled external modelScale smoothly (55% - 340% full head-to-toe inspection)
     useEffect(() => {
       if (typeof modelScale === 'number' && Number.isFinite(modelScale)) {
         const clamped = Math.max(0.55, Math.min(3.4, Number(modelScale.toFixed(2))));
-        setZoom(clamped);
-        if (clamped <= 0.85) {
-          setPan({ x: 0, y: 0 });
-        } else {
-          const { maxPanX, maxPanY } = getPanLimits(clamped);
-          setPan((prev) => ({
-            x: Math.max(-maxPanX, Math.min(maxPanX, prev.x)),
-            y: Math.max(-maxPanY, Math.min(maxPanY, prev.y)),
-          }));
+        if (Math.abs(clamped - zoomRef.current) > 0.004) {
+          updateZoomWithPan(clamped, false);
         }
       }
-    }, [modelScale, getPanLimits]);
+    }, [modelScale, updateZoomWithPan]);
 
     const applyScale2D = useCallback(
       (nextScale: number) => {
-        const clamped = Math.max(0.55, Math.min(3.4, Number(nextScale.toFixed(2))));
-        setZoom(clamped);
-        if (clamped <= 0.85) {
-          setPan({ x: 0, y: 0 });
-        } else {
-          const { maxPanX, maxPanY } = getPanLimits(clamped);
-          setPan((prev) => ({
-            x: Math.max(-maxPanX, Math.min(maxPanX, prev.x)),
-            y: Math.max(-maxPanY, Math.min(maxPanY, prev.y)),
-          }));
-        }
-        onChangeModelScale?.(clamped);
+        updateZoomWithPan(nextScale, true);
       },
-      [onChangeModelScale, getPanLimits]
+      [updateZoomWithPan]
     );
 
     const focusBodyZone = useCallback(
       (zone: 'full' | 'head' | 'torso' | 'feet') => {
         playClick();
-        const sh = stageRef.current?.clientHeight || 640;
+        const sh = stageRef.current?.clientHeight || stageBox.h || 600;
         if (zone === 'full') {
           applyScale2D(1.0);
           setPan({ x: 0, y: 0 });
           return;
         }
-        const targetZoom = zone === 'head' ? 2.25 : zone === 'torso' ? 2.0 : 2.1;
-        applyScale2D(targetZoom);
-        const yOffset =
+        const currentZoom = zoomRef.current;
+        const targetZoom =
+          currentZoom >= 1.55
+            ? currentZoom
+            : zone === 'head'
+              ? 2.25
+              : zone === 'torso'
+                ? 2.0
+                : 2.15;
+        zoomRef.current = targetZoom;
+        setZoom(targetZoom);
+        onChangeModelScale?.(targetZoom);
+        const { maxPanY } = getPanLimits(targetZoom);
+        const rawY =
           zone === 'head'
-            ? Math.round(sh * 0.44)
+            ? Math.round(sh * 0.34 * targetZoom)
             : zone === 'torso'
-              ? Math.round(sh * 0.14)
-              : Math.round(-sh * 0.42);
-        setPan({ x: 0, y: yOffset });
+              ? Math.round(sh * 0.05 * targetZoom)
+              : Math.round(-sh * 0.35 * targetZoom);
+        setPan({ x: 0, y: Math.max(-maxPanY, Math.min(maxPanY, rawY)) });
       },
-      [playClick, applyScale2D]
+      [playClick, applyScale2D, getPanLimits, onChangeModelScale, stageBox.h]
     );
 
     const resizeHandleRef = useRef<{
@@ -914,7 +942,11 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
 
     const handlePointerDown = useCallback(
       (e: React.PointerEvent<HTMLDivElement>) => {
-        if ((e.target as HTMLElement).closest('button')) return;
+        if (
+          (e.target as HTMLElement).closest('button, input, a, label, [data-stage-ui="true"]')
+        ) {
+          return;
+        }
         e.currentTarget.setPointerCapture(e.pointerId);
         activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -1061,32 +1093,38 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       }
     }, []);
 
-    const handleWheel = useCallback(
-      (e: React.WheelEvent<HTMLDivElement>) => {
+    // Attach a native non-passive wheel listener so e.preventDefault() works reliably in
+    // Chromium/Electron/macOS trackpads and vertical/horizontal scrolling smoothly pans the model.
+    useEffect(() => {
+      const el = stageRef.current;
+      if (!el) return;
+      const onNativeWheel = (e: WheelEvent) => {
         e.preventDefault();
-        // When zoomed in, wheel scrolls smoothly head-to-toe (hold Ctrl/Meta to zoom; at 100% wheel zooms directly!)
+        const curZoom = zoomRef.current;
         if (static2DMode) {
-          if (zoom > 1.05 && !e.ctrlKey && !e.metaKey) {
-            const { maxPanY } = getPanLimits(zoom);
+          if (curZoom > 1.02 && !e.ctrlKey && !e.metaKey) {
+            const { maxPanX, maxPanY } = getPanLimits(curZoom);
             setPan((prev) => ({
-              ...prev,
-              y: Math.max(-maxPanY, Math.min(maxPanY, prev.y - e.deltaY * 0.72)),
+              x: Math.max(-maxPanX, Math.min(maxPanX, prev.x - e.deltaX * 0.85)),
+              y: Math.max(-maxPanY, Math.min(maxPanY, prev.y - e.deltaY * 0.85)),
             }));
             return;
           }
-          const delta = e.deltaY > 0 ? -0.1 : 0.1;
-          applyScale2D(zoom + delta);
+          const delta = e.deltaY > 0 ? -0.12 : 0.12;
+          applyScale2D(curZoom + delta);
           return;
         }
         const delta = e.deltaY > 0 ? -0.08 : 0.08;
-        setZoom((prev) => {
-          const next = Math.max(0.85, Math.min(3.4, Number((prev + delta).toFixed(2))));
-          if (next <= 0.95) setPan({ x: 0, y: 0 });
-          return next;
-        });
-      },
-      [static2DMode, zoom, applyScale2D, getPanLimits]
-    );
+        const next = Math.max(0.85, Math.min(3.4, Number((curZoom + delta).toFixed(2))));
+        zoomRef.current = next;
+        setZoom(next);
+        if (next <= 1.02) setPan({ x: 0, y: 0 });
+      };
+      el.addEventListener('wheel', onNativeWheel, { passive: false });
+      return () => {
+        el.removeEventListener('wheel', onNativeWheel);
+      };
+    }, [static2DMode, applyScale2D, getPanLimits]);
 
     const handleDoubleClick = useCallback(() => {
       playClick();
@@ -1216,6 +1254,18 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       Math.abs(modelParallaxX) > 0.25 ||
       Math.abs(modelParallaxY) > 0.25;
 
+    const sliderPanLimits = getPanLimits(Math.max(1.2, zoom));
+    const nudgeVerticalPan = useCallback(
+      (deltaY: number) => {
+        const { maxPanY } = getPanLimits(Math.max(1.2, zoomRef.current));
+        setPan((prev) => ({
+          ...prev,
+          y: Math.max(-maxPanY, Math.min(maxPanY, prev.y + deltaY)),
+        }));
+      },
+      [getPanLimits]
+    );
+
     return (
       <div
         ref={stageRef}
@@ -1224,14 +1274,13 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onPointerLeave={handlePointerLeave}
-        onWheel={handleWheel}
         onDoubleClick={handleDoubleClick}
         className={`group/stage relative w-full h-full min-h-[380px] flex flex-col items-center justify-end overflow-hidden select-none touch-none ${
           static2DMode
             ? isDragging
               ? 'cursor-grabbing'
-              : zoom > 1.04
-                ? 'cursor-move'
+              : zoom > 1.02
+                ? 'cursor-grab'
                 : 'cursor-default'
             : isDragging
               ? 'cursor-grabbing'
@@ -1328,76 +1377,6 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
             ref={stageAssemblyRef}
             className="relative w-full h-full min-h-0 max-w-[540px]"
           >
-            {/* Direct Drag-to-Resize Brass Handle + Quick Head-to-Toe Vertical Navigator */}
-            {static2DMode && !cleanStageMode && (
-              <div
-                onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto absolute top-3 right-2.5 z-30 flex flex-col items-end gap-1.5 select-none"
-              >
-                <button
-                  type="button"
-                  onPointerDown={handleResizeHandleDown}
-                  onPointerMove={handleResizeHandleMove}
-                  onPointerUp={handleResizeHandleUp}
-                  onPointerCancel={handleResizeHandleUp}
-                  title="Arrastra para aumentar el cuerpo del modelo (55% – 340%) · Doble clic para 100%"
-                  aria-label="Arrastra para redimensionar el modelo"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#fff6e6]/94 hover:bg-white border-2 border-[#d19a47] text-[#4b240c] text-[10.5px] font-extrabold shadow-md cursor-nesw-resize"
-                >
-                  <span aria-hidden="true" className="text-xs leading-none">
-                    ⤢
-                  </span>
-                  <span className="font-mono-tab">{Math.round(zoom * 100)}%</span>
-                </button>
-
-                {/* Quick Body Focus Pills (Head -> Torso -> Feet -> Full Body) */}
-                <div className="flex flex-col gap-1 p-1 rounded-2xl bg-[#fff7ea]/90 border border-[#cfa064]/80 shadow-md backdrop-blur-xs">
-                  {(
-                    [
-                      { id: 'full', label: 'Todo' },
-                      { id: 'head', label: 'Rostro' },
-                      { id: 'torso', label: 'Torso' },
-                      { id: 'feet', label: 'Pies' },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => focusBodyZone(item.id)}
-                      title={`Enfocar: ${item.label}`}
-                      className="px-2 py-0.5 rounded-full text-[9.5px] font-bold text-[#52280f] hover:bg-[#f2d6a6] transition-colors cursor-pointer text-center"
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-
-                  {/* Vertical Head-to-Toe Pan Slider (active whenever zoomed or exploring body) */}
-                  <div className="flex flex-col items-center pt-1 pb-0.5 border-t border-[#d8b07b]/55">
-                    <span className="text-[8px] font-bold text-[#7c461f] leading-none">▲</span>
-                    <input
-                      type="range"
-                      min={-getPanLimits(Math.max(1.2, zoom)).maxPanY}
-                      max={getPanLimits(Math.max(1.2, zoom)).maxPanY}
-                      step={4}
-                      value={pan.y}
-                      onChange={(e) => {
-                        const nextY = Number(e.target.value);
-                        setPan((prev) => ({ ...prev, y: nextY }));
-                      }}
-                      aria-label="Desplazar modelo de la cabeza hasta los pies"
-                      title="Desliza para recorrer el modelo desde la cabeza hasta los pies"
-                      style={{
-                        writingMode: 'vertical-lr',
-                        direction: 'rtl',
-                      }}
-                      className="h-24 w-4 accent-[#c78016] cursor-ns-resize my-1"
-                    />
-                    <span className="text-[8px] font-bold text-[#7c461f] leading-none">▼</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
             {/* UNIFIED FIGURE + RUG UNIT: Both rug and model scale together across all poses */}
             <div
               className="relative w-full h-full"
@@ -1487,6 +1466,106 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
             </div>
           </div>
         </div>
+
+        {/* LAYER 4A-HUD: Pinned Viewport Resize Handle + Head-to-Toe Vertical Navigator
+            Lives OUTSIDE the scaled zoom wrapper so it NEVER flies off-screen at 340% zoom. */}
+        {static2DMode && !cleanStageMode && (
+          <div
+            data-stage-ui="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="pointer-events-auto absolute top-3 right-2.5 z-30 flex flex-col items-end gap-1.5 select-none"
+          >
+            <button
+              type="button"
+              onPointerDown={handleResizeHandleDown}
+              onPointerMove={handleResizeHandleMove}
+              onPointerUp={handleResizeHandleUp}
+              onPointerCancel={handleResizeHandleUp}
+              onDoubleClick={() => {
+                playClick();
+                applyScale2D(1.0);
+                setPan({ x: 0, y: 0 });
+              }}
+              title="Arrastra para aumentar el cuerpo del modelo (55% – 340%) · Doble clic para 100%"
+              aria-label="Arrastra para redimensionar el modelo"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#fff6e6]/94 hover:bg-white border-2 border-[#d19a47] text-[#4b240c] text-[10.5px] font-extrabold shadow-md cursor-nesw-resize"
+            >
+              <span aria-hidden="true" className="text-xs leading-none">
+                ⤢
+              </span>
+              <span className="font-mono-tab">{Math.round(zoom * 100)}%</span>
+            </button>
+
+            {/* Quick Body Focus Pills (Head -> Torso -> Feet -> Full Body) + Vertical Elevator */}
+            <div className="flex flex-col gap-1 p-1 rounded-2xl bg-[#fff7ea]/92 border border-[#cfa064]/85 shadow-md backdrop-blur-xs">
+              {(
+                [
+                  { id: 'full', label: 'Todo' },
+                  { id: 'head', label: 'Rostro' },
+                  { id: 'torso', label: 'Torso' },
+                  { id: 'feet', label: 'Pies' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => focusBodyZone(item.id)}
+                  title={`Enfocar: ${item.label}`}
+                  className="px-2 py-0.5 rounded-full text-[9.5px] font-bold text-[#52280f] hover:bg-[#f2d6a6] transition-colors cursor-pointer text-center"
+                >
+                  {item.label}
+                </button>
+              ))}
+
+              {/* Vertical Head-to-Toe Pan Slider + Clickable Up/Down Nudge Buttons */}
+              <div className="flex flex-col items-center pt-1 pb-0.5 border-t border-[#d8b07b]/55">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClick();
+                    nudgeVerticalPan(Math.round((stageBox.h || 560) * 0.24));
+                  }}
+                  title="Mover vista hacia la cabeza (bajar el modelo)"
+                  aria-label="Subir hacia la cabeza"
+                  className="w-5 h-4 rounded flex items-center justify-center text-[9px] font-bold text-[#6c3915] hover:bg-[#f2d6a6] cursor-pointer leading-none"
+                >
+                  ▲
+                </button>
+                <input
+                  type="range"
+                  min={-sliderPanLimits.maxPanY}
+                  max={sliderPanLimits.maxPanY}
+                  step={4}
+                  value={Math.max(-sliderPanLimits.maxPanY, Math.min(sliderPanLimits.maxPanY, pan.y))}
+                  onChange={(e) => {
+                    const nextY = Number(e.target.value);
+                    setPan((prev) => ({ ...prev, y: nextY }));
+                  }}
+                  aria-label="Desplazar modelo de la cabeza hasta los pies"
+                  title="Desliza para recorrer el modelo desde la cabeza hasta los pies"
+                  style={{
+                    writingMode: 'vertical-lr',
+                    direction: 'rtl',
+                  }}
+                  className="h-24 w-4 accent-[#c78016] cursor-ns-resize my-0.5"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClick();
+                    nudgeVerticalPan(-Math.round((stageBox.h || 560) * 0.24));
+                  }}
+                  title="Mover vista hacia los pies (subir el modelo)"
+                  aria-label="Bajar hacia los pies"
+                  className="w-5 h-4 rounded flex items-center justify-center text-[9px] font-bold text-[#6c3915] hover:bg-[#f2d6a6] cursor-pointer leading-none"
+                >
+                  ▼
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* LAYER 4A: Active Garment Chips Top-Left (hidden in Clean Stage Mode) */}
         {!cleanStageMode && (selectedTop || selectedBottom || customPhoto) && (
