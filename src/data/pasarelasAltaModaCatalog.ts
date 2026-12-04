@@ -193,8 +193,8 @@ export const RUNWAY_MODEL_POSES: StaticModelPose2D[] = [
     subtitle: 'Silueta lateral oficial en 2D para estudio de caída',
     badge: 'Perfil',
     framing: 'full',
-    overrideBaseSrc: '/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd4',
-    previewSrc: '/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd4',
+    overrideBaseSrc: '/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd5',
+    previewSrc: '/vestidor/modelo-oficial/perfil-izquierdo.png?v=hd5',
   },
   {
     id: 'perfil-derecho',
@@ -202,8 +202,8 @@ export const RUNWAY_MODEL_POSES: StaticModelPose2D[] = [
     subtitle: 'Silueta lateral contraria en 2D oficial',
     badge: 'Perfil',
     framing: 'full',
-    overrideBaseSrc: '/vestidor/modelo-oficial/perfil-derecho.png?v=hd4',
-    previewSrc: '/vestidor/modelo-oficial/perfil-derecho.png?v=hd4',
+    overrideBaseSrc: '/vestidor/modelo-oficial/perfil-derecho.png?v=hd5',
+    previewSrc: '/vestidor/modelo-oficial/perfil-derecho.png?v=hd5',
   },
   {
     id: 'espalda-editorial',
@@ -211,8 +211,8 @@ export const RUNWAY_MODEL_POSES: StaticModelPose2D[] = [
     subtitle: 'Toma trasera oficial 2D para diseñar espaldas y mangas',
     badge: 'Espalda',
     framing: 'full',
-    overrideBaseSrc: '/vestidor/modelo-oficial/espalda.png?v=hd4',
-    previewSrc: '/vestidor/modelo-oficial/espalda.png?v=hd4',
+    overrideBaseSrc: '/vestidor/modelo-oficial/espalda.png?v=hd5',
+    previewSrc: '/vestidor/modelo-oficial/espalda.png?v=hd5',
   },
 ];
 
