@@ -1,6 +1,6 @@
 import { scoreMp3 } from './scoreFiles';
 import { GuitarScore } from './GuitarScore';
-import { formatGuitarFrequency, GuitarTuner } from './GuitarTuner';
+import { formatGuitarFrequency, GuitarTuner, resolveEffectiveConcertHz } from './GuitarTuner';
 import { GuitarMetronome } from './GuitarMetronome';
 import { CircleOfFifths } from './CircleOfFifths';
 import {
@@ -230,11 +230,12 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
     const context = audioRef.current ??= new AudioContext();
     if (context.state === 'suspended') void context.resume().catch(() => {});
     const start = context.currentTime;
+    const effectiveHz = resolveEffectiveConcertHz(hz);
     if (style) {
       const pattern = buildChordPattern(pitches, style);
       const opts = getPlayOptions();
       pattern.forEach(({ note, delaySec, attack }) =>
-        playGuitarNote(context, hz * 2 ** ((note - 69) / 12), attack, start + delaySec, opts)
+        playGuitarNote(context, effectiveHz * 2 ** ((note - 69) / 12), attack, start + delaySec, opts)
       );
       return;
     }
@@ -243,15 +244,17 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
 
   function scheduleChord(context: BaseAudioContext, pitches: number[], start: number, referenceHz = hz) {
     const opts = getPlayOptions();
+    const effectiveHz = resolveEffectiveConcertHz(referenceHz);
     pitches.forEach((note, index) =>
-      playGuitarNote(context, referenceHz * 2 ** ((note - 69) / 12), .22, start + index * .032, opts)
+      playGuitarNote(context, effectiveHz * 2 ** ((note - 69) / 12), .22, start + index * .032, opts)
     );
   }
 
   function pluck(index: number, attack: number, fret = heldFret(index), touchX?: number) {
     const note = activeMidi[index] + fret;
     const displayedNote = harmonicMode ? note + 12 : note;
-    const frequency = hz * 2 ** ((note - 69) / 12);
+    const effectiveHz = resolveEffectiveConcertHz(hz);
+    const frequency = effectiveHz * 2 ** ((note - 69) / 12);
     setLastPluck({ note: displayedNote, frequency: harmonicMode ? frequency * 2 : frequency, attack });
     setLastTouch({ string: index, fret });
     const x = touchX ?? (fret ? frets[fret - 1].x : (bridgeX + neckJoinX) / 2);

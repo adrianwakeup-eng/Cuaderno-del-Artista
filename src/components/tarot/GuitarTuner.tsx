@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 
 const names = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
 const defaultStrings = [40, 45, 50, 55, 59, 64] as const;
-export const TUNER_FREQUENCIES = [432, 444, 528, 639, 852, 963] as const;
+export const TUNER_FREQUENCIES = [7, 123, 285, 432, 444, 528, 639, 741, 852, 963] as const;
+
+/** Resolves ultra-low harmonic reference frequencies (7 Hz, 123 Hz) to their exact
+ *  audible concert-register octave (7×2⁶ = 448 Hz, 123×2² = 492 Hz) so every string
+ *  and fret plays clearly in pure octave resonance instead of clamping sub-audibly. */
+export function resolveEffectiveConcertHz(hz: number): number {
+  let ref = Math.max(1, hz);
+  while (ref < 240) ref *= 2;
+  return ref;
+}
 const hzFormatter = new Intl.NumberFormat('es', {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
@@ -110,7 +119,8 @@ export function GuitarTuner({ hz, onChange, lastPluck, onString, openStrings = d
   }, [listening]);
 
   const displayedFrequency = listening ? frequency : lastPluck?.frequency ?? null;
-  const exact = listening && frequency ? 69 + 12 * Math.log2(frequency / hz) : null;
+  const effectiveHz = resolveEffectiveConcertHz(hz);
+  const exact = listening && frequency ? 69 + 12 * Math.log2(frequency / effectiveHz) : null;
   const note = listening ? exact === null ? null : Math.round(exact) : lastPluck?.note ?? null;
   const cents = exact === null || note === null ? 0 : Math.round((exact - note) * 100);
   const label = note === null ? '—' : names[((note % 12) + 12) % 12];
@@ -138,7 +148,19 @@ export function GuitarTuner({ hz, onChange, lastPluck, onString, openStrings = d
       </div>
       <div className="tarot-tuner-options" role="group" aria-label="Frecuencia de referencia">
         {TUNER_FREQUENCIES.map((value) => (
-          <button key={value} type="button" aria-pressed={hz === value} onClick={() => onChange(value)}>{value} Hz</button>
+          <button
+            key={value}
+            type="button"
+            aria-pressed={hz === value}
+            title={
+              value < 240
+                ? `${value} Hz (resonancia armónica de octava: La₄ = ${resolveEffectiveConcertHz(value)} Hz)`
+                : `Afinar a ${value} Hz`
+            }
+            onClick={() => onChange(value)}
+          >
+            {value} Hz
+          </button>
         ))}
       </div>
       <div className="tarot-tuner-strings" role="group" aria-label="Cuerdas al aire del afinador">

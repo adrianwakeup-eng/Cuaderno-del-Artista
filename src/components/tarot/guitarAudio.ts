@@ -131,10 +131,10 @@ function getAcousticBus(context: BaseAudioContext): AcousticBus {
   const input = context.createGain();
   input.gain.value = 1;
 
-  // Acoustic guitar & harp wooden body EQ (eliminates metallic harshness)
+  // Acoustic guitar & harp wooden body EQ (eliminates metallic harshness while preserving 285 Hz deep bass)
   const highpass = context.createBiquadFilter();
   highpass.type = 'highpass';
-  highpass.frequency.value = 62;
+  highpass.frequency.value = 38;
   highpass.Q.value = 0.7;
 
   const bodyWarmth = context.createBiquadFilter();
@@ -293,7 +293,7 @@ export function playAcousticGuitarNote(
 
   // Natural 12th-fret harmonic rings one octave higher with pure bell-like singing tone
   const effectiveFreq = harmonic ? frequency * 2 : frequency;
-  const safeFreq = Math.max(55, Math.min(4800, effectiveFreq));
+  const safeFreq = Math.max(32, Math.min(4800, effectiveFreq));
   const rate = context.sampleRate;
 
   const baseDuration =
