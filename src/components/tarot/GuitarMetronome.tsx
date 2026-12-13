@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { pickNeutralMaleSpanishVoice } from '../../utils/textReaderEngine';
 import type { CSSProperties } from 'react';
 
 type Meter = {
@@ -81,8 +82,7 @@ export function GuitarMetronome({ tempo, onTempoChange }: { tempo: number; onTem
 
   useEffect(() => {
     const chooseVoice = () => {
-      const voices = window.speechSynthesis?.getVoices() ?? [];
-      setVoice(voices.find((item) => item.lang.toLowerCase().startsWith('es')) ?? null);
+      setVoice(pickNeutralMaleSpanishVoice().voice);
     };
     chooseVoice();
     window.speechSynthesis?.addEventListener('voiceschanged', chooseVoice);

@@ -39,12 +39,7 @@ export interface TextReaderState {
 
 type Listener = (state: TextReaderState) => void;
 
-type PiperVoiceId =
-  | 'es_MX-claude-high'
-  | 'es_AR-daniela-high'
-  | 'es_ES-sharvard-medium'
-  | 'es_ES-davefx-medium'
-  | 'es_MX-ald-medium';
+type PiperVoiceId = 'es_MX-ald-medium';
 
 interface NeuralVoicePreset {
   voiceURI: string;
@@ -52,54 +47,27 @@ interface NeuralVoicePreset {
   label: string;
   lang: string;
   isMale: boolean;
-  /** Optional official rhasspy/piper-voices relative path for voices not in piper-tts-web's static PATH_MAP */
-  rhasspyRelativePath?: string;
 }
 
-const RHASSPY_PIPER_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0';
+/** Sole default voice across the entire app: warm, calm Latin American male Fortune Teller / Tarot voice */
+const FORTUNE_TELLER_VOICE: NeuralVoicePreset = {
+  voiceURI: 'piper:es_MX-ald-medium',
+  piperId: 'es_MX-ald-medium',
+  label: 'Voz del Tarot',
+  lang: 'es-MX',
+  isMale: true,
+};
 
-const NEURAL_VOICE_PRESETS: NeuralVoicePreset[] = [
-  {
-    voiceURI: 'piper:es_MX-claude-high',
-    piperId: 'es_MX-claude-high',
-    label: 'Voz Latina Neutra (Alta)',
-    lang: 'es-419',
-    isMale: true,
-  },
-  {
-    voiceURI: 'piper:es_AR-daniela-high',
-    piperId: 'es_AR-daniela-high',
-    label: 'Voz Sudamérica · Daniela (Alta)',
-    lang: 'es-AR',
-    isMale: false,
-    rhasspyRelativePath: 'es/es_AR/daniela/high/es_AR-daniela-high.onnx',
-  },
-  {
-    voiceURI: 'piper:es_ES-sharvard-medium',
-    piperId: 'es_ES-sharvard-medium',
-    label: 'Voz Estudio · Clara',
-    lang: 'es-ES',
-    isMale: true,
-  },
-  {
-    voiceURI: 'piper:es_ES-davefx-medium',
-    piperId: 'es_ES-davefx-medium',
-    label: 'Voz Estudio · Dave',
-    lang: 'es-ES',
-    isMale: true,
-  },
-  {
-    voiceURI: 'piper:es_MX-ald-medium',
-    piperId: 'es_MX-ald-medium',
-    label: 'Voz México · Aldo',
-    lang: 'es-MX',
-    isMale: true,
-  },
-];
+const FORTUNE_TELLER_VOICE_OPTION: VoiceOption = {
+  voiceURI: FORTUNE_TELLER_VOICE.voiceURI,
+  label: FORTUNE_TELLER_VOICE.label,
+  lang: FORTUNE_TELLER_VOICE.lang,
+  isMale: true,
+  isNeural: true,
+};
 
-const DEFAULT_NEURAL_URI = NEURAL_VOICE_PRESETS[0].voiceURI;
+const DEFAULT_NEURAL_URI = FORTUNE_TELLER_VOICE.voiceURI;
 const ORT_WASM_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
-const VOICE_PREF_STORAGE_KEY = 'cuaderno_reader_voice_uri_v3';
 
 /** Tier 1: Natural / Studio / Neural adult male Spanish OS voices */
 const NATURAL_MALE_VOICE_NAMES = [
@@ -253,71 +221,47 @@ function classifySpanishVoice(voice: SpeechSynthesisVoice): {
   const isEloquence = LEGACY_ELOQUENCE_NAMES.some((e) => name.includes(e));
 
   if (isNaturalMale) {
-    score += 340;
+    score += 460;
     if (/natural|neural|premium|enhanced|online|siri/i.test(name)) score += 70;
     return { score, isSpanish: true, isMale: true, tier: 'natural-male' };
   }
 
   if (isNaturalFemale) {
-    score += 240;
-    if (/natural|neural|premium|enhanced|online|siri/i.test(name)) score += 60;
+    score += 120;
+    if (/natural|neural|premium|enhanced|online|siri/i.test(name)) score += 30;
     return { score, isSpanish: true, isMale: false, tier: 'natural-os' };
   }
 
   if (isEloquence) {
     const isMaleEloq = name.includes('reed') || name.includes('rocko') || name.includes('eddy');
-    return { score: score + (isMaleEloq ? 40 : 10), isSpanish: true, isMale: isMaleEloq, tier: 'eloquence' };
+    return { score: score + (isMaleEloq ? 220 : 10), isSpanish: true, isMale: isMaleEloq, tier: 'eloquence' };
   }
 
   return { score: score + 80, isSpanish: true, isMale: false, tier: 'other' };
 }
 
-function formatVoiceLabel(voice: SpeechSynthesisVoice): string {
-  const clean = voice.name
-    .replace(/Microsoft\s+/i, '')
-    .replace(/\s+Online\s*\(Natural\)/i, '')
-    .replace(/\s*\(Enhanced\)|\s*\(Premium\)/i, '')
-    .replace(/Spanish \(United States\)/i, 'Latino Neutro')
-    .replace(/Spanish \(Colombia\)/i, 'Colombia')
-    .replace(/Spanish \(Argentina\)/i, 'Argentina')
-    .replace(/Spanish \(Chile\)/i, 'Chile')
-    .replace(/Spanish \(Venezuela\)/i, 'Venezuela')
-    .replace(/Spanish \(Peru\)/i, 'Perú')
-    .replace(/Spanish \(Costa Rica\)/i, 'Costa Rica')
-    .replace(/Spanish \(Mexico\)/i, 'México')
-    .replace(/Spanish \(Spain\)/i, 'España')
-    .trim();
-  return clean || 'Voz del sistema';
-}
-
 function getPreferredPitchForTier(tier: VoiceTier): number {
   switch (tier) {
     case 'natural-male':
-      return 0.96;
+      return 0.95;
     case 'natural-os':
-      return 0.98;
+      return 0.9;
     case 'eloquence':
       return 0.88;
     default:
-      return 0.95;
+      return 0.94;
   }
 }
 
-export function pickNeutralMaleSpanishVoice(preferredURI?: string): {
+export function pickNeutralMaleSpanishVoice(): {
   voice: SpeechSynthesisVoice | null;
   tier: VoiceTier;
   options: VoiceOption[];
 } {
-  const neuralOptions: VoiceOption[] = NEURAL_VOICE_PRESETS.map((p) => ({
-    voiceURI: p.voiceURI,
-    label: p.label,
-    lang: p.lang,
-    isMale: p.isMale,
-    isNeural: true,
-  }));
+  const options: VoiceOption[] = [FORTUNE_TELLER_VOICE_OPTION];
 
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    return { voice: null, tier: 'other', options: neuralOptions };
+    return { voice: null, tier: 'other', options };
   }
 
   const voices = window.speechSynthesis.getVoices();
@@ -325,31 +269,6 @@ export function pickNeutralMaleSpanishVoice(preferredURI?: string): {
     .map((v) => ({ voice: v, ...classifySpanishVoice(v) }))
     .filter((item) => item.isSpanish && item.score > -400)
     .sort((a, b) => b.score - a.score);
-
-  // Deduplicate repeated macOS voice labels while keeping the highest-scored variant
-  const seenLabels = new Set<string>();
-  const osOptions: VoiceOption[] = [];
-  for (const item of ranked) {
-    const label = formatVoiceLabel(item.voice);
-    if (seenLabels.has(label)) continue;
-    seenLabels.add(label);
-    osOptions.push({
-      voiceURI: item.voice.voiceURI,
-      label: `${label} (Sistema)`,
-      lang: item.voice.lang,
-      isMale: item.isMale,
-      isNeural: false,
-    });
-  }
-
-  const options = [...neuralOptions, ...osOptions];
-
-  if (preferredURI && !preferredURI.startsWith('piper:')) {
-    const manual = ranked.find((item) => item.voice.voiceURI === preferredURI);
-    if (manual) {
-      return { voice: manual.voice, tier: manual.tier, options };
-    }
-  }
 
   const best = ranked[0] || null;
   return {
@@ -456,55 +375,6 @@ let activePiperInitPromise: Promise<InstanceType<PiperModule['TtsSession']>> | n
 const neuralAudioBlobCache = new Map<string, Blob>();
 const MAX_NEURAL_CACHE = 40;
 
-async function ensureRhasspyVoiceCachedInOpfs(
-  relativePath: string,
-  onProgress?: (pct: number | null) => void
-): Promise<void> {
-  if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return;
-  const root = await navigator.storage.getDirectory();
-  const dir = await root.getDirectoryHandle('piper', { create: true });
-
-  const ensureFile = async (rel: string, trackProgress: boolean) => {
-    const filename = rel.split('/').at(-1);
-    if (!filename) return;
-    try {
-      const existing = await dir.getFileHandle(filename);
-      const file = await existing.getFile();
-      if (file.size > 0) return;
-    } catch {
-      // not cached yet
-    }
-    const url = `${RHASSPY_PIPER_BASE}/${rel}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${filename}`);
-    const total = Number(res.headers.get('Content-Length') ?? 0);
-    const reader = res.body?.getReader();
-    const chunks: Uint8Array<ArrayBuffer>[] = [];
-    let loaded = 0;
-    if (reader) {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(new Uint8Array(value));
-          loaded += value.length;
-          if (trackProgress && total > 0) {
-            onProgress?.(Math.max(0, Math.min(100, Math.round((loaded * 100) / total))));
-          }
-        }
-      }
-    }
-    const blob = new Blob(chunks, { type: res.headers.get('Content-Type') ?? undefined });
-    const handle = await dir.getFileHandle(filename, { create: true });
-    const writable = await handle.createWritable();
-    await writable.write(blob);
-    await writable.close();
-  };
-
-  await ensureFile(`${relativePath}.json`, false);
-  await ensureFile(relativePath, true);
-}
-
 async function getPiperSession(
   piperId: PiperVoiceId,
   onProgress?: (pct: number | null) => void
@@ -526,13 +396,6 @@ async function getPiperSession(
     const mod = await piperModulePromise;
     // Align onnxruntime-web WASM files with our installed onnxruntime-web@1.21.0
     mod.TtsSession.WASM_LOCATIONS.onnxWasm = ORT_WASM_CDN_BASE;
-    // Register & pre-cache official rhasspy/piper-voices models (e.g. es_AR-daniela-high)
-    const presetMeta = NEURAL_VOICE_PRESETS.find((p) => p.piperId === piperId);
-    if (presetMeta?.rhasspyRelativePath) {
-      (mod.PATH_MAP as Record<string, string>)[piperId] = presetMeta.rhasspyRelativePath;
-      await ensureRhasspyVoiceCachedInOpfs(presetMeta.rhasspyRelativePath, onProgress);
-    }
-    // Clear singleton before creating a session for a different voiceId
     mod.TtsSession._instance = null;
 
     const session = await mod.TtsSession.create({
@@ -603,17 +466,6 @@ class TextReaderEngine {
     const hasAudio = typeof window !== 'undefined' && typeof Audio !== 'undefined';
     const supported = hasSpeech || hasAudio;
 
-    try {
-      const savedUri = typeof window !== 'undefined' ? window.localStorage.getItem(VOICE_PREF_STORAGE_KEY) : null;
-      if (savedUri) {
-        this.preferredVoiceURI = savedUri;
-      }
-    } catch {
-      // ignore storage errors
-    }
-
-    const defaultPreset = this.getActiveNeuralPreset() ?? NEURAL_VOICE_PRESETS[0];
-
     this.state = {
       active: false,
       status: 'idle',
@@ -624,15 +476,9 @@ class TextReaderEngine {
       duration: 0,
       progress: 0,
       charIndex: 0,
-      voiceName: defaultPreset.label,
-      voiceURI: this.preferredVoiceURI,
-      availableVoices: NEURAL_VOICE_PRESETS.map((p) => ({
-        voiceURI: p.voiceURI,
-        label: p.label,
-        lang: p.lang,
-        isMale: p.isMale,
-        isNeural: true,
-      })),
+      voiceName: FORTUNE_TELLER_VOICE.label,
+      voiceURI: DEFAULT_NEURAL_URI,
+      availableVoices: [FORTUNE_TELLER_VOICE_OPTION],
       rate: 1.0,
       supported,
       loadingMessage: null,
@@ -650,35 +496,25 @@ class TextReaderEngine {
     }
   }
 
-  private getActiveNeuralPreset(): NeuralVoicePreset | null {
-    return NEURAL_VOICE_PRESETS.find((p) => p.voiceURI === this.preferredVoiceURI) ?? null;
+  private getActiveNeuralPreset(): NeuralVoicePreset {
+    return FORTUNE_TELLER_VOICE;
   }
 
   private refreshVoice(): void {
-    const picked = pickNeutralMaleSpanishVoice(this.preferredVoiceURI);
+    const picked = pickNeutralMaleSpanishVoice();
     this.selectedVoice = picked.voice;
     this.selectedVoiceTier = picked.tier;
 
-    const neuralPreset = this.getActiveNeuralPreset();
-    const nextName = neuralPreset
-      ? neuralPreset.label
-      : picked.voice
-        ? formatVoiceLabel(picked.voice)
-        : NEURAL_VOICE_PRESETS[0].label;
-    const nextURI = neuralPreset
-      ? neuralPreset.voiceURI
-      : picked.voice?.voiceURI || DEFAULT_NEURAL_URI;
-
     if (
-      this.state.voiceName !== nextName ||
-      this.state.voiceURI !== nextURI ||
-      this.state.availableVoices.length !== picked.options.length
+      this.state.voiceName !== FORTUNE_TELLER_VOICE.label ||
+      this.state.voiceURI !== DEFAULT_NEURAL_URI ||
+      this.state.availableVoices.length !== 1
     ) {
       this.state = {
         ...this.state,
-        voiceName: nextName,
-        voiceURI: nextURI,
-        availableVoices: picked.options,
+        voiceName: FORTUNE_TELLER_VOICE.label,
+        voiceURI: DEFAULT_NEURAL_URI,
+        availableVoices: [FORTUNE_TELLER_VOICE_OPTION],
       };
       this.emit();
     }
@@ -794,17 +630,9 @@ class TextReaderEngine {
     }
   }
 
-  public selectVoiceByURI(uri: string): void {
-    this.preferredVoiceURI = uri;
-    try {
-      window.localStorage.setItem(VOICE_PREF_STORAGE_KEY, uri);
-    } catch {
-      // ignore
-    }
+  public selectVoiceByURI(_uri: string): void {
+    // Locked to the Fortune Teller ("Voz del Tarot") default voice for all text reading
     this.refreshVoice();
-    if (this.state.active && this.state.status === 'playing') {
-      this.speakFromChar(snapToWordStart(this.state.text, this.state.charIndex));
-    }
   }
 
   public playElement(elementId: string, rawText: string): boolean {
@@ -1032,7 +860,7 @@ class TextReaderEngine {
         if (existing) return existing;
         const p = synthesizePiperChunk(preset.piperId, chunks[idx].text, (pct) => {
           if (pct !== null && pct < 100) {
-            setLoading(`Descargando voz latina (${pct}%)…`);
+            setLoading(`Cargando Voz del Tarot (${pct}%)…`);
           }
         });
         inflight.set(idx, p);
