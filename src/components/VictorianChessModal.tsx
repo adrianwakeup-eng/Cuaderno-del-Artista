@@ -11,6 +11,8 @@ import {
   Send,
   Sparkles,
   Undo2,
+  Volume2,
+  VolumeX,
   X,
   Eye,
   FlipVertical2,
@@ -21,6 +23,7 @@ import {
   chooseAiMove,
   computeMaterialDiff,
   createInitialGameState,
+  getAllLegalMoves,
   getHintMove,
   getLegalMovesForSquare,
   PIECE_NAMES_ES,
@@ -31,7 +34,13 @@ import {
   type ChessMove,
   type PieceType,
 } from '../utils/chessEngine';
-import { parseSpanishChessCommand } from '../utils/chessVoiceParser';
+import {
+  getAvailablePieceTypes,
+  getMovesForPieceType,
+  parseSpanishChessAlternatives,
+  parseSpanishChessCommand,
+  type ChessVoiceCommandResult,
+} from '../utils/chessVoiceParser';
 import {
   VictorianChess3DScene,
   type ChessCameraPreset,
@@ -50,6 +59,7 @@ interface BrowserSpeechRecognitionEvent {
     length: number;
     [index: number]: {
       isFinal: boolean;
+      length: number;
       [altIndex: number]: { transcript: string };
     };
   };
@@ -71,10 +81,36 @@ interface BrowserSpeechRecognition {
 
 type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
 
+interface ElectronChessVoiceAPI {
+  startNativeChessVoice?: () => Promise<{ started: boolean; culture?: string; reason?: string }>;
+  stopNativeChessVoice?: () => Promise<{ stopped: boolean }>;
+  onNativeChessVoiceTranscript?: (cb: (transcript: string) => void) => () => void;
+}
+
 const DEFAULT_W = 780;
 const DEFAULT_H = 640;
 const MIN_W = 480;
 const MIN_H = 440;
+
+function speakChessSpanish(text: string) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.lang = 'es-ES';
+    utt.rate = 1.08;
+    utt.pitch = 1.0;
+    const voices = synth.getVoices();
+    const castilian =
+      voices.find((v) => /^es[-_]ES/i.test(v.lang)) ??
+      voices.find((v) => /^es/i.test(v.lang));
+    if (castilian) utt.voice = castilian;
+    synth.speak(utt);
+  } catch {
+    // ignore speech synthesis errors
+  }
+}
 
 export const ChessKnightLogoIcon: React.FC<{ className?: string }> = ({
   className = 'w-3.5 h-3.5',
@@ -109,14 +145,32 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
   const [cameraPreset, setCameraPreset] = useState<ChessCameraPreset>('clasica');
   const [flipped, setFlipped] = useState<boolean>(false);
 
-  // Voice & natural Spanish chess command state
+  // Fluid Spanish voice & guided dictation state
   const [voiceOpen, setVoiceOpen] = useState<boolean>(false);
   const [isListening, setIsListening] = useState<boolean>(false);
+  const [voiceEchoEnabled, setVoiceEchoEnabled] = useState<boolean>(false);
   const [voiceFeedback, setVoiceFeedback] = useState<string>('');
+  const [voiceFeedbackTone, setVoiceFeedbackTone] = useState<'neutral' | 'ok' | 'warn'>('neutral');
   const [voiceLiveTranscript, setVoiceLiveTranscript] = useState<string>('');
   const [manualCommand, setManualCommand] = useState<string>('');
+  const [activePieceFilter, setActivePieceFilter] = useState<PieceType | null>(null);
+  const [disambiguateMoves, setDisambiguateMoves] = useState<ChessMove[] | null>(null);
+  const [hoveredPreviewMove, setHoveredPreviewMove] = useState<ChessMove | null>(null);
+  const [micLevel, setMicLevel] = useState<number>(0);
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const keepListeningRef = useRef<boolean>(false);
+  const nativeVoiceActiveRef = useRef<boolean>(false);
+  const nativeUnsubRef = useRef<(() => void) | null>(null);
+  const interimExecTimerRef = useRef<number | null>(null);
+  const inputDictateTimerRef = useRef<number | null>(null);
+  const lastExecutedRef = useRef<{ sig: string; at: number }>({ sig: '', at: 0 });
+  const micMeterRef = useRef<{
+    stream: MediaStream | null;
+    ctx: AudioContext | null;
+    rafId: number;
+  }>({ stream: null, ctx: null, rafId: 0 });
 
   // Floating window position, free size & fullscreen toggle
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -155,26 +209,184 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
 
   const aiTimerRef = useRef<number | null>(null);
 
-  const legalMovesForSelected = useMemo(() => {
-    if (selectedSquare === null || gameState.turn !== 'w' || gameState.outcome !== 'playing') {
-      return [];
-    }
-    return getLegalMovesForSquare(gameState, selectedSquare);
-  }, [gameState, selectedSquare]);
+  const isPlayerTurn = !aiThinking && gameState.turn === 'w' && gameState.outcome === 'playing';
 
-  // Clear AI timer and speech recognition on unmount
+  const legalMovesForSelected = useMemo(() => {
+    if (selectedSquare === null || !isPlayerTurn) return [];
+    return getLegalMovesForSquare(gameState, selectedSquare);
+  }, [gameState, selectedSquare, isPlayerTurn]);
+
+  const availablePieces = useMemo(
+    () => (isPlayerTurn ? getAvailablePieceTypes(gameState) : []),
+    [gameState, isPlayerTurn]
+  );
+
+  const castlingMoves = useMemo(() => {
+    if (!isPlayerTurn) return [];
+    return getAllLegalMoves(gameState).filter((m) => m.isCastleKingside || m.isCastleQueenside);
+  }, [gameState, isPlayerTurn]);
+
+  // Destinations shown in guided dictation strip when a piece type OR specific square is active
+  const guidedDestinations = useMemo(() => {
+    if (!isPlayerTurn) return [];
+    let moves: ChessMove[] = [];
+    if (selectedSquare !== null) {
+      moves = legalMovesForSelected;
+    } else if (activePieceFilter) {
+      moves = getMovesForPieceType(gameState, activePieceFilter);
+    }
+    // Deduplicate promotion variants for clean UI chips (prefer Queen promotion)
+    const byKey = new Map<string, ChessMove>();
+    for (const m of moves) {
+      const key = `${m.from}-${m.to}`;
+      const existing = byKey.get(key);
+      if (!existing || m.promotion === 'q') byKey.set(key, m);
+    }
+    return Array.from(byKey.values());
+  }, [isPlayerTurn, selectedSquare, legalMovesForSelected, activePieceFilter, gameState]);
+
+  // Live preview parsed directly from what the user is speaking or typing
+  const liveInputText = voiceLiveTranscript || manualCommand;
+  const liveParsedPreview = useMemo<ChessVoiceCommandResult | null>(() => {
+    const trimmed = liveInputText.trim();
+    if (!trimmed || !isPlayerTurn) return null;
+    return parseSpanishChessCommand(trimmed, gameState, {
+      selectedSquare,
+      activePieceFilter,
+      pendingPromotionMoves,
+    });
+  }, [liveInputText, isPlayerTurn, gameState, selectedSquare, activePieceFilter, pendingPromotionMoves]);
+
+  // Highlighted pieces & move preview on the 3D board during dictation
+  const voicePreviewMove = useMemo<ChessMove | null>(() => {
+    if (hoveredPreviewMove) return hoveredPreviewMove;
+    if (liveParsedPreview?.kind === 'move' || liveParsedPreview?.kind === 'promote') {
+      return liveParsedPreview.move;
+    }
+    return null;
+  }, [hoveredPreviewMove, liveParsedPreview]);
+
+  const voiceHighlightSquares = useMemo<number[]>(() => {
+    if (disambiguateMoves && disambiguateMoves.length > 0) {
+      return Array.from(new Set(disambiguateMoves.map((m) => m.from)));
+    }
+    if (liveParsedPreview?.kind === 'select_piece') {
+      return liveParsedPreview.originSquares;
+    }
+    if (liveParsedPreview?.kind === 'select_square') {
+      return [liveParsedPreview.square];
+    }
+    if (liveParsedPreview?.kind === 'disambiguate') {
+      return Array.from(new Set(liveParsedPreview.candidates.map((m) => m.from)));
+    }
+    if (activePieceFilter && isPlayerTurn) {
+      return Array.from(new Set(getMovesForPieceType(gameState, activePieceFilter).map((m) => m.from)));
+    }
+    return [];
+  }, [disambiguateMoves, liveParsedPreview, activePieceFilter, isPlayerTurn, gameState]);
+
+  // Stop microphone audio-level visualizer cleanly
+  const stopMicMeter = useCallback(() => {
+    const meter = micMeterRef.current;
+    if (meter.rafId) {
+      window.cancelAnimationFrame(meter.rafId);
+      meter.rafId = 0;
+    }
+    if (meter.stream) {
+      meter.stream.getTracks().forEach((t) => t.stop());
+      meter.stream = null;
+    }
+    if (meter.ctx) {
+      meter.ctx.close().catch(() => {});
+      meter.ctx = null;
+    }
+    setMicLevel(0);
+  }, []);
+
+  const startMicMeter = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
+    stopMicMeter();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      micMeterRef.current = { stream, ctx, rafId: 0 };
+
+      const tick = () => {
+        if (!micMeterRef.current.stream) return;
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / data.length);
+        setMicLevel(Math.min(1, rms * 6.5));
+        micMeterRef.current.rafId = window.requestAnimationFrame(tick);
+      };
+      micMeterRef.current.rafId = window.requestAnimationFrame(tick);
+    } catch {
+      // Silently skip meter if mic stream unavailable
+    }
+  }, [stopMicMeter]);
+
+  const clearInterimExecTimer = useCallback(() => {
+    if (interimExecTimerRef.current !== null) {
+      window.clearTimeout(interimExecTimerRef.current);
+      interimExecTimerRef.current = null;
+    }
+    if (inputDictateTimerRef.current !== null) {
+      window.clearTimeout(inputDictateTimerRef.current);
+      inputDictateTimerRef.current = null;
+    }
+  }, []);
+
+  const stopVoiceListening = useCallback(() => {
+    keepListeningRef.current = false;
+    clearInterimExecTimer();
+    setIsListening(false);
+    setVoiceLiveTranscript('');
+    stopMicMeter();
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    recognitionRef.current = null;
+
+    if (nativeUnsubRef.current) {
+      nativeUnsubRef.current();
+      nativeUnsubRef.current = null;
+    }
+    if (nativeVoiceActiveRef.current) {
+      nativeVoiceActiveRef.current = false;
+      const api = (window as unknown as { electronAPI?: ElectronChessVoiceAPI }).electronAPI;
+      api?.stopNativeChessVoice?.().catch(() => {});
+    }
+  }, [clearInterimExecTimer, stopMicMeter]);
+
+  // Clear timers & speech recognition on unmount
   useEffect(() => {
     return () => {
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
-      keepListeningRef.current = false;
-      try {
-        recognitionRef.current?.abort();
-      } catch {
-        // ignore
-      }
-      recognitionRef.current = null;
+      stopVoiceListening();
     };
-  }, []);
+  }, [stopVoiceListening]);
+
+  // Auto-focus dictation input when voice bar opens so typing or macOS Dictation (Fn Fn) works immediately
+  useEffect(() => {
+    if (voiceOpen) {
+      const id = window.setTimeout(() => {
+        inputRef.current?.focus();
+      }, 60);
+      return () => window.clearTimeout(id);
+    }
+  }, [voiceOpen]);
 
   // Trigger AI move automatically when it's Black's turn
   useEffect(() => {
@@ -199,6 +411,16 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
         } else {
           audioEngine.playStitchClick();
         }
+        if (voiceEchoEnabled) {
+          const pieceName = PIECE_NAMES_ES[reply.piece.type];
+          const dest = sqToAlgebraic(reply.to).toUpperCase();
+          const checkNote = next.outcome === 'checkmate_black_wins'
+            ? '. Jaque mate.'
+            : next.inCheck
+              ? '. Jaque.'
+              : '';
+          speakChessSpanish(`El programa juega ${pieceName} a ${dest}${checkNote}`);
+        }
       }
       setAiThinking(false);
       aiTimerRef.current = null;
@@ -210,16 +432,28 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
         aiTimerRef.current = null;
       }
     };
-  }, [gameState, difficulty, isOpen]);
+  }, [gameState, difficulty, isOpen, voiceEchoEnabled]);
 
   const executePlayerMove = useCallback(
-    (move: ChessMove) => {
+    (move: ChessMove, speakSummary?: string) => {
+      const moveSig = `${move.from}-${move.to}-${gameState.fullMoveNumber}-${gameState.turn}`;
+      const now = Date.now();
+      if (lastExecutedRef.current.sig === moveSig && now - lastExecutedRef.current.at < 1600) {
+        return;
+      }
+      lastExecutedRef.current = { sig: moveSig, at: now };
+
       setHistory((prev) => [...prev, gameState]);
       const next = applyMove(gameState, move);
       setGameState(next);
       setSelectedSquare(null);
       setHintMove(null);
       setPendingPromotionMoves(null);
+      setActivePieceFilter(null);
+      setDisambiguateMoves(null);
+      setHoveredPreviewMove(null);
+      setVoiceLiveTranscript('');
+      setManualCommand('');
 
       if (next.outcome === 'checkmate_white_wins') {
         audioEngine.playSaveChime();
@@ -228,14 +462,17 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
       } else {
         audioEngine.playStitchClick();
       }
+
+      if (voiceEchoEnabled && speakSummary) {
+        speakChessSpanish(speakSummary);
+      }
     },
-    [gameState]
+    [gameState, voiceEchoEnabled]
   );
 
   const handleSquareClick = useCallback(
     (sq: number) => {
-      if (aiThinking || gameState.turn !== 'w' || gameState.outcome !== 'playing') return;
-      if (pendingPromotionMoves) return;
+      if (!isPlayerTurn || pendingPromotionMoves) return;
 
       if (selectedSquare !== null) {
         const matching = legalMovesForSelected.filter((m) => m.to === sq);
@@ -254,20 +491,26 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
       if (clickedPiece && clickedPiece.color === 'w') {
         if (selectedSquare === sq) {
           setSelectedSquare(null);
+          setActivePieceFilter(null);
+          setDisambiguateMoves(null);
         } else {
           setSelectedSquare(sq);
+          setActivePieceFilter(clickedPiece.type);
+          setDisambiguateMoves(null);
           audioEngine.playStitchClick();
         }
       } else {
         setSelectedSquare(null);
+        setActivePieceFilter(null);
+        setDisambiguateMoves(null);
       }
     },
     [
-      aiThinking,
-      gameState,
+      isPlayerTurn,
       pendingPromotionMoves,
       selectedSquare,
       legalMovesForSelected,
+      gameState,
       executePlayerMove,
     ]
   );
@@ -283,6 +526,9 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
     setSelectedSquare(null);
     setHintMove(null);
     setPendingPromotionMoves(null);
+    setActivePieceFilter(null);
+    setDisambiguateMoves(null);
+    setHoveredPreviewMove(null);
     setAiThinking(false);
   }, []);
 
@@ -299,80 +545,211 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
     setSelectedSquare(null);
     setHintMove(null);
     setPendingPromotionMoves(null);
+    setActivePieceFilter(null);
+    setDisambiguateMoves(null);
+    setHoveredPreviewMove(null);
     setAiThinking(false);
   }, [history]);
 
   const handleHint = useCallback(() => {
-    if (aiThinking || gameState.turn !== 'w' || gameState.outcome !== 'playing') return;
+    if (!isPlayerTurn) return;
     const suggestion = getHintMove(gameState);
     if (suggestion) {
       audioEngine.playYarnPluck(6);
       setHintMove(suggestion);
       setSelectedSquare(suggestion.from);
+      setActivePieceFilter(suggestion.piece.type);
+      setDisambiguateMoves(null);
     }
-  }, [aiThinking, gameState]);
+  }, [isPlayerTurn, gameState]);
 
-  // Process spoken or typed Spanish chess command
-  const processSpanishCommand = useCallback(
-    (transcript: string) => {
-      const trimmed = transcript.trim();
-      if (!trimmed) return;
-      if (aiThinking) {
-        setVoiceFeedback('Espera a que mueva el programa...');
+  const applyParsedCommand = useCallback(
+    (parsed: ChessVoiceCommandResult, rawText: string) => {
+      if (parsed.kind === 'promote') {
+        setVoiceFeedbackTone('ok');
+        setVoiceFeedback(`✓ ${parsed.summary}`);
+        executePlayerMove(parsed.move, parsed.summary);
         return;
       }
-      const parsed = parseSpanishChessCommand(trimmed, gameState);
-      if (!parsed) {
-        setVoiceFeedback(`No entendí «${trimmed}». Ej: «Caballo F3» o «Peón 4 E»`);
-        return;
-      }
+
       if (parsed.kind === 'action') {
+        setVoiceFeedbackTone('ok');
         setVoiceFeedback(`✓ ${parsed.summary}`);
         if (parsed.action === 'undo') handleUndo();
         else if (parsed.action === 'hint') handleHint();
         else if (parsed.action === 'new_game') handleNewGame();
+        else if (parsed.action === 'flip') {
+          audioEngine.playStitchClick();
+          setFlipped((f) => !f);
+        } else if (parsed.action === 'cancel') {
+          setSelectedSquare(null);
+          setActivePieceFilter(null);
+          setDisambiguateMoves(null);
+          setHoveredPreviewMove(null);
+        }
+        setManualCommand('');
+        setVoiceLiveTranscript('');
         return;
       }
+
       if (parsed.kind === 'move') {
-        if (gameState.turn !== 'w' || gameState.outcome !== 'playing') {
-          setVoiceFeedback('No es tu turno en este momento.');
+        if (!isPlayerTurn) {
+          setVoiceFeedbackTone('warn');
+          setVoiceFeedback('Espera tu turno...');
           return;
         }
+        setVoiceFeedbackTone('ok');
         setVoiceFeedback(`✓ ${parsed.summary}`);
-        executePlayerMove(parsed.move);
+        executePlayerMove(parsed.move, parsed.summary);
         return;
       }
-      setVoiceFeedback(parsed.message);
+
+      if (parsed.kind === 'select_piece') {
+        audioEngine.playStitchClick();
+        setActivePieceFilter(parsed.pieceType);
+        setDisambiguateMoves(null);
+        if (parsed.originSquares.length === 1) {
+          setSelectedSquare(parsed.originSquares[0]);
+        } else {
+          setSelectedSquare(null);
+        }
+        setVoiceFeedbackTone('ok');
+        setVoiceFeedback(parsed.summary);
+        setManualCommand('');
+        setVoiceLiveTranscript('');
+        return;
+      }
+
+      if (parsed.kind === 'select_square') {
+        audioEngine.playStitchClick();
+        setSelectedSquare(parsed.square);
+        setActivePieceFilter(gameState.board[parsed.square]?.type ?? null);
+        setDisambiguateMoves(null);
+        setVoiceFeedbackTone('ok');
+        setVoiceFeedback(parsed.summary);
+        setManualCommand('');
+        setVoiceLiveTranscript('');
+        return;
+      }
+
+      if (parsed.kind === 'disambiguate') {
+        audioEngine.playStitchClick();
+        setDisambiguateMoves(parsed.candidates);
+        setSelectedSquare(null);
+        setVoiceFeedbackTone('neutral');
+        setVoiceFeedback(parsed.summary);
+        setManualCommand('');
+        setVoiceLiveTranscript('');
+        return;
+      }
+
+      // Error
+      setVoiceFeedbackTone('warn');
+      setVoiceFeedback(parsed.message || `No entendí «${rawText}».`);
     },
-    [aiThinking, gameState, executePlayerMove, handleUndo, handleHint, handleNewGame]
+    [isPlayerTurn, gameState, executePlayerMove, handleUndo, handleHint, handleNewGame]
   );
 
-  const processCommandRef = useRef(processSpanishCommand);
-  processCommandRef.current = processSpanishCommand;
+  // Process spoken alternatives or typed Spanish command
+  const processAlternatives = useCallback(
+    (alternatives: string[], isFinal: boolean) => {
+      const cleaned = alternatives.map((s) => s.trim()).filter(Boolean);
+      if (cleaned.length === 0) return;
 
-  const stopVoiceListening = useCallback(() => {
-    keepListeningRef.current = false;
-    setIsListening(false);
-    setVoiceLiveTranscript('');
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // ignore
+      if (aiThinking) {
+        if (isFinal) {
+          setVoiceFeedbackTone('neutral');
+          setVoiceFeedback('Espera a que responda el programa...');
+        }
+        return;
+      }
+
+      const resolved = parseSpanishChessAlternatives(cleaned, gameState, {
+        selectedSquare,
+        activePieceFilter,
+        pendingPromotionMoves,
+      });
+
+      if (!resolved) {
+        if (isFinal) {
+          setVoiceFeedbackTone('warn');
+          setVoiceFeedback(`Di pieza y casilla, ej. «Caballo F3», «Peón 4 E» o toca una pieza abajo`);
+        }
+        return;
+      }
+
+      if (isFinal) {
+        clearInterimExecTimer();
+        applyParsedCommand(resolved.result, resolved.transcript);
+        return;
+      }
+
+      // FLUID INTERIM MODE:
+      // 1) If interim speech already matches a high-confidence move or utility action,
+      //    execute smoothly after a short 360ms stability window instead of waiting 2-3s for Web Speech isFinal!
+      if (resolved.result.kind === 'move' && resolved.result.confidence === 'high') {
+        clearInterimExecTimer();
+        setVoiceFeedbackTone('ok');
+        setVoiceFeedback(`Listo: ${resolved.result.summary}…`);
+        const capturedResult = resolved.result;
+        const capturedText = resolved.transcript;
+        interimExecTimerRef.current = window.setTimeout(() => {
+          interimExecTimerRef.current = null;
+          applyParsedCommand(capturedResult, capturedText);
+        }, 360);
+      } else if (resolved.result.kind === 'select_piece') {
+        // Instantly light up the piece & destination pills as soon as the user says "Caballo..."!
+        setActivePieceFilter(resolved.result.pieceType);
+        setVoiceFeedbackTone('neutral');
+        setVoiceFeedback(resolved.result.summary);
+      }
+    },
+    [
+      aiThinking,
+      gameState,
+      selectedSquare,
+      activePieceFilter,
+      pendingPromotionMoves,
+      clearInterimExecTimer,
+      applyParsedCommand,
+    ]
+  );
+
+  const processAlternativesRef = useRef(processAlternatives);
+  processAlternativesRef.current = processAlternatives;
+
+  const startVoiceListening = useCallback(async () => {
+    setVoiceOpen(true);
+    setVoiceFeedbackTone('neutral');
+
+    // Layer 1: Windows 100% offline native SpeechRecognitionEngine via Electron IPC
+    const api = (window as unknown as { electronAPI?: ElectronChessVoiceAPI }).electronAPI;
+    if (api?.startNativeChessVoice && api?.onNativeChessVoiceTranscript) {
+      const nativeRes = await api.startNativeChessVoice().catch(() => ({ started: false }));
+      if (nativeRes.started) {
+        nativeVoiceActiveRef.current = true;
+        setIsListening(true);
+        setVoiceFeedback('Micrófono offline activo · Di «Caballo F3», «Peón 4 E» o solo la pieza');
+        void startMicMeter();
+        nativeUnsubRef.current?.();
+        nativeUnsubRef.current = api.onNativeChessVoiceTranscript((text) => {
+          setVoiceLiveTranscript(text);
+          processAlternativesRef.current([text], true);
+        });
+        return;
+      }
     }
-    recognitionRef.current = null;
-  }, []);
 
-  const startVoiceListening = useCallback(() => {
+    // Layer 2: Browser / Android Web Speech API with multi-alternative & fluid interim execution
     const win = window as unknown as {
       SpeechRecognition?: SpeechRecognitionCtor;
       webkitSpeechRecognition?: SpeechRecognitionCtor;
     };
     const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-    setVoiceOpen(true);
 
     if (!SpeechCtor) {
       setIsListening(false);
-      setVoiceFeedback('Dictado directo disponible abajo: escribe ej. «Caballo F3» o «Peón 4 E»');
+      setVoiceFeedback('Dictado guiado listo · Escribe o toca una pieza y su casilla');
       return;
     }
 
@@ -386,44 +763,56 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
     rec.lang = 'es-ES';
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 3;
+    rec.maxAlternatives = 5;
     recognitionRef.current = rec;
     keepListeningRef.current = true;
 
     rec.onstart = () => {
       setIsListening(true);
-      setVoiceFeedback('Escuchando… Di ej. «Caballo F3», «Peón 4 E» o «Enroque»');
+      setVoiceFeedback('Escuchando… Di «Caballo F3», «Peón 4 E» o primero la pieza');
+      void startMicMeter();
     };
 
     rec.onresult = (event) => {
-      let interim = '';
+      let interimCombined = '';
+      const interimAlts: string[] = [];
+
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
-        const text = res[0]?.transcript?.trim() ?? '';
-        if (!text) continue;
+        const alts: string[] = [];
+        for (let a = 0; a < res.length; a++) {
+          const t = res[a]?.transcript?.trim();
+          if (t) alts.push(t);
+        }
+        if (alts.length === 0) continue;
+
         if (res.isFinal) {
           setVoiceLiveTranscript('');
-          processCommandRef.current(text);
+          processAlternativesRef.current(alts, true);
         } else {
-          interim += (interim ? ' ' : '') + text;
+          interimCombined += (interimCombined ? ' ' : '') + alts[0];
+          interimAlts.push(...alts);
         }
       }
-      if (interim) setVoiceLiveTranscript(interim);
+
+      if (interimCombined) {
+        setVoiceLiveTranscript(interimCombined);
+        processAlternativesRef.current([interimCombined, ...interimAlts], false);
+      }
     };
 
     rec.onerror = (ev) => {
+      if (ev.error === 'no-speech' || ev.error === 'aborted') return;
+      keepListeningRef.current = false;
+      setIsListening(false);
+      stopMicMeter();
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        keepListeningRef.current = false;
-        setIsListening(false);
-        setVoiceFeedback('Micrófono sin permiso · Puedes escribir la jugada aquí (ej. «Caballo F3»)');
+        setVoiceFeedback('Dictado guiado activo · Escribe (o usa dictado del teclado) o toca pieza → casilla');
       } else if (ev.error === 'audio-capture') {
-        keepListeningRef.current = false;
-        setIsListening(false);
-        setVoiceFeedback('Sin micrófono detectado · Escribe tu jugada aquí (ej. «Peón 4 E»)');
-      } else if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
-        keepListeningRef.current = false;
-        setIsListening(false);
-        setVoiceFeedback('Usa el cuadro de comandos: ej. «Caballo F3» o «Peón 4 E»');
+        setVoiceFeedback('Sin micrófono detectado · Usa el dictado rápido por texto o pieza → casilla');
+      } else {
+        // Offline Chromium Electron fallback — friendly, never mentions internet/network!
+        setVoiceFeedback('Dictado rápido listo · Usa dictado del sistema, escribe o toca pieza → casilla');
       }
     };
 
@@ -436,10 +825,12 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
           } catch {
             keepListeningRef.current = false;
             setIsListening(false);
+            stopMicMeter();
           }
-        }, 240);
+        }, 200);
       } else {
         setIsListening(false);
+        stopMicMeter();
       }
     };
 
@@ -448,20 +839,53 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
     } catch {
       keepListeningRef.current = false;
       setIsListening(false);
-      setVoiceFeedback('Usa el cuadro de comandos: ej. «Caballo F3» o «Peón 4 E»');
+      stopMicMeter();
+      setVoiceFeedback('Dictado rápido listo · Escribe tu jugada o toca pieza → casilla');
     }
-  }, []);
+  }, [startMicMeter, stopMicMeter]);
 
-  const handleToggleVoice = () => {
+  const handleToggleVoice = useCallback(() => {
     audioEngine.playToggleChime(!voiceOpen);
     if (voiceOpen) {
       stopVoiceListening();
       setVoiceOpen(false);
       setVoiceFeedback('');
+      setActivePieceFilter(null);
+      setDisambiguateMoves(null);
+      setHoveredPreviewMove(null);
     } else {
-      startVoiceListening();
+      void startVoiceListening();
     }
-  };
+  }, [voiceOpen, stopVoiceListening, startVoiceListening]);
+
+  // Quick keyboard ergonomics: Space opens/focuses dictation, Escape clears selection
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+      const inInput = activeTag === 'input' || activeTag === 'textarea';
+      if (e.key === 'Escape') {
+        if (disambiguateMoves || activePieceFilter || selectedSquare !== null) {
+          setDisambiguateMoves(null);
+          setActivePieceFilter(null);
+          setSelectedSquare(null);
+          setHoveredPreviewMove(null);
+        } else if (voiceOpen) {
+          stopVoiceListening();
+          setVoiceOpen(false);
+        }
+      } else if (e.code === 'Space' && !inInput) {
+        e.preventDefault();
+        if (!voiceOpen) {
+          void startVoiceListening();
+        } else {
+          inputRef.current?.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, disambiguateMoves, activePieceFilter, selectedSquare, voiceOpen, stopVoiceListening, startVoiceListening]);
 
   // Board scale slider control (enlarge or shrink freely at will!)
   const maxAvailW = typeof window !== 'undefined' ? Math.max(MIN_W, window.innerWidth - 24) : 1280;
@@ -708,7 +1132,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
               <button
                 type="button"
                 onClick={handleToggleVoice}
-                title="Comandos de voz en español · Di la pieza y la casilla (ej. «Caballo F3», «Peón 4 E», «Enroque»)"
+                title="Dictado de jugadas por voz o guiado · Di pieza y casilla (ej. «Caballo F3», «Peón 4 E») o pulsa Espacio"
                 className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full border text-[11px] font-extrabold cursor-pointer transition-all ${
                   voiceOpen
                     ? 'bg-gradient-to-b from-[#2f9c66] to-[#1d6e46] border-[#a5f5cc] text-white shadow-[0_0_12px_rgba(72,224,148,0.55)]'
@@ -756,62 +1180,301 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
             </div>
           </div>
 
-          {/* VOICE / NATURAL SPANISH CHESS COMMAND BAR (Opens when clicking Mic icon) */}
+          {/* FLUID GUIDED DICTATION & NATURAL SPANISH VOICE COMMAND PANEL */}
           <AnimatePresence>
             {voiceOpen && (
               <motion.div
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.15 }}
-                className="pointer-events-auto mt-1.5 mx-auto w-full max-w-[560px] flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#1d3427]/86 border border-[#84e8b4]/60 shadow-lg backdrop-blur-md shrink-0"
+                transition={{ duration: 0.16 }}
+                className="pointer-events-auto mt-1.5 mx-auto w-full max-w-[610px] flex flex-col gap-1.5 px-3 py-2 rounded-2xl bg-[#182e22]/84 border border-[#84e8b4]/60 shadow-[0_10px_28px_rgba(8,22,14,0.5)] backdrop-blur-md shrink-0"
               >
-                <button
-                  type="button"
-                  onClick={() => (isListening ? stopVoiceListening() : startVoiceListening())}
-                  title={isListening ? 'Pausar micrófono' : 'Activar micrófono'}
-                  className={`w-7 h-7 rounded-full flex items-center justify-center border shrink-0 cursor-pointer transition-all ${
-                    isListening
-                      ? 'bg-[#2dbd74] border-[#c8ffdf] text-[#082415] animate-pulse'
-                      : 'bg-[#2a4b38] border-[#84e8b4]/50 text-[#d8ffea] hover:bg-[#356148]'
-                  }`}
-                >
-                  {isListening ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-                </button>
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!manualCommand.trim()) return;
-                    processSpanishCommand(manualCommand);
-                    setManualCommand('');
-                  }}
-                  className="flex-1 min-w-[180px] flex items-center gap-1.5"
-                >
-                  <input
-                    type="text"
-                    value={voiceLiveTranscript || manualCommand}
-                    onChange={(e) => {
-                      setVoiceLiveTranscript('');
-                      setManualCommand(e.target.value);
-                    }}
-                    placeholder="Di o escribe: «Caballo F3», «Peón 4 E», «Alfil C4», «Enroque»"
-                    aria-label="Comando de ajedrez por voz o texto"
-                    className="flex-1 h-7 px-2.5 rounded-full bg-black/35 border border-[#8ce6b7]/40 focus:border-[#b7ffd8] text-[11.5px] font-medium text-[#ebfff4] placeholder:text-[#9bdcb9]/80 outline-none"
-                  />
+                {/* Row 1: Mic + Live Wave + Auto-focused Input + Live Preview Badge + Echo Toggle */}
+                <div className="flex items-center gap-2">
                   <button
-                    type="submit"
-                    title="Ejecutar comando"
-                    aria-label="Ejecutar comando de movimiento"
-                    className="h-7 px-2.5 rounded-full bg-gradient-to-b from-[#ffe273] to-[#dc9410] hover:brightness-105 text-[#3a1804] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    type="button"
+                    onClick={() => (isListening ? stopVoiceListening() : void startVoiceListening())}
+                    title={isListening ? 'Pausar micrófono' : 'Escuchar con micrófono'}
+                    className={`relative w-8 h-8 rounded-full flex items-center justify-center border shrink-0 cursor-pointer transition-all ${
+                      isListening
+                        ? 'bg-[#2dbd74] border-[#c8ffdf] text-[#072415] shadow-[0_0_12px_rgba(72,224,148,0.65)]'
+                        : 'bg-[#264734] border-[#84e8b4]/50 text-[#d8ffea] hover:bg-[#315d44]'
+                    }`}
                   >
-                    <Send className="w-3 h-3" />
-                    <span>Mover</span>
+                    {isListening ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                    {isListening && (
+                      <span
+                        className="absolute inset-0 rounded-full border-2 border-[#a8ffd0] pointer-events-none transition-transform duration-75"
+                        style={{ transform: `scale(${1 + micLevel * 0.35})`, opacity: 0.45 + micLevel * 0.55 }}
+                      />
+                    )}
                   </button>
-                </form>
+
+                  {/* Live 4-bar audio equalizer when microphone is listening */}
+                  {isListening && (
+                    <div className="flex items-center gap-0.5 h-5 shrink-0" aria-hidden="true">
+                      {[0.55, 1.0, 0.78, 0.45].map((mult, idx) => (
+                        <span
+                          key={idx}
+                          className="w-0.5 rounded-full bg-[#7ef7ba] transition-all duration-75"
+                          style={{ height: `${Math.max(4, Math.round(4 + micLevel * 16 * mult))}px` }}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const text = (voiceLiveTranscript || manualCommand).trim();
+                      if (!text) return;
+                      processAlternatives([text], true);
+                    }}
+                    className="flex-1 min-w-0 flex items-center gap-1.5"
+                  >
+                    <div className="relative flex-1 min-w-0">
+                      <input
+                        ref={inputRef}
+                        type="text"
+                        value={voiceLiveTranscript || manualCommand}
+                        onChange={(e) => {
+                          const prevVal = manualCommand;
+                          const nextVal = e.target.value;
+                          setVoiceLiveTranscript('');
+                          setManualCommand(nextVal);
+                          if (inputDictateTimerRef.current !== null) {
+                            window.clearTimeout(inputDictateTimerRef.current);
+                            inputDictateTimerRef.current = null;
+                          }
+                          // If OS keyboard dictation (macOS Fn Fn / Win+H / Android voice) inserts a full phrase,
+                          // preview it on the 3D board and execute smoothly without needing Enter.
+                          const insertedChunk = nextVal.length - prevVal.length;
+                          if (insertedChunk >= 4 && isPlayerTurn) {
+                            const preview = parseSpanishChessCommand(nextVal, gameState, {
+                              selectedSquare,
+                              activePieceFilter,
+                              pendingPromotionMoves,
+                            });
+                            if (
+                              preview &&
+                              ((preview.kind === 'move' && preview.confidence === 'high') ||
+                                preview.kind === 'promote' ||
+                                preview.kind === 'action')
+                            ) {
+                              inputDictateTimerRef.current = window.setTimeout(() => {
+                                inputDictateTimerRef.current = null;
+                                applyParsedCommand(preview, nextVal);
+                              }, 460);
+                            }
+                          }
+                        }}
+                        placeholder={
+                          activePieceFilter
+                            ? `Destino para ${PIECE_NAMES_ES[activePieceFilter]}… ej. «F3» o «4 E»`
+                            : 'Dicta o escribe: «Caballo F3», «Peón 4 E», «Enroque»…'
+                        }
+                        aria-label="Dictado de jugada de ajedrez"
+                        className="w-full h-8 pl-3 pr-24 rounded-full bg-black/38 border border-[#8ce6b7]/45 focus:border-[#c6ffe0] text-[12px] font-medium text-[#f2fff8] placeholder:text-[#a2dec0]/75 outline-none transition-colors"
+                      />
+
+                      {/* Live instant parsed move preview pill right inside the input */}
+                      {liveParsedPreview &&
+                        (liveParsedPreview.kind === 'move' || liveParsedPreview.kind === 'promote') && (
+                          <button
+                            type="button"
+                            onClick={() => applyParsedCommand(liveParsedPreview, liveInputText)}
+                            title="Pulsa Enter o clic para ejecutar al instante"
+                            className="absolute right-1 top-1/2 -translate-y-1/2 h-6 px-2 rounded-full bg-[#2bc476] hover:bg-[#35db86] text-[#062213] text-[10px] font-extrabold shadow cursor-pointer transition-colors"
+                          >
+                            ✓ {liveParsedPreview.summary}
+                          </button>
+                        )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      title="Ejecutar jugada (Enter)"
+                      aria-label="Ejecutar jugada"
+                      className="h-8 px-2.5 rounded-full bg-gradient-to-b from-[#ffe273] to-[#dc9410] hover:brightness-105 text-[#3a1804] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 shadow-sm"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>Mover</span>
+                    </button>
+                  </form>
+
+                  {/* Optional spoken confirmation toggle */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playStitchClick();
+                      setVoiceEchoEnabled((v) => !v);
+                    }}
+                    title={
+                      voiceEchoEnabled
+                        ? 'Confirmación hablada activa (anuncia tus jugadas y las del programa)'
+                        : 'Activar confirmación hablada de jugadas'
+                    }
+                    className={`w-7 h-7 rounded-full flex items-center justify-center border shrink-0 cursor-pointer transition-colors ${
+                      voiceEchoEnabled
+                        ? 'bg-[#f4c65a]/90 border-[#fff0b3] text-[#3a1804]'
+                        : 'bg-black/30 border-[#84e8b4]/35 text-[#b6f2d3] hover:text-white'
+                    }`}
+                  >
+                    {voiceEchoEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                {/* Row 2: Intuitive Fluid Guided Strip (Disambiguation -> Destinations -> Piece Chips) */}
+                {isPlayerTurn && (
+                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+                    {disambiguateMoves && disambiguateMoves.length > 0 ? (
+                      <>
+                        <span className="text-[10px] font-bold text-[#ffe59c] shrink-0 mr-0.5">
+                          Elige:
+                        </span>
+                        {disambiguateMoves.map((m) => (
+                          <button
+                            key={`${m.from}-${m.to}`}
+                            type="button"
+                            onMouseEnter={() => setHoveredPreviewMove(m)}
+                            onMouseLeave={() => setHoveredPreviewMove(null)}
+                            onClick={() => executePlayerMove(m, `${PIECE_NAMES_ES[m.piece.type]} a ${sqToAlgebraic(m.to).toUpperCase()}`)}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gradient-to-b from-[#ffe273] to-[#d99114] text-[#3a1804] text-[10.5px] font-extrabold shrink-0 cursor-pointer hover:brightness-110 shadow-xs"
+                          >
+                            <span>{PIECE_UNICODE.w[m.piece.type]}</span>
+                            <span>
+                              {sqToAlgebraic(m.from).toUpperCase()} → {sqToAlgebraic(m.to).toUpperCase()}
+                            </span>
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDisambiguateMoves(null);
+                            setHoveredPreviewMove(null);
+                          }}
+                          title="Cancelar"
+                          className="w-5 h-5 rounded-full bg-black/35 text-[#c7f5dc] hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </>
+                    ) : (activePieceFilter || selectedSquare !== null) && guidedDestinations.length > 0 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSquare(null);
+                            setActivePieceFilter(null);
+                            setHoveredPreviewMove(null);
+                            setVoiceFeedback('');
+                          }}
+                          title="Cambiar pieza"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ffe273] text-[#3a1804] text-[10.5px] font-extrabold shrink-0 cursor-pointer"
+                        >
+                          <span>
+                            {PIECE_UNICODE.w[
+                              activePieceFilter ?? gameState.board[selectedSquare ?? 0]?.type ?? 'p'
+                            ]}
+                          </span>
+                          <span>
+                            {
+                              PIECE_NAMES_ES[
+                                activePieceFilter ?? gameState.board[selectedSquare ?? 0]?.type ?? 'p'
+                              ]
+                            }
+                          </span>
+                          <X className="w-2.5 h-2.5 ml-0.5" />
+                        </button>
+
+                        {guidedDestinations.map((m) => {
+                          const fromLbl = sqToAlgebraic(m.from).toUpperCase();
+                          const toLbl = sqToAlgebraic(m.to).toUpperCase();
+                          const duplicateDest =
+                            guidedDestinations.filter((other) => other.to === m.to).length > 1;
+                          return (
+                            <button
+                              key={`${m.from}-${m.to}`}
+                              type="button"
+                              onMouseEnter={() => setHoveredPreviewMove(m)}
+                              onMouseLeave={() => setHoveredPreviewMove(null)}
+                              onClick={() => {
+                                const summary = `${PIECE_NAMES_ES[m.piece.type]} ${m.captured ? '×' : '→'} ${toLbl}`;
+                                setVoiceFeedbackTone('ok');
+                                setVoiceFeedback(`✓ ${summary}`);
+                                executePlayerMove(m, summary);
+                              }}
+                              className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-extrabold shrink-0 cursor-pointer border transition-all ${
+                                m.captured
+                                  ? 'bg-[#7d1f2a]/90 hover:bg-[#a62938] border-[#ffb3bc]/70 text-[#ffecee]'
+                                  : 'bg-[#264f3a]/90 hover:bg-[#336b4e] border-[#8ce6b7]/55 text-[#eafff4]'
+                              }`}
+                            >
+                              {duplicateDest && <span className="opacity-75 text-[9.5px]">{fromLbl}→</span>}
+                              <span>{m.captured ? `×${toLbl}` : toLbl}</span>
+                            </button>
+                          );
+                        })}
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-[10px] font-bold text-[#a8e8c7]/90 shrink-0 mr-0.5">
+                          Pieza:
+                        </span>
+                        {availablePieces.map((pt) => (
+                          <button
+                            key={pt}
+                            type="button"
+                            onClick={() => {
+                              audioEngine.playStitchClick();
+                              const moves = getMovesForPieceType(gameState, pt);
+                              const origins = Array.from(new Set(moves.map((m) => m.from)));
+                              setActivePieceFilter(pt);
+                              setDisambiguateMoves(null);
+                              setSelectedSquare(origins.length === 1 ? origins[0] : null);
+                              setVoiceFeedbackTone('neutral');
+                              setVoiceFeedback(`${PIECE_NAMES_ES[pt]} seleccionado · Di o toca la casilla destino`);
+                              inputRef.current?.focus();
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/32 hover:bg-[#2a5940] border border-[#8ce6b7]/35 hover:border-[#b7ffd8] text-[#e8fff3] text-[10.5px] font-bold shrink-0 cursor-pointer transition-colors"
+                          >
+                            <span className="text-xs leading-none">{PIECE_UNICODE.w[pt]}</span>
+                            <span>{PIECE_NAMES_ES[pt]}</span>
+                          </button>
+                        ))}
+                        {castlingMoves.map((cm) => (
+                          <button
+                            key={cm.isCastleKingside ? 'oo' : 'ooo'}
+                            type="button"
+                            onMouseEnter={() => setHoveredPreviewMove(cm)}
+                            onMouseLeave={() => setHoveredPreviewMove(null)}
+                            onClick={() => {
+                              const label = cm.isCastleQueenside ? 'Enroque largo' : 'Enroque corto';
+                              setVoiceFeedbackTone('ok');
+                              setVoiceFeedback(`✓ ${label}`);
+                              executePlayerMove(cm, label);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#4a2e10]/90 hover:bg-[#694216] border border-[#f5c85c]/60 text-[#ffebb5] text-[10.5px] font-extrabold shrink-0 cursor-pointer transition-colors"
+                          >
+                            <span>♖ {cm.isCastleQueenside ? 'Enroque largo' : 'Enroque'}</span>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
 
                 {voiceFeedback && (
-                  <p className="w-full text-[10.5px] font-bold text-[#d2ffea] pl-9 -mt-0.5 truncate">
+                  <p
+                    className={`text-[10.5px] font-bold pl-1 truncate ${
+                      voiceFeedbackTone === 'ok'
+                        ? 'text-[#9bffc9]'
+                        : voiceFeedbackTone === 'warn'
+                          ? 'text-[#ffd48a]'
+                          : 'text-[#d2ffea]/90'
+                    }`}
+                  >
                     {voiceFeedback}
                   </p>
                 )}
@@ -826,10 +1489,12 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
               selectedSquare={selectedSquare}
               legalMovesForSelected={legalMovesForSelected}
               hintMove={hintMove}
+              voiceHighlightSquares={voiceHighlightSquares}
+              voicePreviewMove={voicePreviewMove}
               theme={theme}
               cameraPreset={cameraPreset}
               flipped={flipped}
-              interactive={!aiThinking && gameState.turn === 'w' && gameState.outcome === 'playing'}
+              interactive={isPlayerTurn}
               onSquareClick={handleSquareClick}
             />
 
@@ -844,7 +1509,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
                 >
                   <div className="rounded-2xl bg-[#2a1408]/92 backdrop-blur-md border-2 border-[#f7cf6a] p-4 shadow-2xl text-center">
                     <p className="font-display text-sm font-extrabold text-[#ffe9a8] mb-3">
-                      Coronación · Elige tu pieza
+                      Coronación · Elige o dicta tu pieza
                     </p>
                     <div className="flex items-center gap-2">
                       {(['q', 'r', 'b', 'n'] as PieceType[]).map((pt) => {
@@ -854,7 +1519,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
                           <button
                             key={pt}
                             type="button"
-                            onClick={() => executePlayerMove(move)}
+                            onClick={() => executePlayerMove(move, `Coronación a ${PIECE_NAMES_ES[pt]}`)}
                             className="flex flex-col items-center gap-1 px-3.5 py-2 rounded-xl bg-gradient-to-b from-[#ffe273] to-[#d99214] hover:brightness-110 border border-[#fff2b8] text-[#3a1804] font-extrabold shadow-md cursor-pointer transition-transform hover:scale-105"
                           >
                             <span className="text-2xl leading-none">{PIECE_UNICODE.w[pt]}</span>
@@ -930,7 +1595,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
               <button
                 type="button"
                 onClick={handleHint}
-                disabled={aiThinking || gameState.turn !== 'w' || gameState.outcome !== 'playing'}
+                disabled={!isPlayerTurn}
                 title="Mostrar una jugada sugerida"
                 className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-[#224733]/90 hover:bg-[#2b5b41] border border-[#8ce0b3]/45 text-[#dcffec] text-[10.5px] font-bold cursor-pointer transition-colors disabled:opacity-45"
               >
@@ -994,7 +1659,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
                 }}
                 title="Girar tablero 180°"
                 aria-label="Girar tablero"
-                className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-[#3a1f0f]/90 hover:bg-[#522d16] border border-[#d6a352]/45 text-[#fae5be] text-[10px] font-bold cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-[#3a1f0f]/90 hover:bg-[#522d16] border border-[#d6a352]/45 text-[#fae5be] text-[10.5px] font-bold cursor-pointer transition-colors"
               >
                 <FlipVertical2 className="w-3 h-3" />
               </button>

@@ -17,6 +17,8 @@ interface VictorianChess3DSceneProps {
   selectedSquare: number | null;
   legalMovesForSelected: ChessMove[];
   hintMove: ChessMove | null;
+  voiceHighlightSquares?: number[];
+  voicePreviewMove?: ChessMove | null;
   theme: ChessVisualTheme;
   cameraPreset: ChessCameraPreset;
   flipped: boolean;
@@ -427,19 +429,23 @@ function createMarbleOrWoodTexture(
 
 function createCoordinateTexture(label: string, theme: ChessVisualTheme): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
+  canvas.width = 96;
+  canvas.height = 96;
   const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, 64, 64);
-  ctx.font = 'bold 34px Georgia, serif';
+  ctx.clearRect(0, 0, 96, 96);
+  ctx.font = 'bold 54px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = theme === 'gold' ? '#fff3c4' : '#f2d399';
-  ctx.shadowColor = 'rgba(25, 10, 2, 0.75)';
-  ctx.shadowBlur = 4;
-  ctx.fillText(label, 32, 34);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(26, 10, 2, 0.85)';
+  ctx.strokeText(label, 48, 50);
+  ctx.fillStyle = theme === 'gold' ? '#fff6cf' : '#f8dfa8';
+  ctx.shadowColor = 'rgba(25, 10, 2, 0.8)';
+  ctx.shadowBlur = 5;
+  ctx.fillText(label, 48, 50);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -861,6 +867,8 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
   selectedSquare,
   legalMovesForSelected,
   hintMove,
+  voiceHighlightSquares,
+  voicePreviewMove,
   theme,
   cameraPreset,
   flipped,
@@ -1536,22 +1544,34 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       mat.map?.dispose();
       mat.dispose();
     }
-    const labelGeo = new THREE.PlaneGeometry(0.36, 0.36);
+    const labelGeo = new THREE.PlaneGeometry(0.44, 0.44);
     const files = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
     for (let i = 0; i < 8; i++) {
       const fTex = createCoordinateTexture(files[i], theme);
       const fMat = new THREE.MeshBasicMaterial({ map: fTex, transparent: true, depthWrite: false });
       const fSouth = new THREE.Mesh(labelGeo.clone(), fMat);
       fSouth.rotation.x = -Math.PI / 2;
-      fSouth.position.set((i - 3.5) * SQ_SIZE, -0.04, 4.38);
+      fSouth.position.set((i - 3.5) * SQ_SIZE, -0.036, 4.38);
       coordGroup.add(fSouth);
+
+      const fNorth = new THREE.Mesh(labelGeo.clone(), fMat.clone());
+      fNorth.rotation.x = -Math.PI / 2;
+      fNorth.rotation.z = Math.PI;
+      fNorth.position.set((i - 3.5) * SQ_SIZE, -0.036, -4.38);
+      coordGroup.add(fNorth);
 
       const rTex = createCoordinateTexture(String(8 - i), theme);
       const rMat = new THREE.MeshBasicMaterial({ map: rTex, transparent: true, depthWrite: false });
       const rWest = new THREE.Mesh(labelGeo.clone(), rMat);
       rWest.rotation.x = -Math.PI / 2;
-      rWest.position.set(-4.38, -0.04, (i - 3.5) * SQ_SIZE);
+      rWest.position.set(-4.38, -0.036, (i - 3.5) * SQ_SIZE);
       coordGroup.add(rWest);
+
+      const rEast = new THREE.Mesh(labelGeo.clone(), rMat.clone());
+      rEast.rotation.x = -Math.PI / 2;
+      rEast.rotation.z = Math.PI;
+      rEast.position.set(4.38, -0.036, (i - 3.5) * SQ_SIZE);
+      coordGroup.add(rEast);
     }
     labelGeo.dispose();
   }, [theme]);
@@ -1706,6 +1726,36 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       addSquareOverlay(hintMove.to, { tex: textures.ringHint, opacity: 1.0, size: 1.0, y: 0.015, pulse: true });
     }
 
+    if (voicePreviewMove) {
+      addSquareOverlay(voicePreviewMove.from, {
+        tex: textures.ringGold,
+        opacity: 0.96,
+        size: 0.98,
+        y: 0.016,
+        pulse: true,
+      });
+      addSquareOverlay(voicePreviewMove.to, {
+        tex: voicePreviewMove.captured ? textures.ringCapture : textures.ringHint,
+        opacity: 1.0,
+        size: 1.04,
+        y: 0.018,
+        pulse: true,
+      });
+    }
+
+    if (voiceHighlightSquares && voiceHighlightSquares.length > 0) {
+      for (const vsq of voiceHighlightSquares) {
+        if (vsq === selectedSquare) continue;
+        addSquareOverlay(vsq, {
+          tex: textures.ringHint,
+          opacity: 0.9,
+          size: 0.96,
+          y: 0.015,
+          pulse: true,
+        });
+      }
+    }
+
     if (selectedSquare !== null) {
       addSquareOverlay(selectedSquare, { tex: textures.ringGold, opacity: 1.0, size: 0.98, y: 0.016, pulse: true });
     }
@@ -1736,7 +1786,7 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
         addSquareOverlay(kingSq, { tex: textures.ringCheck, opacity: 1.0, size: 1.06, y: 0.018, pulse: true });
       }
     }
-  }, [gameState, selectedSquare, legalMovesForSelected, hintMove]);
+  }, [gameState, selectedSquare, legalMovesForSelected, hintMove, voiceHighlightSquares, voicePreviewMove]);
 
   return (
     <div

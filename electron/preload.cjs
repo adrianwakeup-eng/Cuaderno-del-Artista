@@ -11,6 +11,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   decodeAudioToWav: (bytes, fileName) => ipcRenderer.invoke('audio:decode-to-wav', { bytes, fileName }),
   saveBinaryFile: (bytes, defaultName, options) =>
     ipcRenderer.invoke('file:save-binary', { bytes, defaultName, ...(options || {}) }),
+  startNativeChessVoice: () => ipcRenderer.invoke('chess-voice:start'),
+  stopNativeChessVoice: () => ipcRenderer.invoke('chess-voice:stop'),
+  onNativeChessVoiceTranscript: (callback) => {
+    const handler = (_event, transcript) => callback(String(transcript || ''));
+    ipcRenderer.on('chess-voice:transcript', handler);
+    return () => ipcRenderer.removeListener('chess-voice:transcript', handler);
+  },
   onMaximizedChange: (callback) => {
     const handler = (_event, maximized) => callback(Boolean(maximized));
     ipcRenderer.on('window:maximized-change', handler);

@@ -1,5 +1,5 @@
-const { app, BrowserWindow, dialog, ipcMain, protocol, shell } = require('electron');
-const { execFile } = require('child_process');
+const { app, BrowserWindow, dialog, ipcMain, protocol, session, shell } = require('electron');
+const { execFile, spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -428,9 +428,151 @@ ipcMain.handle('audio:decode-to-wav', async (_event, payload) => {
   }
 });
 
+// Windows 100% offline native chess voice recognizer (System.Speech.Recognition)
+let nativeChessVoiceProc = null;
+
+function stopNativeChessVoice() {
+  if (nativeChessVoiceProc) {
+    try {
+      nativeChessVoiceProc.kill();
+    } catch {
+      // ignore
+    }
+    nativeChessVoiceProc = null;
+  }
+}
+
+ipcMain.handle('chess-voice:start', async () => {
+  if (process.platform !== 'win32') {
+    return { started: false, reason: 'unsupported-platform' };
+  }
+  stopNativeChessVoice();
+
+  const psLines = [
+    '$OutputEncoding = [System.Text.Encoding]::UTF8',
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    'Add-Type -AssemblyName System.Speech',
+    '$recognizers = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()',
+    'if (-not $recognizers -or $recognizers.Count -eq 0) { Write-Output "ERR:NO_RECOGNIZER"; exit 1 }',
+    '$esRec = $recognizers | Where-Object { $_.Culture.Name -like "es*" } | Select-Object -First 1',
+    '$chosen = if ($esRec) { $esRec } else { $recognizers[0] }',
+    '$engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine($chosen)',
+    '$pieces = New-Object System.Speech.Recognition.Choices @("peon","caballo","alfil","torre","dama","reina","rey")',
+    '$files = New-Object System.Speech.Recognition.Choices @("a","b","c","d","e","f","g","h","alfa","be","ce","de","efe","ge","hache")',
+    '$ranks = New-Object System.Speech.Recognition.Choices @("uno","dos","tres","cuatro","cinco","seis","siete","ocho","1","2","3","4","5","6","7","8")',
+    '$preps = New-Object System.Speech.Recognition.Choices @("a","en","por","hacia")',
+    '$actions = New-Object System.Speech.Recognition.Choices @("enroque","enroque corto","enroque largo","deshacer","pista","nueva partida","girar tablero","cancelar","come","captura")',
+    // Build grammar choices: piece + square (both orders), square only (both orders), piece only, actions
+    '$sqLR = New-Object System.Speech.Recognition.GrammarBuilder; $sqLR.Append($files); $sqLR.Append($ranks)',
+    '$sqRL = New-Object System.Speech.Recognition.GrammarBuilder; $sqRL.Append($ranks); $sqRL.Append($files)',
+    '$sqAny = New-Object System.Speech.Recognition.Choices @($sqLR, $sqRL)',
+    '$move1 = New-Object System.Speech.Recognition.GrammarBuilder; $move1.Append($pieces); $move1.Append($sqAny)',
+    '$move2 = New-Object System.Speech.Recognition.GrammarBuilder; $move2.Append($pieces); $move2.Append($preps); $move2.Append($sqAny)',
+    '$move3 = New-Object System.Speech.Recognition.GrammarBuilder; $move3.Append($sqAny); $move3.Append($preps); $move3.Append($sqAny)',
+    '$move4 = New-Object System.Speech.Recognition.GrammarBuilder; $move4.Append($sqAny)',
+    '$move5 = New-Object System.Speech.Recognition.GrammarBuilder; $move5.Append($pieces)',
+    '$move6 = New-Object System.Speech.Recognition.GrammarBuilder; $move6.Append($actions)',
+    '$root = New-Object System.Speech.Recognition.Choices @($move1, $move2, $move3, $move4, $move5, $move6)',
+    '$gb = New-Object System.Speech.Recognition.GrammarBuilder($root)',
+    '$gb.Culture = $chosen.Culture',
+    '$grammar = New-Object System.Speech.Recognition.Grammar($gb)',
+    '$engine.LoadGrammar($grammar)',
+    '$engine.SetInputToDefaultAudioDevice()',
+    'Write-Output ("READY:" + $chosen.Culture.Name)',
+    'while ($true) {',
+    '  $res = $engine.Recognize([TimeSpan]::FromSeconds(10))',
+    '  if ($res -and $res.Confidence -ge 0.42) {',
+    '    Write-Output ("TXT:" + $res.Text)',
+    '  }',
+    '}',
+  ];
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psLines.join('\n')],
+      { windowsHide: true }
+    );
+    nativeChessVoiceProc = child;
+
+    const finish = (payload) => {
+      if (!settled) {
+        settled = true;
+        resolve(payload);
+      }
+    };
+
+    const readyTimer = setTimeout(() => {
+      if (!settled) {
+        stopNativeChessVoice();
+        finish({ started: false, reason: 'timeout' });
+      }
+    }, 3500);
+
+    let lineBuf = '';
+    child.stdout.on('data', (chunk) => {
+      lineBuf += chunk.toString('utf8');
+      const lines = lineBuf.split(/\r?\n/);
+      lineBuf = lines.pop() || '';
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (line.startsWith('READY:')) {
+          clearTimeout(readyTimer);
+          finish({ started: true, culture: line.slice(6) });
+        } else if (line.startsWith('TXT:')) {
+          const text = line.slice(4).trim();
+          if (text && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('chess-voice:transcript', text);
+          }
+        } else if (line.startsWith('ERR:')) {
+          clearTimeout(readyTimer);
+          stopNativeChessVoice();
+          finish({ started: false, reason: line.slice(4) });
+        }
+      }
+    });
+
+    child.on('error', () => {
+      clearTimeout(readyTimer);
+      stopNativeChessVoice();
+      finish({ started: false, reason: 'spawn-error' });
+    });
+
+    child.on('exit', () => {
+      clearTimeout(readyTimer);
+      if (nativeChessVoiceProc === child) nativeChessVoiceProc = null;
+      finish({ started: false, reason: 'exited' });
+    });
+  });
+});
+
+ipcMain.handle('chess-voice:stop', () => {
+  stopNativeChessVoice();
+  return { stopped: true };
+});
+
 app.setAppUserModelId('com.cuadernodelartista.crochet');
 
 app.whenReady().then(() => {
+  // Automatically allow microphone/audioCapture for our offline local app origin
+  try {
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+      const url = webContents?.getURL?.() || '';
+      const isAppOrigin =
+        url.startsWith(`${APP_SCHEME}://`) ||
+        url.startsWith('http://localhost:') ||
+        url.startsWith('http://127.0.0.1:');
+      if (isAppOrigin && (permission === 'media' || permission === 'audioCapture' || permission === 'speech-recognition')) {
+        callback(true);
+        return;
+      }
+      callback(false);
+    });
+  } catch {
+    // ignore if session unavailable
+  }
+
   registerAppProtocol();
   void createWindow();
   app.on('activate', () => {
@@ -438,6 +580,11 @@ app.whenReady().then(() => {
   });
 });
 
+app.on('before-quit', () => {
+  stopNativeChessVoice();
+});
+
 app.on('window-all-closed', () => {
+  stopNativeChessVoice();
   if (process.platform !== 'darwin') app.quit();
 });
