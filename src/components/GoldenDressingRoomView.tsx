@@ -13,7 +13,6 @@ import {
   Pin,
   RotateCcw,
   Shirt,
-  Shuffle,
   User,
   X,
 } from 'lucide-react';
@@ -821,18 +820,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     [categoryDesigns, catalogDesigns, selectedTopId, selectedBottomId, handleWearGarment, onNotify]
   );
 
-  // Smart 1-click stylist: tries on a fresh curated look from the active collection
-  const handleSurpriseOutfit = useCallback(() => {
-    const pool = categoryDesigns.length > 0 ? categoryDesigns : catalogDesigns;
-    if (pool.length === 0) return;
-    const activeId = selectedTopId ?? selectedBottomId;
-    const candidates = pool.length > 1 ? pool.filter((g) => g.id !== activeId) : pool;
-    const pick = candidates[Math.floor(Math.random() * candidates.length)];
-    if (!pick) return;
-    handleWearGarment(pick, true);
-    onNotify(`Look sugerido: ${pick.name}`);
-  }, [categoryDesigns, catalogDesigns, selectedTopId, selectedBottomId, handleWearGarment, onNotify]);
-
   // Keyboard ArrowLeft / ArrowRight runway outfit switching (disabled when typing or in modals)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1338,18 +1325,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                 </AnimatePresence>
               </div>
 
-              {/* 3. Smart 1-Click Stylist ("Sorpréndeme") */}
-              <button
-                type="button"
-                onClick={handleSurpriseOutfit}
-                title="Probar una prenda aleatoria de la colección actual"
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-[#fff7ea]/95 hover:bg-white border border-[#cfa16a] text-[#4f260e] text-xs font-bold shadow-sm cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98]"
-              >
-                <Shuffle className="w-3.5 h-3.5 text-[#b56a12]" />
-                <span>Sorpréndeme</span>
-              </button>
-
-              {/* 4. Primary Gold Action: Copy Transparent PNG */}
+              {/* 3. Primary Gold Action: Copy Transparent PNG */}
               <button
                 type="button"
                 disabled={copyingTransparent}
@@ -1375,19 +1351,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                 </span>
               </button>
 
-              {/* 5. Secondary Save 2K Button */}
-              <button
-                type="button"
-                disabled={copyingTransparent}
-                onClick={() => void handleDownloadTransparentModelWithRug()}
-                title="Guardar imagen PNG 2K transparente (solo modelo y alfombra)"
-                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#fff7ea]/95 hover:bg-white border border-[#cfa16a] text-[#4f260e] text-xs font-bold shadow-sm cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Guardar 2K</span>
-              </button>
-
-              {/* 6. Contextual Actions when Wearing a Garment */}
+              {/* 4. Contextual Actions when Wearing a Garment */}
               {(selectedTop || selectedBottom) && (
                 <>
                   <button
