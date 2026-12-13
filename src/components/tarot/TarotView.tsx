@@ -1,6 +1,6 @@
 import { TarotGuitar, playGuitarNote } from './TarotGuitar';
-import React, { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, MoonStar, Sparkles, Volume2, Pause } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, MoonStar, Sparkles, Volume2, Pause, X } from 'lucide-react';
 import roomWings from './habitacion-laterales.webp';
 import readerHands from './lector-manos.webp';
 import readerMotion from './lector-bucle.mp4';
@@ -169,21 +169,29 @@ function TarotReading({ date, familyId, sign, onBack }: {
     return () => preference.removeEventListener('change', update);
   }, []);
   const narrationRef = useRef<HTMLAudioElement | null>(null);
-  const detailRef = useRef<HTMLDialogElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const tableCards = useRef<(HTMLSpanElement | null)[]>([]);
   const cardGesture = useRef<{ id: number; x: number; y: number } | null>(null);
   const flightRef = useRef<Animation | null>(null);
   const closingRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
   const pressedOutsideRef = useRef(false);
+  const [detailVisible, setDetailVisible] = useState(false);
+  const [detailReturning, setDetailReturning] = useState(false);
   const activeCard = selectedIndex === null ? null : cards[selectedIndex];
 
-  const stopNarration = () => {
+  const stopNarration = useCallback(() => {
     const audio = narrationRef.current;
     narrationRef.current = null;
-    audio?.pause();
+    if (audio) {
+      audio.onplaying = null;
+      audio.onpause = null;
+      audio.onended = null;
+      audio.pause();
+    }
     setNarrating(false);
-  };
+  }, []);
 
   const readCard = (index: number, resume = false) => {
     if (resume && narrationRef.current && !narrationRef.current.paused) {
@@ -214,6 +222,8 @@ function TarotReading({ date, familyId, sign, onBack }: {
   const openCard = (index: number) => {
     if (closingRef.current || selectedIndex !== null) return;
     setRevealed((current) => current.includes(index) ? current : [...current, index]);
+    setDetailReturning(false);
+    setDetailVisible(false);
     setSelectedIndex(index);
     setBurstCard(index);
     setLightBurst((value) => value + 1);
@@ -230,66 +240,126 @@ function TarotReading({ date, familyId, sign, onBack }: {
     return `translate3d(${x}px,${y}px,0) perspective(850px) rotateX(65deg) rotateZ(${angle}deg) scale(${from.width / to.width})`;
   };
 
+  const finalizeClose = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    flightRef.current?.cancel();
+    flightRef.current = null;
+    stopNarration();
+    closingRef.current = false;
+    pressedOutsideRef.current = false;
+    setDetailReturning(false);
+    setDetailVisible(false);
+    setAudioMessage('');
+    setSelectedIndex(null);
+  }, [stopNarration]);
+
   useLayoutEffect(() => {
-    const dialog = detailRef.current;
     const preview = previewRef.current;
-    if (selectedIndex === null || !dialog || !preview) return;
-    if (!dialog.open) dialog.showModal();
+    if (selectedIndex === null || !preview) return;
+    closingRef.current = false;
     const tableTransform = getTableTransform(selectedIndex);
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!tableTransform || reduceMotion) {
-      dialog.dataset.visible = 'true';
+      setDetailVisible(true);
       return;
     }
     const fadeFrame = requestAnimationFrame(() => {
-      if (!closingRef.current) dialog.dataset.visible = 'true';
+      if (!closingRef.current) setDetailVisible(true);
     });
-    flightRef.current = preview.animate([
-      { transform: tableTransform },
-      { transform: CARD_READING_TRANSFORM },
-    ], { duration: 560, easing: CARD_FLIGHT_EASING });
+    const fallbackTimer = window.setTimeout(() => {
+      if (!closingRef.current) setDetailVisible(true);
+    }, 120);
+    try {
+      flightRef.current = preview.animate([
+        { transform: tableTransform },
+        { transform: CARD_READING_TRANSFORM },
+      ], { duration: 520, easing: CARD_FLIGHT_EASING });
+    } catch {
+      flightRef.current = null;
+    }
     return () => {
       cancelAnimationFrame(fadeFrame);
+      window.clearTimeout(fallbackTimer);
       flightRef.current?.cancel();
       flightRef.current = null;
     };
   }, [selectedIndex]);
 
-  const returnToTable = () => {
-    const dialog = detailRef.current;
-    const preview = previewRef.current;
-    if (!dialog?.open || !preview || selectedIndex === null || closingRef.current) return;
+  const returnToTable = useCallback(() => {
+    if (selectedIndex === null) return;
+    // If already mid-close and user clicks again, immediately complete close (never deadlock!)
+    if (closingRef.current) {
+      finalizeClose();
+      return;
+    }
     stopNarration();
+    const preview = previewRef.current;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion) {
-      dialog.close();
+    if (reduceMotion || !preview) {
+      finalizeClose();
       return;
     }
 
     closingRef.current = true;
-    dialog.dataset.returning = 'true';
-    delete dialog.dataset.visible;
+    setDetailReturning(true);
+    setDetailVisible(false);
+
+    // Guaranteed safety timeout so close can NEVER hang even if WAAPI animation stalls/cancels
+    closeTimerRef.current = window.setTimeout(() => {
+      finalizeClose();
+    }, 520);
+
     const openingFlight = flightRef.current;
     if (openingFlight?.playState === 'running') {
-      openingFlight.reverse();
-      openingFlight.finished.then(() => dialog.close(), () => {});
-      return;
+      try {
+        openingFlight.reverse();
+        openingFlight.finished.then(finalizeClose, finalizeClose);
+        return;
+      } catch {
+        finalizeClose();
+        return;
+      }
     }
 
     openingFlight?.cancel();
     const tableTransform = getTableTransform(selectedIndex);
     if (!tableTransform) {
-      dialog.close();
+      finalizeClose();
       return;
     }
 
-    const flight = preview.animate([
-      { transform: CARD_READING_TRANSFORM },
-      { transform: tableTransform },
-    ], { duration: 460, easing: CARD_FLIGHT_EASING, fill: 'forwards' });
-    flightRef.current = flight;
-    flight.finished.then(() => dialog.close(), () => {});
-  };
+    try {
+      const flight = preview.animate([
+        { transform: CARD_READING_TRANSFORM },
+        { transform: tableTransform },
+      ], { duration: 420, easing: CARD_FLIGHT_EASING, fill: 'forwards' });
+      flightRef.current = flight;
+      flight.finished.then(finalizeClose, finalizeClose);
+    } catch {
+      finalizeClose();
+    }
+  }, [selectedIndex, finalizeClose, stopNarration]);
+
+  // Intercept Escape key when a card reading is open so it closes ONLY the card reading (not the whole Tarot dialog)
+  useEffect(() => {
+    if (selectedIndex === null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        returnToTable();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [selectedIndex, returnToTable]);
+
+  useEffect(() => () => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+  }, []);
 
   function enterGuitar() {
     if (guitarEntering || guitarOpen) return;
@@ -412,10 +482,30 @@ function TarotReading({ date, familyId, sign, onBack }: {
                       if (!event.isPrimary || event.button !== 0) return;
                       setHoveredCard(index);
                       cardGesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-                      event.currentTarget.setPointerCapture(event.pointerId);
+                      try {
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                      } catch {
+                        // Ignore pointer capture errors on virtual pointers
+                      }
                     }}
-                    onPointerCancel={() => { cardGesture.current = null; }}
+                    onPointerCancel={(event) => {
+                      cardGesture.current = null;
+                      try {
+                        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                          event.currentTarget.releasePointerCapture(event.pointerId);
+                        }
+                      } catch {
+                        // ignore
+                      }
+                    }}
                     onPointerUp={(event) => {
+                      try {
+                        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                          event.currentTarget.releasePointerCapture(event.pointerId);
+                        }
+                      } catch {
+                        // ignore
+                      }
                       const start = cardGesture.current;
                       if (!start || start.id !== event.pointerId) return;
                       cardGesture.current = null;
@@ -437,31 +527,37 @@ function TarotReading({ date, familyId, sign, onBack }: {
             </div>
           </div>
         </div>
-        <dialog ref={detailRef} className="tarot-detail" aria-label="Lectura de la carta"
-          onClose={() => {
-            stopNarration();
-            closingRef.current = false;
-            pressedOutsideRef.current = false;
-            if (detailRef.current) {
-              delete detailRef.current.dataset.returning;
-              delete detailRef.current.dataset.visible;
-            }
-            setAudioMessage('');
-            setSelectedIndex(null);
-          }}
-          onCancel={(event) => { event.preventDefault(); returnToTable(); }}
-          onPointerDown={(event) => {
-            pressedOutsideRef.current = event.target === event.currentTarget;
-          }}
-          onPointerCancel={() => { pressedOutsideRef.current = false; }}
-          onClick={(event) => {
-            if (pressedOutsideRef.current && event.target === event.currentTarget) returnToTable();
-            pressedOutsideRef.current = false;
-          }}>
-          {activeCard && selectedIndex !== null && (
+        {activeCard && selectedIndex !== null && (
+          <div
+            ref={detailRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Lectura de la carta: ${activeCard.name}`}
+            className="tarot-detail"
+            data-open="true"
+            data-visible={detailVisible ? 'true' : undefined}
+            data-returning={detailReturning ? 'true' : undefined}
+            onPointerDown={(event) => {
+              pressedOutsideRef.current = event.target === event.currentTarget;
+            }}
+            onPointerCancel={() => { pressedOutsideRef.current = false; }}
+            onClick={(event) => {
+              if (pressedOutsideRef.current && event.target === event.currentTarget) returnToTable();
+              pressedOutsideRef.current = false;
+            }}
+          >
             <div className="tarot-detail-content">
+              <button
+                type="button"
+                className="tarot-detail-close"
+                aria-label="Cerrar lectura y volver a la mesa"
+                title="Volver a la mesa (Esc)"
+                onClick={() => returnToTable()}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
               <div ref={previewRef} className="tarot-detail-card">
-                <img className="tarot-detail-art" src={getArtwork(activeCard)} alt="" />
+                <img className="tarot-detail-art" src={getArtwork(activeCard)} alt={activeCard.name} />
               </div>
               <div className="tarot-detail-text">
                 <p>{positions[selectedIndex]}</p>
@@ -473,14 +569,17 @@ function TarotReading({ date, familyId, sign, onBack }: {
                     {narrating ? <Pause size={18} aria-hidden="true" /> : <Volume2 size={18} aria-hidden="true" />}
                     {narrating ? 'Pausar' : 'Escuchar'}
                   </button>
+                  <button type="button" className="tarot-detail-return" onClick={() => returnToTable()}>
+                    <ArrowLeft size={16} aria-hidden="true" />
+                    Volver a la mesa
+                  </button>
                 </div>
                 {narrating && <p className="tarot-audio-status" role="status">Narrando: {activeCard.name}</p>}
                 {audioMessage && <p role="status">{audioMessage}</p>}
-
               </div>
             </div>
-          )}
-        </dialog>
+          </div>
+        )}
       </section>
     </>
   );

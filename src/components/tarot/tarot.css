@@ -236,8 +236,9 @@
 .tarot-detail {
   position: fixed;
   inset: 0;
+  z-index: 95;
   margin: 0;
-  background: transparent;
+  background: rgba(8, 19, 15, 0);
   color: #fff5df;
   border: 0;
   width: 100%;
@@ -246,25 +247,68 @@
   max-height: none;
   padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
   overflow: auto;
-}
-
-.tarot-detail[open] { display: grid; align-items: safe center; justify-items: center; }
-
-.tarot-detail {
-  --tarot-fade: 300ms;
+  display: grid;
+  align-items: safe center;
+  justify-items: center;
+  --tarot-fade: 280ms;
   --tarot-ease: cubic-bezier(.38, 0, .2, 1);
+  transition: background-color 280ms cubic-bezier(.38, 0, .2, 1);
 }
 
-.tarot-detail[data-returning='true'] { --tarot-fade: 260ms; }
-
-.tarot-detail::backdrop {
-  background: rgba(8, 19, 15, .36);
-  opacity: 0;
-  transition: opacity 300ms cubic-bezier(.38, 0, .2, 1);
+.tarot-detail[data-returning='true'] {
+  --tarot-fade: 240ms;
+  transition-duration: 240ms;
+  background: rgba(8, 19, 15, 0);
 }
 
-.tarot-detail[data-returning='true']::backdrop { transition-duration: 260ms; }
-.tarot-detail[data-visible='true']::backdrop { opacity: 1; }
+.tarot-detail[data-visible='true'] {
+  background: rgba(8, 19, 15, .52);
+}
+
+.tarot-detail-close {
+  position: absolute;
+  top: .7rem;
+  right: .7rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 211, 143, .55);
+  background: rgba(16, 40, 30, .86);
+  color: #f4d38f;
+  cursor: pointer;
+  transition: background-color 160ms ease, transform 160ms ease, border-color 160ms ease;
+}
+
+.tarot-detail-close:hover {
+  background: rgba(244, 211, 143, .22);
+  border-color: #ffe3a3;
+  transform: scale(1.06);
+}
+
+.tarot-detail-return {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  padding: .4rem .95rem;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 211, 143, .58);
+  background: rgba(16, 40, 30, .78);
+  color: #ffefc8;
+  font-weight: 700;
+  font-size: .88rem;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.tarot-detail-return:hover {
+  background: rgba(244, 211, 143, .2);
+  border-color: #ffe5a8;
+}
 
 .tarot-detail-content {
   position: relative;
