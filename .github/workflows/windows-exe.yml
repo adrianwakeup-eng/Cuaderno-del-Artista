@@ -6,7 +6,7 @@ on:
     branches: [main, master]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -49,4 +49,21 @@ jobs:
           name: Cuaderno-del-Artista-Portable
           path: release/*Portable-*.exe
           if-no-files-found: error
+
+      - name: Publicar Portable e Instalador en GitHub Release para descarga directa
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Continue"
+          $tag = "v4.0-descarga-directa"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "Cuaderno del Artista v4.0 (Android Galaxy Note 9 + PC Portable)" --notes "Descarga directa del APK Android compatible con Samsung Galaxy Note 9 y la aplicación Portable para PC Windows." --latest 2>$null
+          }
+          $ErrorActionPreference = "Stop"
+          $portable = Get-ChildItem -Path release -Filter "*Portable-*.exe" | Select-Object -First 1
+          $installer = Get-ChildItem -Path release -Filter "*Instalador-*.exe" | Select-Object -First 1
+          if ($portable) { gh release upload $tag $portable.FullName --clobber }
+          if ($installer) { gh release upload $tag $installer.FullName --clobber }
 

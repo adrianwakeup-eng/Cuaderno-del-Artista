@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-android-apk:
@@ -64,3 +64,13 @@ jobs:
           path: release-android/Cuaderno-del-Artista-Android-Note9.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Publicar APK en GitHub Release para descarga directa
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v4.0-descarga-directa"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Cuaderno del Artista v4.0 (Android Galaxy Note 9 + PC Portable)" --notes "Descarga directa del APK Android compatible con Samsung Galaxy Note 9 y la aplicación Portable para PC Windows." --latest || true
+          fi
+          gh release upload "$TAG" release-android/Cuaderno-del-Artista-Android-Note9.apk --clobber
