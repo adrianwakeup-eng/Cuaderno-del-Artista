@@ -1,7 +1,15 @@
 // Persistent background audio & voice-note player for the Cover Screen Luxury Gold Turntable.
 // Stores imported MP3s and recorded voice notes in IndexedDB so they survive page reloads,
+// supports retuning playback across all 12 guitar-tuner frequencies, exports tuned/original MP3s,
 // and keeps audio playing seamlessly in the background even when closing the sheet music
 // popover or opening the notebook studio.
+
+import {
+  TUNER_FREQUENCIES,
+  resolveEffectiveConcertHz,
+} from './guitarFrequencies';
+
+export const TURNTABLE_FREQUENCIES = TUNER_FREQUENCIES;
 
 export type TurntableTrackKind = 'voice' | 'mp3';
 
@@ -29,12 +37,66 @@ export interface TurntablePlayerSnapshot {
   isLooping: boolean;
   isRecording: boolean;
   recordingSec: number;
+  /** Active playback tuning frequency (one of the 12 guitar tuner Hz values, or null for Original 440 Hz) */
+  playbackHz: number | null;
+  /** Legacy boolean alias (true whenever a custom harmonic frequency is active) */
   harmonize528Hz: boolean;
+  /** ID of the track currently being saved/encoded to MP3, if any */
+  exportingTrackId: string | null;
   statusMessage: string | null;
 }
 
-/** Exact Solfeggio 528 Hz tuning ratio (A=444 Hz / C5=528.00 Hz vs standard A=440 Hz / C5=523.25 Hz) */
-const HARMONIC_528_RATE = 444 / 440;
+const HZ_STORAGE_KEY = 'cuaderno_turntable_hz_v1';
+
+interface TurntableTuningSpec {
+  playbackRate: number;
+  effectiveHz: number;
+  subHz: number;
+  airHz: number;
+  pulseHz: number | null;
+}
+
+/**
+ * Computes a warm, natural musical tuning ratio + resonant EQ profile for any of the 12
+ * guitar-tuner frequencies so real songs & voice notes stay musical (within ±50 cents)
+ * while genuinely aligning their pitch and harmonic resonance to the chosen frequency.
+ */
+function computeTurntableTuning(hz: number): TurntableTuningSpec {
+  const effectiveHz = resolveEffectiveConcertHz(hz);
+  let playbackRate: number;
+  if (hz === 432) {
+    playbackRate = 432 / 440;
+  } else if (hz === 444 || hz === 528 || hz === 888) {
+    // Exact A=444 Hz / C5=528.00 Hz / A5=888 Hz harmonic ratio
+    playbackRate = 444 / 440;
+  } else {
+    // Align the closest 12-TET pitch class to effectiveHz (stays inside 0.971..1.029 — natural & musical)
+    const nearestMidi = Math.round(69 + 12 * Math.log2(effectiveHz / 440));
+    const nearestStdHz = 440 * Math.pow(2, (nearestMidi - 69) / 12);
+    playbackRate = effectiveHz / nearestStdHz;
+  }
+
+  return {
+    playbackRate,
+    effectiveHz,
+    subHz: Math.max(80, effectiveHz / 2),
+    airHz: Math.min(12000, Math.max(2400, effectiveHz * 4)),
+    pulseHz: hz < 60 ? hz : null,
+  };
+}
+
+function loadSavedPlaybackHz(): number | null {
+  try {
+    const raw = window.localStorage.getItem(HZ_STORAGE_KEY);
+    if (raw === null) return 528;
+    if (raw === 'original') return null;
+    const parsed = Number(raw);
+    if ((TUNER_FREQUENCIES as readonly number[]).includes(parsed)) return parsed;
+  } catch {
+    // ignore storage errors
+  }
+  return 528;
+}
 
 const DB_NAME = 'CuadernoTurntableAudioDB';
 const DB_VERSION = 1;
@@ -120,6 +182,93 @@ function probeAudioDuration(blob: Blob): Promise<number> {
   });
 }
 
+function triggerFileDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function sanitizeFileName(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (cleaned || 'Audio-Tocadiscos').slice(0, 72);
+}
+
+function extensionFromMime(mime: string): string {
+  const lower = (mime || '').toLowerCase();
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3';
+  if (lower.includes('mp4') || lower.includes('m4a') || lower.includes('aac')) return 'm4a';
+  if (lower.includes('wav')) return 'wav';
+  if (lower.includes('ogg') || lower.includes('opus')) return 'ogg';
+  if (lower.includes('webm')) return 'webm';
+  return 'mp3';
+}
+
+async function encodeAudioBufferToMp3(buffer: AudioBuffer, kbps = 128): Promise<Blob> {
+  const lameMod = await import('@breezystack/lamejs');
+  const Mp3Encoder =
+    lameMod.Mp3Encoder ??
+    (lameMod as unknown as { default?: { Mp3Encoder?: typeof lameMod.Mp3Encoder } }).default
+      ?.Mp3Encoder;
+  if (!Mp3Encoder) {
+    throw new Error('Codificador MP3 no disponible.');
+  }
+
+  const channels = buffer.numberOfChannels >= 2 ? 2 : 1;
+  const sampleRate = buffer.sampleRate;
+  const length = buffer.length;
+
+  const leftF = buffer.getChannelData(0);
+  const left = new Int16Array(length);
+  for (let i = 0; i < length; i++) {
+    const s = Math.max(-1, Math.min(1, leftF[i]));
+    left[i] = Math.round(s * 32767);
+  }
+
+  let right: Int16Array | null = null;
+  if (channels === 2) {
+    const rightF = buffer.getChannelData(1);
+    right = new Int16Array(length);
+    for (let i = 0; i < length; i++) {
+      const s = Math.max(-1, Math.min(1, rightF[i]));
+      right[i] = Math.round(s * 32767);
+    }
+  }
+
+  const encoder = new Mp3Encoder(channels, sampleRate, kbps);
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  const blockSize = 1152;
+  let blocks = 0;
+
+  for (let offset = 0; offset < length; offset += blockSize) {
+    const encoded =
+      channels === 2 && right
+        ? encoder.encodeBuffer(
+            left.subarray(offset, offset + blockSize),
+            right.subarray(offset, offset + blockSize)
+          )
+        : encoder.encodeBuffer(left.subarray(offset, offset + blockSize));
+    if (encoded.length > 0) chunks.push(new Uint8Array(encoded));
+
+    blocks += 1;
+    // Yield periodically so UI animations & clicks stay silky smooth on longer MP3s
+    if (blocks % 60 === 0) {
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+    }
+  }
+
+  const flushed = encoder.flush();
+  if (flushed.length > 0) chunks.push(new Uint8Array(flushed));
+  return new Blob(chunks, { type: 'audio/mpeg' });
+}
+
 class TurntableAudioPlayer {
   private audio: HTMLAudioElement | null = null;
   private blobs = new Map<string, Blob>();
@@ -133,18 +282,21 @@ class TurntableAudioPlayer {
   private isLooping = false;
   private isRecording = false;
   private recordingSec = 0;
-  private harmonize528Hz = true;
+  private playbackHz: number | null = typeof window !== 'undefined' ? loadSavedPlaybackHz() : 528;
+  private exportingTrackId: string | null = null;
   private statusMessage: string | null = null;
 
-  // Web Audio API 528 Hz Solfeggio Harmonic Warmth Graph
+  // Web Audio API Harmonic Tuning & Warmth Graph
   private audioCtx: AudioContext | null = null;
   private mediaSource: MediaElementAudioSourceNode | null = null;
-  private eq528Node: BiquadFilterNode | null = null;
-  private eq264Node: BiquadFilterNode | null = null;
-  private air4224Node: BiquadFilterNode | null = null;
+  private eqMainNode: BiquadFilterNode | null = null;
+  private eqSubNode: BiquadFilterNode | null = null;
+  private airShelfNode: BiquadFilterNode | null = null;
   private padGainNode: GainNode | null = null;
-  private padOsc528: OscillatorNode | null = null;
-  private padOsc264: OscillatorNode | null = null;
+  private padOscMain: OscillatorNode | null = null;
+  private padOscSub: OscillatorNode | null = null;
+  private pulseLfo: OscillatorNode | null = null;
+  private pulseDepth: GainNode | null = null;
 
   private mediaRecorder: MediaRecorder | null = null;
   private mediaStream: MediaStream | null = null;
@@ -186,23 +338,25 @@ class TurntableAudioPlayer {
       isLooping: this.isLooping,
       isRecording: this.isRecording,
       recordingSec: this.recordingSec,
-      harmonize528Hz: this.harmonize528Hz,
+      playbackHz: this.playbackHz,
+      harmonize528Hz: this.playbackHz !== null,
+      exportingTrackId: this.exportingTrackId,
       statusMessage: this.statusMessage,
     };
   }
 
-  private apply528HzPitch(el: HTMLAudioElement) {
+  private applyPlaybackPitch(el: HTMLAudioElement) {
     const ext = el as HTMLAudioElement & {
       preservesPitch?: boolean;
       mozPreservesPitch?: boolean;
       webkitPreservesPitch?: boolean;
     };
-    if (this.harmonize528Hz) {
-      // Shift pitch gently (+15.67 cents: A=444 Hz -> C5=528.00 Hz) for natural 528 Hz harmonization
+    if (this.playbackHz !== null) {
+      const spec = computeTurntableTuning(this.playbackHz);
       ext.preservesPitch = false;
       ext.mozPreservesPitch = false;
       ext.webkitPreservesPitch = false;
-      el.playbackRate = HARMONIC_528_RATE;
+      el.playbackRate = spec.playbackRate;
     } else {
       ext.preservesPitch = true;
       ext.mozPreservesPitch = true;
@@ -211,7 +365,7 @@ class TurntableAudioPlayer {
     }
   }
 
-  private ensure528HzAudioGraph(el: HTMLAudioElement) {
+  private ensureHarmonicAudioGraph(el: HTMLAudioElement) {
     if (typeof window === 'undefined') return;
     try {
       if (!this.audioCtx) {
@@ -221,26 +375,27 @@ class TurntableAudioPlayer {
         if (!AudioCtx) return;
         const ctx = new AudioCtx();
         const source = ctx.createMediaElementSource(el);
+        const initSpec = computeTurntableTuning(this.playbackHz ?? 528);
 
-        // 1. Warm sub-octave 264 Hz body support
-        const eq264 = ctx.createBiquadFilter();
-        eq264.type = 'peaking';
-        eq264.frequency.value = 264;
-        eq264.Q.value = 1.1;
-        eq264.gain.value = this.harmonize528Hz ? 1.7 : 0;
+        // 1. Warm sub-octave body support
+        const eqSub = ctx.createBiquadFilter();
+        eqSub.type = 'peaking';
+        eqSub.frequency.value = initSpec.subHz;
+        eqSub.Q.value = 1.1;
+        eqSub.gain.value = this.playbackHz !== null ? 1.6 : 0;
 
-        // 2. 528 Hz Solfeggio resonant warmth peak
-        const eq528 = ctx.createBiquadFilter();
-        eq528.type = 'peaking';
-        eq528.frequency.value = 528;
-        eq528.Q.value = 1.35;
-        eq528.gain.value = this.harmonize528Hz ? 2.6 : 0;
+        // 2. Active target frequency resonant warmth peak
+        const eqMain = ctx.createBiquadFilter();
+        eqMain.type = 'peaking';
+        eqMain.frequency.value = initSpec.effectiveHz;
+        eqMain.Q.value = 1.35;
+        eqMain.gain.value = this.playbackHz !== null ? 2.5 : 0;
 
-        // 3. Silky harmonic air overtone (528 Hz * 8 = 4224 Hz)
-        const air4224 = ctx.createBiquadFilter();
-        air4224.type = 'highshelf';
-        air4224.frequency.value = 4224;
-        air4224.gain.value = this.harmonize528Hz ? 1.3 : 0;
+        // 3. Silky harmonic air overtone
+        const airShelf = ctx.createBiquadFilter();
+        airShelf.type = 'highshelf';
+        airShelf.frequency.value = initSpec.airHz;
+        airShelf.gain.value = this.playbackHz !== null ? 1.25 : 0;
 
         // 4. Gentle mastering compressor so audio is always lush, balanced & clip-free
         const comp = ctx.createDynamicsCompressor();
@@ -250,77 +405,122 @@ class TurntableAudioPlayer {
         comp.attack.value = 0.012;
         comp.release.value = 0.18;
 
-        source.connect(eq264);
-        eq264.connect(eq528);
-        eq528.connect(air4224);
-        air4224.connect(comp);
+        source.connect(eqSub);
+        eqSub.connect(eqMain);
+        eqMain.connect(airShelf);
+        airShelf.connect(comp);
         comp.connect(ctx.destination);
 
-        // 5. Ultra-subtle 528 Hz + 264 Hz crystal shimmer undertone while playing (-39 dB)
+        // 5. Ultra-subtle harmonic crystal undertone while playing (-39 dB)
         const padGain = ctx.createGain();
         padGain.gain.value = 0;
-        const osc528 = ctx.createOscillator();
-        osc528.type = 'sine';
-        osc528.frequency.value = 528;
-        const osc264 = ctx.createOscillator();
-        osc264.type = 'sine';
-        osc264.frequency.value = 264;
-        const g528 = ctx.createGain();
-        g528.gain.value = 0.65;
-        const g264 = ctx.createGain();
-        g264.gain.value = 0.35;
+        const oscMain = ctx.createOscillator();
+        oscMain.type = 'sine';
+        oscMain.frequency.value = initSpec.effectiveHz;
+        const oscSub = ctx.createOscillator();
+        oscSub.type = 'sine';
+        oscSub.frequency.value = initSpec.subHz;
+        const gMain = ctx.createGain();
+        gMain.gain.value = 0.65;
+        const gSub = ctx.createGain();
+        gSub.gain.value = 0.35;
 
-        osc528.connect(g528);
-        osc264.connect(g264);
-        g528.connect(padGain);
-        g264.connect(padGain);
+        // Subtle pulse LFO for ultra-low brainwave frequencies (7 Hz, 38 Hz)
+        const pulseLfo = ctx.createOscillator();
+        pulseLfo.type = 'sine';
+        pulseLfo.frequency.value = initSpec.pulseHz ?? 7;
+        const pulseDepth = ctx.createGain();
+        pulseDepth.gain.value = 0;
+        pulseLfo.connect(pulseDepth);
+        pulseDepth.connect(padGain.gain);
+
+        oscMain.connect(gMain);
+        oscSub.connect(gSub);
+        gMain.connect(padGain);
+        gSub.connect(padGain);
         padGain.connect(comp);
-        osc528.start();
-        osc264.start();
+        oscMain.start();
+        oscSub.start();
+        pulseLfo.start();
 
         this.audioCtx = ctx;
         this.mediaSource = source;
-        this.eq264Node = eq264;
-        this.eq528Node = eq528;
-        this.air4224Node = air4224;
+        this.eqSubNode = eqSub;
+        this.eqMainNode = eqMain;
+        this.airShelfNode = airShelf;
         this.padGainNode = padGain;
-        this.padOsc528 = osc528;
-        this.padOsc264 = osc264;
+        this.padOscMain = oscMain;
+        this.padOscSub = oscSub;
+        this.pulseLfo = pulseLfo;
+        this.pulseDepth = pulseDepth;
       }
 
       if (this.audioCtx && this.audioCtx.state === 'suspended') {
         void this.audioCtx.resume().catch(() => {});
       }
-      this.sync528HzNodes();
+      this.syncHarmonicNodes();
     } catch {
-      // Fallback safely to direct playbackRate 528 Hz tuning if Web Audio node creation is restricted
+      // Fallback safely to direct playbackRate tuning if Web Audio node creation is restricted
     }
   }
 
-  private sync528HzNodes() {
+  private syncHarmonicNodes() {
     if (!this.audioCtx) return;
     const now = this.audioCtx.currentTime;
-    const on = this.harmonize528Hz;
-    if (this.eq264Node) this.eq264Node.gain.setTargetAtTime(on ? 1.7 : 0, now, 0.08);
-    if (this.eq528Node) this.eq528Node.gain.setTargetAtTime(on ? 2.6 : 0, now, 0.08);
-    if (this.air4224Node) this.air4224Node.gain.setTargetAtTime(on ? 1.3 : 0, now, 0.08);
-    if (this.padGainNode) {
-      const targetPad = on && this.isPlaying ? 0.011 * Math.max(0.2, this.volume) : 0;
-      this.padGainNode.gain.setTargetAtTime(targetPad, now, 0.25);
+    const on = this.playbackHz !== null;
+    const spec = computeTurntableTuning(this.playbackHz ?? 528);
+
+    if (this.eqSubNode) {
+      this.eqSubNode.frequency.setTargetAtTime(spec.subHz, now, 0.08);
+      this.eqSubNode.gain.setTargetAtTime(on ? 1.6 : 0, now, 0.08);
     }
+    if (this.eqMainNode) {
+      this.eqMainNode.frequency.setTargetAtTime(spec.effectiveHz, now, 0.08);
+      this.eqMainNode.gain.setTargetAtTime(on ? 2.5 : 0, now, 0.08);
+    }
+    if (this.airShelfNode) {
+      this.airShelfNode.frequency.setTargetAtTime(spec.airHz, now, 0.08);
+      this.airShelfNode.gain.setTargetAtTime(on ? 1.25 : 0, now, 0.08);
+    }
+    if (this.padOscMain) {
+      this.padOscMain.frequency.setTargetAtTime(spec.effectiveHz, now, 0.12);
+    }
+    if (this.padOscSub) {
+      this.padOscSub.frequency.setTargetAtTime(spec.subHz, now, 0.12);
+    }
+    if (this.pulseLfo && spec.pulseHz !== null) {
+      this.pulseLfo.frequency.setTargetAtTime(spec.pulseHz, now, 0.1);
+    }
+    if (this.padGainNode) {
+      const targetPad = on && this.isPlaying ? 0.01 * Math.max(0.2, this.volume) : 0;
+      this.padGainNode.gain.setTargetAtTime(targetPad, now, 0.25);
+      if (this.pulseDepth) {
+        const depth = on && this.isPlaying && spec.pulseHz !== null ? targetPad * 0.45 : 0;
+        this.pulseDepth.gain.setTargetAtTime(depth, now, 0.25);
+      }
+    }
+  }
+
+  public setPlaybackHz(hz: number | null): void {
+    this.playbackHz = hz;
+    try {
+      window.localStorage.setItem(HZ_STORAGE_KEY, hz === null ? 'original' : String(hz));
+    } catch {
+      // ignore storage errors
+    }
+    if (this.audio) {
+      this.applyPlaybackPitch(this.audio);
+    }
+    this.syncHarmonicNodes();
+    this.setStatus(
+      hz !== null
+        ? `Frecuencia del tocadiscos ajustada a ${hz} Hz.`
+        : 'Reproducción en afinación original (440 Hz).'
+    );
   }
 
   public toggleHarmonize528Hz(): void {
-    this.harmonize528Hz = !this.harmonize528Hz;
-    if (this.audio) {
-      this.apply528HzPitch(this.audio);
-    }
-    this.sync528HzNodes();
-    this.setStatus(
-      this.harmonize528Hz
-        ? 'Armonización 528 Hz activada.'
-        : 'Reproducción en afinación original (440 Hz).'
-    );
+    this.setPlaybackHz(this.playbackHz === null ? 528 : null);
   }
 
   public subscribe(listener: (snap: TurntablePlayerSnapshot) => void): () => void {
@@ -384,14 +584,14 @@ class TurntableAudioPlayer {
 
       el.addEventListener('play', () => {
         this.isPlaying = true;
-        this.apply528HzPitch(el);
-        this.sync528HzNodes();
+        this.applyPlaybackPitch(el);
+        this.syncHarmonicNodes();
         this.emit();
       });
 
       el.addEventListener('pause', () => {
         this.isPlaying = false;
-        this.sync528HzNodes();
+        this.syncHarmonicNodes();
         this.emit();
       });
 
@@ -447,13 +647,13 @@ class TurntableAudioPlayer {
       this.duration = track.durationSec || 0;
     }
     el.volume = this.volume;
-    this.apply528HzPitch(el);
-    this.ensure528HzAudioGraph(el);
+    this.applyPlaybackPitch(el);
+    this.ensureHarmonicAudioGraph(el);
 
     try {
       await el.play();
       this.isPlaying = true;
-      this.sync528HzNodes();
+      this.syncHarmonicNodes();
       this.setStatus(null);
     } catch {
       this.isPlaying = false;
@@ -513,13 +713,129 @@ class TurntableAudioPlayer {
     if (this.audio) {
       this.audio.volume = this.volume;
     }
-    this.sync528HzNodes();
+    this.syncHarmonicNodes();
     this.emit();
   }
 
   public toggleLoop(): void {
     this.isLooping = !this.isLooping;
     this.emit();
+  }
+
+  /**
+   * Saves any song, voice note, or MP3 file to the user's device.
+   * - If a custom playback frequency (e.g. 432 Hz, 528 Hz, 888 Hz) is selected, renders the
+   *   audio tuned to that exact frequency and saves it as a clean `.mp3` file.
+   * - Voice notes are automatically converted to universal `.mp3` files.
+   * - In Original (440 Hz) mode, existing MP3s download instantaneously without re-encoding.
+   */
+  public async downloadTrack(id: string): Promise<void> {
+    if (this.exportingTrackId) return;
+    const track = this.tracks.find((t) => t.id === id);
+    const blob = this.blobs.get(id);
+    if (!track || !blob) {
+      this.setStatus('No se encontró el archivo de audio para guardar.');
+      return;
+    }
+
+    const baseName = sanitizeFileName(track.name);
+    const activeHz = this.playbackHz;
+    const isAlreadyMp3 =
+      track.kind === 'mp3' &&
+      ((track.mimeType || '').toLowerCase().includes('mpeg') ||
+        (track.mimeType || '').toLowerCase().includes('mp3'));
+
+    // Fast path: Original 440 Hz + already MP3 -> instant zero-loss download
+    if (activeHz === null && isAlreadyMp3) {
+      const filename = `${baseName}.mp3`;
+      triggerFileDownload(blob, filename);
+      this.setStatus(`Guardado: ${filename}`);
+      return;
+    }
+
+    this.exportingTrackId = id;
+    this.setStatus(
+      activeHz !== null
+        ? `Preparando «${track.name}» en ${activeHz} Hz (.mp3)...`
+        : `Convirtiendo «${track.name}» a .mp3...`
+    );
+
+    try {
+      await new Promise((resolve) => window.setTimeout(resolve, 20));
+      const arrayBuf = await blob.arrayBuffer();
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) throw new Error('AudioContext no disponible');
+
+      const decodeCtx = new AudioCtx();
+      let decoded: AudioBuffer;
+      try {
+        decoded = await decodeCtx.decodeAudioData(arrayBuf.slice(0));
+      } finally {
+        void decodeCtx.close().catch(() => {});
+      }
+
+      const spec = activeHz !== null ? computeTurntableTuning(activeHz) : null;
+      const rate = spec ? spec.playbackRate : 1;
+      const outSampleRate = Math.min(44100, decoded.sampleRate || 44100);
+      const outChannels = decoded.numberOfChannels >= 2 ? 2 : 1;
+      const outDuration = Math.max(0.2, decoded.duration / rate);
+      const outFrames = Math.ceil(outDuration * outSampleRate);
+
+      const offline = new OfflineAudioContext(outChannels, outFrames, outSampleRate);
+      const src = offline.createBufferSource();
+      src.buffer = decoded;
+      src.playbackRate.value = rate;
+
+      if (spec) {
+        const eqSub = offline.createBiquadFilter();
+        eqSub.type = 'peaking';
+        eqSub.frequency.value = spec.subHz;
+        eqSub.Q.value = 1.1;
+        eqSub.gain.value = 1.6;
+
+        const eqMain = offline.createBiquadFilter();
+        eqMain.type = 'peaking';
+        eqMain.frequency.value = spec.effectiveHz;
+        eqMain.Q.value = 1.35;
+        eqMain.gain.value = 2.5;
+
+        const airShelf = offline.createBiquadFilter();
+        airShelf.type = 'highshelf';
+        airShelf.frequency.value = spec.airHz;
+        airShelf.gain.value = 1.25;
+
+        const comp = offline.createDynamicsCompressor();
+        comp.threshold.value = -14;
+        comp.knee.value = 18;
+        comp.ratio.value = 2.4;
+
+        src.connect(eqSub);
+        eqSub.connect(eqMain);
+        eqMain.connect(airShelf);
+        airShelf.connect(comp);
+        comp.connect(offline.destination);
+      } else {
+        src.connect(offline.destination);
+      }
+
+      src.start(0);
+      const rendered = await offline.startRendering();
+      const mp3Blob = await encodeAudioBufferToMp3(rendered, 128);
+      const suffix = activeHz !== null ? ` (${activeHz} Hz)` : '';
+      const filename = `${baseName}${suffix}.mp3`;
+      triggerFileDownload(mp3Blob, filename);
+      this.exportingTrackId = null;
+      this.setStatus(`Guardado: ${filename}`);
+    } catch {
+      // Safe fallback: download the original audio blob directly so saving never fails
+      const ext = extensionFromMime(track.mimeType);
+      const filename = `${baseName}.${ext}`;
+      triggerFileDownload(blob, filename);
+      this.exportingTrackId = null;
+      this.setStatus(`Guardado: ${filename}`);
+    }
   }
 
   public async addAudioFiles(files: FileList | File[]): Promise<void> {

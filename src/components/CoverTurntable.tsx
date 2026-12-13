@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  ArrowDown,
+  ChevronDown,
   Disc3,
+  Loader2,
   Mic,
   Music,
   Pause,
@@ -18,6 +21,7 @@ import {
 import { audioEngine } from '../utils/audioEngine';
 import { requestConfirm } from '../utils/confirmDialog';
 import {
+  TURNTABLE_FREQUENCIES,
   formatAudioTime,
   turntableAudioPlayer,
   type TurntablePlayerSnapshot,
@@ -41,6 +45,7 @@ export const CoverTurntable: React.FC<CoverTurntableProps> = ({ stageRef, onOpen
     turntableAudioPlayer.getSnapshot()
   );
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [freqPanelOpen, setFreqPanelOpen] = useState(true);
   const [boxRect, setBoxRect] = useState<{ left: number; top: number; size: number } | null>(
     null
   );
@@ -334,7 +339,7 @@ export const CoverTurntable: React.FC<CoverTurntableProps> = ({ stageRef, onOpen
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="absolute left-3 sm:left-6 bottom-3 sm:bottom-5 z-[48] w-[min(92vw,386px)] max-h-[calc(100%-24px)] flex flex-col rounded-xl border-2 border-[#c89a4e] bg-gradient-to-b from-[#fbf1d6] via-[#f5e6c0] to-[#ebd4a0] text-[#351b0b] shadow-[0_24px_60px_rgba(0,0,0,0.78),0_0_0_1px_rgba(255,235,178,0.65)_inset] overflow-hidden"
+            className="absolute left-3 sm:left-6 bottom-3 sm:bottom-5 z-[48] w-[min(94vw,416px)] max-h-[calc(100%-24px)] flex flex-col rounded-xl border-2 border-[#c89a4e] bg-gradient-to-b from-[#fbf1d6] via-[#f5e6c0] to-[#ebd4a0] text-[#351b0b] shadow-[0_24px_60px_rgba(0,0,0,0.78),0_0_0_1px_rgba(255,235,178,0.65)_inset] overflow-hidden"
           >
             {/* Subtle etched antique 5-line musical staves behind the parchment */}
             <div
@@ -362,20 +367,28 @@ export const CoverTurntable: React.FC<CoverTurntableProps> = ({ stageRef, onOpen
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => turntableAudioPlayer.toggleHarmonize528Hz()}
+                  onClick={() => {
+                    audioEngine.playStitchClick();
+                    setFreqPanelOpen((prev) => !prev);
+                  }}
                   title={
-                    snap.harmonize528Hz
-                      ? 'Armonización 528 Hz activa (sonido cálido y afinado a 528 Hz) · Clic para alternar'
-                      : 'Activar armonización 528 Hz'
+                    snap.playbackHz !== null
+                      ? `Frecuencia activa: ${snap.playbackHz} Hz · Clic para elegir otra frecuencia`
+                      : 'Afinación original (440 Hz) · Clic para elegir frecuencia'
                   }
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-semibold border transition-all cursor-pointer ${
-                    snap.harmonize528Hz
+                    snap.playbackHz !== null
                       ? 'bg-[#694012]/90 border-[#f6d27a] text-[#fff1be] shadow-[0_0_10px_rgba(246,204,104,0.45)]'
                       : 'bg-[#1f0e06]/80 border-[#b98a42]/40 text-[#c9ab78] hover:text-[#fae8c2]'
                   }`}
                 >
                   <span aria-hidden="true">✦</span>
-                  <span>528 Hz</span>
+                  <span>{snap.playbackHz !== null ? `${snap.playbackHz} Hz` : '440 Hz'}</span>
+                  <ChevronDown
+                    className={`w-3 h-3 transition-transform duration-200 ${
+                      freqPanelOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
                 <button
                   type="button"
@@ -449,6 +462,65 @@ export const CoverTurntable: React.FC<CoverTurntableProps> = ({ stageRef, onOpen
                 </button>
               </div>
 
+              {/* Playback Frequency Selector (Exact same 12 frequencies as the Guitar Tuner + Original 440 Hz) */}
+              <AnimatePresence initial={false}>
+                {freqPanelOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="overflow-hidden"
+                  >
+                    <div className="rounded-lg border border-[#c3954b]/70 bg-[#fff7e2]/80 px-2.5 py-2 space-y-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#6a3f15]">
+                          ✦ Frecuencia de reproducción
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playStitchClick();
+                            turntableAudioPlayer.setPlaybackHz(null);
+                          }}
+                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-semibold border transition-all cursor-pointer ${
+                            snap.playbackHz === null
+                              ? 'bg-[#4b2711] border-[#d7a44e] text-[#ffefc4] shadow-xs'
+                              : 'bg-[#f6e5bc]/80 border-[#c99e56]/60 text-[#6e4219] hover:bg-[#efd49b]'
+                          }`}
+                        >
+                          Original (440 Hz)
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-6 gap-1">
+                        {TURNTABLE_FREQUENCIES.map((freq) => {
+                          const active = snap.playbackHz === freq;
+                          return (
+                            <button
+                              key={freq}
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playStitchClick();
+                                turntableAudioPlayer.setPlaybackHz(freq);
+                              }}
+                              aria-pressed={active}
+                              title={`Reproducir y guardar afinado a ${freq} Hz`}
+                              className={`py-1 px-0.5 rounded-md text-[10px] font-bold tabular-nums whitespace-nowrap border transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-gradient-to-b from-[#7a4515] to-[#4c280b] border-[#f2c86b] text-[#fff2c2] shadow-[0_1px_6px_rgba(122,69,21,0.45)]'
+                                  : 'bg-[#fdf3d7] border-[#cfa45e]/65 text-[#4e2a0f] hover:bg-[#f4dfaa] hover:border-[#b58134]'
+                              }`}
+                            >
+                              {freq} Hz
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               {snap.statusMessage && (
                 <p className="text-[11px] font-medium text-[#6b3410] bg-[#f8e6b8]/90 border border-[#c79849]/60 rounded-md px-2.5 py-1 text-center">
                   {snap.statusMessage}
@@ -473,22 +545,46 @@ export const CoverTurntable: React.FC<CoverTurntableProps> = ({ stageRef, onOpen
                           {currentTrack.name}
                         </p>
                         <p className="text-[10px] text-[#d5b37c]">
-                          {currentTrack.kind === 'voice' ? 'Nota de voz' : 'Archivo MP3'} · Suena en el fondo
+                          {currentTrack.kind === 'voice' ? 'Nota de voz' : 'Archivo MP3'} ·{' '}
+                          {snap.playbackHz !== null ? `${snap.playbackHz} Hz` : '440 Hz'} · Fondo
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => turntableAudioPlayer.toggleLoop()}
-                      title={snap.isLooping ? 'Repetición activa' : 'Activar repetición'}
-                      className={`p-1 rounded transition-colors cursor-pointer ${
-                        snap.isLooping
-                          ? 'text-[#ffd873] bg-[#ffd873]/15'
-                          : 'text-[#b59362] hover:text-[#f5ddb0]'
-                      }`}
-                    >
-                      <Repeat className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={Boolean(snap.exportingTrackId)}
+                        onClick={() => {
+                          audioEngine.playStitchClick();
+                          void turntableAudioPlayer.downloadTrack(currentTrack.id);
+                        }}
+                        title={
+                          snap.playbackHz !== null
+                            ? `Guardar «${currentTrack.name}» en ${snap.playbackHz} Hz (.mp3)`
+                            : `Guardar «${currentTrack.name}» (.mp3)`
+                        }
+                        aria-label={`Guardar ${currentTrack.name}`}
+                        className="p-1 rounded text-[#f3cf80] hover:text-[#fff3cc] hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-45"
+                      >
+                        {snap.exportingTrackId === currentTrack.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <ArrowDown className="w-3.5 h-3.5" strokeWidth={2.4} />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => turntableAudioPlayer.toggleLoop()}
+                        title={snap.isLooping ? 'Repetición activa' : 'Activar repetición'}
+                        className={`p-1 rounded transition-colors cursor-pointer ${
+                          snap.isLooping
+                            ? 'text-[#ffd873] bg-[#ffd873]/15'
+                            : 'text-[#b59362] hover:text-[#f5ddb0]'
+                        }`}
+                      >
+                        <Repeat className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Interactive Musical Seek Bar */}
@@ -635,27 +731,51 @@ export const CoverTurntable: React.FC<CoverTurntableProps> = ({ stageRef, onOpen
                             </div>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const ok = await requestConfirm({
-                                title:
-                                  track.kind === 'voice'
-                                    ? '¿Eliminar esta nota de voz?'
-                                    : '¿Eliminar esta pista de audio?',
-                                itemName: track.name,
-                                message:
-                                  'Se eliminará permanentemente esta grabación de tu tocadiscos.',
-                                confirmLabel: 'Sí, eliminar pista',
-                              });
-                              if (!ok) return;
-                              await turntableAudioPlayer.deleteTrack(track.id);
-                            }}
-                            title="Eliminar pista"
-                            className="p-1 rounded text-[#8a3525]/75 hover:text-[#8a1c1c] hover:bg-[#8a1c1c]/10 transition-colors cursor-pointer shrink-0"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={Boolean(snap.exportingTrackId)}
+                              onClick={() => {
+                                audioEngine.playStitchClick();
+                                void turntableAudioPlayer.downloadTrack(track.id);
+                              }}
+                              title={
+                                snap.playbackHz !== null
+                                  ? `Guardar «${track.name}» en ${snap.playbackHz} Hz (.mp3)`
+                                  : `Guardar «${track.name}» (.mp3)`
+                              }
+                              aria-label={`Guardar ${track.name}`}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#b9893d]/55 bg-[#f7e5b7]/90 text-[#4d290c] hover:bg-[#e8c676] hover:text-[#2a1304] transition-colors cursor-pointer disabled:opacity-45"
+                            >
+                              {snap.exportingTrackId === track.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <ArrowDown className="w-3.5 h-3.5" strokeWidth={2.5} />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const ok = await requestConfirm({
+                                  title:
+                                    track.kind === 'voice'
+                                      ? '¿Eliminar esta nota de voz?'
+                                      : '¿Eliminar esta pista de audio?',
+                                  itemName: track.name,
+                                  message:
+                                    'Se eliminará permanentemente esta grabación de tu tocadiscos.',
+                                  confirmLabel: 'Sí, eliminar pista',
+                                });
+                                if (!ok) return;
+                                await turntableAudioPlayer.deleteTrack(track.id);
+                              }}
+                              title="Eliminar pista"
+                              className="p-1 rounded text-[#8a3525]/75 hover:text-[#8a1c1c] hover:bg-[#8a1c1c]/10 transition-colors cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </li>
                       );
                     })}
@@ -695,6 +815,11 @@ export const BackgroundTurntablePill: React.FC = () => {
       <span className="text-[11px] font-medium max-w-[148px] truncate">
         {currentTrack.name}
       </span>
+      {snap.playbackHz !== null && (
+        <span className="px-1.5 py-0.5 rounded-full bg-[#694012]/80 border border-[#f2c86b]/60 text-[9.5px] font-semibold text-[#ffe8a6] tabular-nums shrink-0">
+          {snap.playbackHz} Hz
+        </span>
+      )}
       <button
         type="button"
         onClick={() => turntableAudioPlayer.togglePlayPause()}
