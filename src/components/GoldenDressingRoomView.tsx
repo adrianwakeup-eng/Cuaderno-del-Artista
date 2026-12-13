@@ -814,13 +814,9 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     setShowClothing(true);
     setCustomStudioPhotoName(null);
     viewer3DRef.current?.clearCustomPhoto();
-    // Ensure selecting any garment immediately shows it (reset single-photo base poses automatically)
-    if (
-      activePose2DId === 'perfil-izquierdo' ||
-      activePose2DId === 'perfil-derecho' ||
-      activePose2DId === 'espalda-editorial' ||
-      activePose2DId === 'manos-bolsillos'
-    ) {
+    // Ensure selecting a garment shows it immediately if the active angle photo isn't available on this garment
+    const activeAngle = activePose2D?.viewAngle;
+    if (activeAngle && activeAngle !== 'front' && !garment.modelViews?.[activeAngle]) {
       setActivePose2DId('frontal-pasarela');
     }
     const hasPhotographedModelView = Boolean(
@@ -1607,19 +1603,49 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                   </div>
                 </>
               ) : (
-                /* CLEAN 2D POSES VISUAL GALLERY */
+                /* CLEAN 2D POSES VISUAL GALLERY (Dynamic Live Previews of Active Model / Garment) */
                 <div className="flex-1 min-h-[200px] overflow-y-auto studio-scroll px-0.5">
                   <div className="grid grid-cols-2 gap-2.5 pb-2">
                     {RUNWAY_MODEL_POSES.map((pose) => {
                       const active = activePose2DId === pose.id;
+                      const currentGarment = showClothing ? (selectedTop ?? selectedBottom) : null;
+                      const angle = pose.viewAngle ?? 'front';
+                      const garmentAnglePhoto =
+                        angle === 'front'
+                          ? (currentGarment?.modelViews?.front || currentGarment?.photoDataUrl)
+                          : currentGarment?.modelViews?.[angle];
+                      const isBaseOnlyAngle = Boolean(
+                        currentGarment && angle !== 'front' && !garmentAnglePhoto
+                      );
+                      const cardPreviewSrc =
+                        garmentAnglePhoto ||
+                        (angle === 'front' ? '/vestidor/modelo-oficial/frente.webp?v=2k8' : pose.overrideBaseSrc) ||
+                        pose.previewSrc;
+                      const cardTransform = pose.flipX
+                        ? 'scaleX(-1)'
+                        : pose.framing === 'portrait'
+                          ? 'scale(1.85) translateY(27%)'
+                          : pose.framing === 'mid'
+                            ? 'scale(1.38) translateY(15%)'
+                            : pose.framing === 'wide'
+                              ? 'scale(0.88)'
+                              : undefined;
                       return (
                         <button
                           key={pose.id}
                           type="button"
                           onClick={() => {
                             playSfx('click');
+                            if (activePose2DId === pose.id && pose.framing === 'full') {
+                              setModelScale(1.0);
+                              viewer3DRef.current?.resetCamera();
+                            }
                             setActivePose2DId(pose.id);
-                            onNotify(`Pose 2D aplicada: ${pose.title}`);
+                            onNotify(
+                              isBaseOnlyAngle
+                                ? `${pose.title} (vista del modelo base · esta prenda solo tiene foto frontal)`
+                                : `Pose aplicada: ${pose.title}`
+                            );
                           }}
                           className={`group relative rounded-2xl overflow-hidden text-left transition-all cursor-pointer p-2 flex flex-col ${
                             active
@@ -1629,22 +1655,21 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                         >
                           <div className="relative w-full aspect-[3/3.4] rounded-xl bg-[#f5e5d0]/75 overflow-hidden flex items-end justify-center p-1.5">
                             <img
-                              src={pose.previewSrc}
+                              src={cardPreviewSrc}
                               alt={pose.title}
                               loading="lazy"
                               draggable={false}
-                              className="w-full h-full object-contain object-bottom transition-transform duration-200 group-hover:scale-[1.03]"
-                              style={{
-                                transform: pose.flipX
-                                  ? 'scaleX(-1)'
-                                  : pose.framing === 'mid'
-                                    ? 'scale(1.3) translateY(14%)'
-                                    : undefined,
-                              }}
+                              className="w-full h-full object-contain object-bottom transition-transform duration-200"
+                              style={{ transform: cardTransform }}
                             />
                             <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#4a2610]/85 text-[#ffefc8] text-[9px] font-bold">
                               {pose.badge}
                             </span>
+                            {isBaseOnlyAngle && (
+                              <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-[#fff3d6]/95 border border-[#c99652] text-[#5e2f10] text-[8.5px] font-bold shadow-xs">
+                                Modelo base
+                              </span>
+                            )}
                             {active && (
                               <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#f5b924] text-[#3e1d05] flex items-center justify-center shadow">
                                 <Check className="w-3 h-3" strokeWidth={3} />

@@ -316,8 +316,10 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
     // Smooth dual-layer photographic crossfade state
     const [displayedSrc, setDisplayedSrc] = useState<string>('');
     const [previousSrc, setPreviousSrc] = useState<string | null>(null);
+    const [previousFlipX, setPreviousFlipX] = useState<boolean>(false);
     const [isFading, setIsFading] = useState<boolean>(false);
     const fadeTimerRef = useRef<number | null>(null);
+    const lastDisplayedFlipXRef = useRef<boolean>(false);
 
     // Multi-touch pinch-to-zoom pointer tracker
     const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -384,29 +386,36 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
 
     const activeGarment = showClothing ? (selectedTop ?? selectedBottom) : null;
 
-    // Resolve the raw 2D source respecting dedicated 2D pose photos when selected
-    const effectiveRawModelSrc = useMemo(() => {
-      if (customPhoto?.url) return customPhoto.url;
+    // Resolve the raw 2D source respecting dedicated garment multi-angle views & official 2K base poses
+    const { effectiveRawModelSrc, isBaseAngleFallback } = useMemo(() => {
+      if (customPhoto?.url) {
+        return { effectiveRawModelSrc: customPhoto.url, isBaseAngleFallback: false };
+      }
       if (seasonalModelSrc && showClothing && !activeGarment && activePose2D?.id === 'frontal-pasarela') {
-        return seasonalModelSrc;
+        return { effectiveRawModelSrc: seasonalModelSrc, isBaseAngleFallback: false };
       }
       if (static2DMode && activePose2D) {
+        const angle = activePose2D.viewAngle;
+        if (angle && angle !== 'front') {
+          const garmentAngleSrc = activeGarment?.modelViews?.[angle];
+          if (garmentAngleSrc) {
+            return { effectiveRawModelSrc: garmentAngleSrc, isBaseAngleFallback: false };
+          }
+          if (activePose2D.overrideBaseSrc) {
+            return {
+              effectiveRawModelSrc: activePose2D.overrideBaseSrc,
+              isBaseAngleFallback: Boolean(activeGarment),
+            };
+          }
+        }
         if (!activeGarment && activePose2D.overrideBaseSrc) {
-          return activePose2D.overrideBaseSrc;
+          return { effectiveRawModelSrc: activePose2D.overrideBaseSrc, isBaseAngleFallback: false };
         }
         if (activeGarment && activePose2D.dressedOverrideSrc) {
-          return activePose2D.dressedOverrideSrc;
-        }
-        if (
-          activePose2D.overrideBaseSrc &&
-          (activePose2D.id === 'perfil-izquierdo' ||
-            activePose2D.id === 'perfil-derecho' ||
-            activePose2D.id === 'espalda-editorial')
-        ) {
-          return activePose2D.overrideBaseSrc;
+          return { effectiveRawModelSrc: activePose2D.dressedOverrideSrc, isBaseAngleFallback: false };
         }
       }
-      return resolved.activeFrame.src;
+      return { effectiveRawModelSrc: resolved.activeFrame.src, isBaseAngleFallback: false };
     }, [customPhoto, seasonalModelSrc, showClothing, static2DMode, activePose2D, activeGarment, resolved.activeFrame.src]);
 
     // Garment masks share the coordinate system of the front photo.
@@ -416,17 +425,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
 
     // Combine runway couture color grade with EXACT hyperrealistic yarn-ball dyeing (strictly skin-safe!)
     const effectiveColorGrade = useMemo<(RunwayColorGrade & { exactDye?: boolean }) | null>(() => {
-      if (!activeGarment || customPhoto?.url || !garmentMaskUrl) return null;
-      if (
-        static2DMode &&
-        activePose2D &&
-        (activePose2D.id === 'perfil-izquierdo' ||
-          activePose2D.id === 'perfil-derecho' ||
-          activePose2D.id === 'espalda-editorial' ||
-          activePose2D.id === 'manos-bolsillos')
-      ) {
-        return null;
-      }
+      if (!activeGarment || customPhoto?.url || !garmentMaskUrl || isBaseAngleFallback) return null;
       const overrideHex = (activeGarment === selectedTop ? overrideTopPalette : overrideBottomPalette)?.[0];
       if (overrideHex) {
         return {
@@ -436,9 +435,12 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
         };
       }
       return activeGarment.runwayColorGrade ?? null;
-    }, [activeGarment, customPhoto, static2DMode, activePose2D, overrideTopPalette, overrideBottomPalette, garmentMaskUrl, selectedTop]);
+    }, [activeGarment, customPhoto, isBaseAngleFallback, overrideTopPalette, overrideBottomPalette, garmentMaskUrl, selectedTop]);
 
-    const [gradedSrc, setGradedSrc] = useState<string>('');
+    const [gradedState, setGradedState] = useState<{ rawSrc: string; url: string }>({
+      rawSrc: '',
+      url: '',
+    });
 
     useEffect(() => {
       let alive = true;
@@ -446,7 +448,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       const hasGarmentChange = Boolean(effectiveColorGrade && !isGradeIdentity(effectiveColorGrade));
       const hasSkinChange = Boolean(skinTone && skinTone.id !== 'natural');
       if (!hasGarmentChange && !hasSkinChange) {
-        setGradedSrc(effectiveRawModelSrc);
+        setGradedState({ rawSrc: effectiveRawModelSrc, url: effectiveRawModelSrc });
         return;
       }
       void renderSkinSafeRunwayImage(
@@ -457,17 +459,23 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
         skinTone
       )
         .then((outUrl) => {
-          if (alive) setGradedSrc(outUrl);
+          if (alive) setGradedState({ rawSrc: effectiveRawModelSrc, url: outUrl });
         })
         .catch(() => {
-          if (alive) setGradedSrc(effectiveRawModelSrc);
+          if (alive) setGradedState({ rawSrc: effectiveRawModelSrc, url: effectiveRawModelSrc });
         });
       return () => {
         alive = false;
       };
     }, [effectiveRawModelSrc, garmentMaskUrl, effectiveColorGrade, skinTone]);
 
-    const targetDisplaySrc = gradedSrc || effectiveRawModelSrc;
+    // Never display a stale graded image belonging to a different pose/garment
+    const targetDisplaySrc =
+      gradedState.rawSrc === effectiveRawModelSrc && gradedState.url
+        ? gradedState.url
+        : effectiveRawModelSrc;
+
+    const poseFlipX = Boolean(static2DMode && activePose2D?.flipX);
 
     useEffect(() => {
       preloadPhotoUrls(resolved.availableFrames.map((f) => f.src));
@@ -478,12 +486,18 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       if (!nextSrc) return;
       if (!displayedSrc) {
         setDisplayedSrc(nextSrc);
+        lastDisplayedFlipXRef.current = poseFlipX;
         return;
       }
-      if (nextSrc === displayedSrc) return;
+      if (nextSrc === displayedSrc) {
+        lastDisplayedFlipXRef.current = poseFlipX;
+        return;
+      }
 
       setPreviousSrc(displayedSrc);
+      setPreviousFlipX(lastDisplayedFlipXRef.current);
       setDisplayedSrc(nextSrc);
+      lastDisplayedFlipXRef.current = poseFlipX;
       setIsFading(true);
 
       if (fadeTimerRef.current) {
@@ -494,7 +508,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
         setIsFading(false);
         fadeTimerRef.current = null;
       }, 220);
-    }, [targetDisplaySrc, displayedSrc]);
+    }, [targetDisplaySrc, displayedSrc, poseFlipX]);
 
     useEffect(() => {
       return () => {
@@ -704,7 +718,13 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
 
         ctx.save();
         ctx.filter = knitRelief ? mood.imageFilter : mood.imageFilterFlat;
-        ctx.drawImage(superModel, drawX, drawY, targetW, targetH);
+        if (poseFlipX) {
+          ctx.translate(drawX + targetW / 2, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(superModel, -targetW / 2, drawY, targetW, targetH);
+        } else {
+          ctx.drawImage(superModel, drawX, drawY, targetW, targetH);
+        }
         ctx.restore();
 
         // 4. Optional subtle native 8K vector caption omitted in Clean Photo (Sin interfaz) mode
@@ -714,7 +734,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           ctx.fillStyle = 'rgba(84, 42, 18, 0.82)';
           ctx.textAlign = 'center';
           ctx.fillText(
-            `El Vestidor Dorado · ${resolved.outfitName} · ${resolved.activeFrame.label}`,
+            `El Vestidor Dorado · ${resolved.outfitName} · ${activePose2D?.title ?? resolved.activeFrame.label}`,
             W / 2,
             H - Math.round(32 * unit)
           );
@@ -723,7 +743,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
 
         return canvas.toDataURL('image/png');
       },
-      [lightPreset, knitRelief, resolved.outfitName, resolved.activeFrame.label]
+      [lightPreset, knitRelief, poseFlipX, resolved.outfitName, resolved.activeFrame.label, activePose2D?.title]
     );
 
     const exportTransparentModelWithRug = useCallback(
@@ -887,6 +907,44 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       },
       [playClick, applyScale2D, getPanLimits, onChangeModelScale, stageBox.h]
     );
+
+    // Sync camera zoom & pan cleanly whenever the user switches 2D pose framing
+    const lastAppliedPoseIdRef = useRef<string | undefined>(activePose2D?.id);
+    useEffect(() => {
+      if (!static2DMode || !activePose2D) return;
+      if (lastAppliedPoseIdRef.current === activePose2D.id) return;
+      lastAppliedPoseIdRef.current = activePose2D.id;
+
+      const sh = stageRef.current?.clientHeight || stageBox.h || 600;
+      if (activePose2D.framing === 'mid') {
+        const targetZoom = 1.62;
+        const { maxPanY } = getPanLimits(targetZoom);
+        const targetY = Math.max(-maxPanY, Math.min(maxPanY, Math.round(sh * 0.14 * targetZoom)));
+        zoomRef.current = targetZoom;
+        setZoom(targetZoom);
+        setPan({ x: 0, y: targetY });
+        onChangeModelScale?.(targetZoom);
+      } else if (activePose2D.framing === 'portrait') {
+        const targetZoom = 2.05;
+        const { maxPanY } = getPanLimits(targetZoom);
+        const targetY = Math.max(-maxPanY, Math.min(maxPanY, Math.round(sh * 0.29 * targetZoom)));
+        zoomRef.current = targetZoom;
+        setZoom(targetZoom);
+        setPan({ x: 0, y: targetY });
+        onChangeModelScale?.(targetZoom);
+      } else if (activePose2D.framing === 'wide') {
+        const targetZoom = 0.88;
+        zoomRef.current = targetZoom;
+        setZoom(targetZoom);
+        setPan({ x: 0, y: 0 });
+        onChangeModelScale?.(targetZoom);
+      } else {
+        zoomRef.current = 1.0;
+        setZoom(1.0);
+        setPan({ x: 0, y: 0 });
+        onChangeModelScale?.(1.0);
+      }
+    }, [static2DMode, activePose2D, getPanLimits, onChangeModelScale, stageBox.h]);
 
     const resizeHandleRef = useRef<{
       active: boolean;
@@ -1141,14 +1199,10 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
     const mood = STUDIO_MOOD_MAP[lightPreset] ?? STUDIO_MOOD_MAP.vestidor_lujo;
 
     const framingScale = useMemo(() => {
-      if (static2DMode && activePose2D) {
-        if (activePose2D.framing === 'mid') return 1.28;
-        if (activePose2D.framing === 'wide') return 0.92;
-        return 1.0;
-      }
+      if (static2DMode) return 1.0;
       const h = measurements?.height ?? 1.0;
       return Math.max(0.94, Math.min(1.04, 1 + (h - 1) * 0.35));
-    }, [measurements?.height, static2DMode, activePose2D]);
+    }, [measurements?.height, static2DMode]);
 
     const floatY =
       !static2DMode && isAnimatingPose && !reducedMotion
@@ -1174,8 +1228,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
     const rugParallaxX = parallax.x * 2.5 * parallaxStrength + floatX * 0.25;
     const modelParallaxX = parallax.x * 4 * parallaxStrength + floatX;
     const modelParallaxY = parallax.y * 1.8 * parallaxStrength + floatY;
-    const poseFlipX = Boolean(static2DMode && activePose2D?.flipX);
-    const poseOriginY = static2DMode && activePose2D?.framing === 'mid' ? '28%' : '100%';
+    const poseOriginY = '100%';
 
     const activeFilter = knitRelief && !effectiveColorGrade?.exactDye ? mood.imageFilter : mood.imageFilterFlat;
     const activeShadow = knitRelief
@@ -1443,7 +1496,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
                     style={{
                       opacity: isFading ? 0 : 1,
                       filter: combinedImgFilter,
-                      transform: poseFlipX ? 'scaleX(-1)' : undefined,
+                      transform: previousFlipX ? 'scaleX(-1)' : undefined,
                     }}
                   />
                 )}
@@ -1574,54 +1627,70 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
               static2DMode ? 'top-11 left-2' : 'top-2 left-2.5'
             } right-32 z-30 flex flex-wrap items-center gap-1.5`}
           >
-            {customPhoto && (
-              <span className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#5b3319]/90 border border-[#f2d08b] text-[#fff6e5] text-[10.5px] font-semibold shadow">
-                <span className="truncate max-w-[140px]">{customPhoto.label}</span>
-                <button
-                  type="button"
-                  onClick={() => setCustomPhoto(null)}
-                  title="Quitar fotografía personalizada"
-                  className="text-[#f7d99b] hover:text-white cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
-            )}
-            {showClothing && selectedTop && !customPhoto && (
-              <span className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#fff7ea]/95 border border-[#c8965d] text-[#4c2811] text-[10.5px] font-bold shadow-sm">
-                <span
-                  className="w-2.5 h-2.5 rounded-full border border-[#7c4d26]/40 shrink-0"
-                  style={{ backgroundColor: overrideTopPalette?.[0] || selectedTop.accentColor }}
-                />
-                <span className="truncate max-w-[140px]">{selectedTop.name}</span>
-                <button
-                  type="button"
-                  onClick={onClearTop}
-                  title="Quitar prenda superior"
-                  className="text-[#8d552c] hover:text-[#451d07] cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
-            )}
-            {showClothing && selectedBottom && !customPhoto && (
-              <span className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#fff7ea]/95 border border-[#c8965d] text-[#4c2811] text-[10.5px] font-bold shadow-sm">
-                <span
-                  className="w-2.5 h-2.5 rounded-full border border-[#7c4d26]/40 shrink-0"
-                  style={{
-                    backgroundColor: overrideBottomPalette?.[0] || selectedBottom.accentColor,
-                  }}
-                />
-                <span className="truncate max-w-[140px]">{selectedBottom.name}</span>
-                <button
-                  type="button"
-                  onClick={onClearBottom}
-                  title="Quitar prenda inferior"
-                  className="text-[#8d552c] hover:text-[#451d07] cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
+            {isBaseAngleFallback && activeGarment && !customPhoto ? (
+              <button
+                type="button"
+                onClick={() => {
+                  playClick();
+                  onRequestNaturalPose?.();
+                }}
+                title="Esta prenda solo tiene vista frontal. Haz clic para volver a verla puesta."
+                className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#fff3d6]/95 hover:bg-white border border-[#c88f44] text-[#4c2811] text-[10.5px] font-bold shadow-sm cursor-pointer transition-colors"
+              >
+                <span>Vista base ({activePose2D?.title}) · Ver {activeGarment.name}</span>
+              </button>
+            ) : (
+              <>
+                {customPhoto && (
+                  <span className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#5b3319]/90 border border-[#f2d08b] text-[#fff6e5] text-[10.5px] font-semibold shadow">
+                    <span className="truncate max-w-[140px]">{customPhoto.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => setCustomPhoto(null)}
+                      title="Quitar fotografía personalizada"
+                      className="text-[#f7d99b] hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                )}
+                {showClothing && selectedTop && !customPhoto && (
+                  <span className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#fff7ea]/95 border border-[#c8965d] text-[#4c2811] text-[10.5px] font-bold shadow-sm">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-[#7c4d26]/40 shrink-0"
+                      style={{ backgroundColor: overrideTopPalette?.[0] || selectedTop.accentColor }}
+                    />
+                    <span className="truncate max-w-[140px]">{selectedTop.name}</span>
+                    <button
+                      type="button"
+                      onClick={onClearTop}
+                      title="Quitar prenda superior"
+                      className="text-[#8d552c] hover:text-[#451d07] cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                )}
+                {showClothing && selectedBottom && !customPhoto && (
+                  <span className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#fff7ea]/95 border border-[#c8965d] text-[#4c2811] text-[10.5px] font-bold shadow-sm">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-[#7c4d26]/40 shrink-0"
+                      style={{
+                        backgroundColor: overrideBottomPalette?.[0] || selectedBottom.accentColor,
+                      }}
+                    />
+                    <span className="truncate max-w-[140px]">{selectedBottom.name}</span>
+                    <button
+                      type="button"
+                      onClick={onClearBottom}
+                      title="Quitar prenda inferior"
+                      className="text-[#8d552c] hover:text-[#451d07] cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                )}
+              </>
             )}
           </div>
         )}
