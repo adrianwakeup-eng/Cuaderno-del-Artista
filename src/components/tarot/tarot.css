@@ -788,10 +788,15 @@
 .tarot-full-guitar-stage {
   display: grid;
   place-items: center;
+  padding-top: 2.6rem;
   container-type: size;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+}
+.tarot-full-guitar-stage[data-locked='true'] {
+  padding-top: 0;
+  cursor: default;
 }
 .tarot-full-guitar-stage[data-locked='false'] { cursor: grab; }
 .tarot-full-guitar-stage[data-locked='false'][data-dragging='true'] { cursor: grabbing; }
@@ -1044,14 +1049,6 @@
   .tarot-guitar-hover[data-entering='true'] .tarot-guitar-relief { animation: none; }
 }
 
-.tarot-full-guitar-stage { cursor: grab; user-select: none; }
-.tarot-full-guitar-stage:active { cursor: grabbing; }
-.tarot-full-guitar-board { transition: none; }
-.tarot-full-guitar-strings {
-  clip-path: polygon(13% 34%, 89% 41%, 90% 41%, 90% 59%, 89% 59%, 13% 64%);
-}
-.tarot-full-guitar-strings button { right: 11%; }
-
 .tarot-full-guitar-stage[hidden] { display: none; }
 .tarot-touch-frets {
   width: min(100%, 54rem);
@@ -1111,12 +1108,16 @@
 .tarot-guitar-controls {
   position: absolute;
   z-index: 6;
-  top: max(.6rem, env(safe-area-inset-top));
-  left: max(.6rem, env(safe-area-inset-left));
+  top: max(.45rem, env(safe-area-inset-top));
+  left: max(.5rem, env(safe-area-inset-left));
   display: flex;
   align-items: flex-start;
   gap: .45rem;
-  max-width: calc(100vw - 1.2rem);
+  max-width: calc(100vw - 1rem);
+  pointer-events: none;
+}
+.tarot-guitar-controls > * {
+  pointer-events: auto;
 }
 .tarot-guitar-controls .tarot-guitar-tuner {
   position: relative;
@@ -1194,8 +1195,8 @@
 
 .tarot-needle-tuner {
   z-index: 1;
-  width: clamp(9rem, 17vw, 13rem);
-  padding: .3rem;
+  width: clamp(8.5rem, 15.5vw, 11.8rem);
+  padding: .24rem;
   overflow: hidden;
   border-color: #af8067;
   background: linear-gradient(#592923, #321915);
@@ -1204,35 +1205,36 @@
 .tarot-needle-tuner .tarot-tuner-dial {
   display: block;
   position: relative;
-  padding-bottom: 1rem;
+  padding-bottom: .82rem;
   border-radius: .45rem .45rem 30% 30%;
   background: radial-gradient(ellipse at 50% 75%, #fff4ca, #d9ba85);
 }
-.tarot-tuner-dial svg { width: 100%; display: block; }
+.tarot-tuner-dial svg { width: 100%; display: block; max-height: 54px; }
 .tarot-tuner-needle { transform-origin: 90px 88px; transition: transform 85ms linear; }
 .tarot-needle-tuner .tarot-tuner-dial output {
-  position: absolute; left: 50%; bottom: .1rem; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: .08rem; transform: translateX(-50%);
   min-width: 3.5rem; border: 2px solid #64392e; border-radius: 1rem;
   color: #d2ffae; background: #173813; box-shadow: inset 0 0 .5rem #86dc534d;
-  font: 700 .9rem ui-monospace, monospace;
+  font: 700 .8rem ui-monospace, monospace;
 }
 .tarot-tuner-frequency {
-  margin-inline-start: .4rem;
-  font-size: .78rem;
+  margin-inline-start: .35rem;
+  font-size: .72rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .tarot-needle-tuner .tarot-tuner-dial output:has(.tarot-tuner-frequency) {
   width: max-content;
-  max-width: calc(100% - .5rem);
-  padding-inline: .35rem;
+  max-width: calc(100% - .4rem);
+  padding-inline: .3rem;
 }
-.tarot-needle-tuner button { min-height: 30px; padding-inline: .25rem; }
-.tarot-needle-tuner .tarot-tuner-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: .15rem; }
-.tarot-needle-tuner .tarot-tuner-options button { font-size: .72rem; padding-inline: .15rem; white-space: nowrap; }
-.tarot-needle-tuner .tarot-tuner-strings { display: grid; grid-template-columns: repeat(3, 1fr); gap: .15rem; }
+.tarot-needle-tuner button { min-height: 24px; padding-inline: .2rem; margin-top: .18rem; }
+.tarot-needle-tuner .tarot-tuner-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: .12rem; }
+.tarot-needle-tuner .tarot-tuner-options button { font-size: .68rem; padding-inline: .12rem; white-space: nowrap; }
+.tarot-needle-tuner .tarot-tuner-strings { display: grid; grid-template-columns: repeat(3, 1fr); gap: .12rem; }
+.tarot-needle-tuner .tarot-tuner-strings button { font-size: .72rem; }
 .tarot-needle-tuner button[data-current="true"] { color: #e2ffcb; background: #285424; }
-.tarot-needle-tuner .tarot-tuner-mic { width: 100%; }
+.tarot-needle-tuner .tarot-tuner-mic { width: 100%; font-size: .72rem; }
 @media (prefers-reduced-motion: reduce) { .tarot-tuner-needle { transition: none; } }
 .tarot-full-guitar-board { z-index: 3; pointer-events: none; }
 .tarot-full-guitar-board svg > :not(defs) { pointer-events: visiblePainted; }

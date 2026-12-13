@@ -459,7 +459,14 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
               {notes.map((label, index) => (
                 <g key={label} role="button" tabIndex={0} aria-label={`Tocar ${label} al aire`}
                   style={{ cursor: 'pointer' }}
-                  onClick={() => pluck(index, .35, 0)}
+                  onPointerDown={(event) => {
+                    if (event.pointerType === 'mouse' && event.button !== 0) return;
+                    event.stopPropagation();
+                    pluck(index, .35, 0);
+                  }}
+                  onClick={(event) => {
+                    if (event.detail === 0) pluck(index, .35, 0);
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
@@ -506,10 +513,12 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
                 ))}
               </g>
             </svg>
-            {/* Generous multi-touch string & fretboard hit zone (covers bridge, soundhole, all 19 frets & nut cleanly for fingers) */}
+            {/* Generous multi-touch string & fretboard hit zone (expands over entire body when locked so strumming never misses!) */}
             <div className="tarot-full-guitar-strings" role="group"
               style={{
-                clipPath: `polygon(${(bridgeX - 24) / 10}% ${(bridgeY(0) - 28) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(0) - 26) / 3.6}%, ${(nutX + 26) / 10}% ${(nutY(0) - 22) / 3.6}%, ${(nutX + 26) / 10}% ${(nutY(5) + 22) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(5) + 26) / 3.6}%, ${(bridgeX - 24) / 10}% ${(bridgeY(5) + 28) / 3.6}%)`,
+                clipPath: guitarLocked
+                  ? `polygon(${(bridgeX - 55) / 10}% 12%, ${neckJoinX / 10}% 14%, ${(nutX + 45) / 10}% 24%, ${(nutX + 45) / 10}% 76%, ${neckJoinX / 10}% 86%, ${(bridgeX - 55) / 10}% 88%)`
+                  : `polygon(${(bridgeX - 28) / 10}% ${(bridgeY(0) - 30) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(0) - 28) / 3.6}%, ${(nutX + 28) / 10}% ${(nutY(0) - 24) / 3.6}%, ${(nutX + 28) / 10}% ${(nutY(5) + 24) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(5) + 28) / 3.6}%, ${(bridgeX - 28) / 10}% ${(bridgeY(5) + 30) / 3.6}%)`,
               }}
               aria-label="Cuerdas de guitarra"
               onPointerDown={(event) => {
@@ -527,7 +536,13 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
                   event.pointerType === 'pen' && event.pressure > 0
                     ? Math.max(0.24, Math.min(1, event.pressure))
                     : 0.34;
-                pluck(point.string, attack, undefined, point.x);
+                // Only pluck immediately if finger touches within the string band;
+                // if starting a wide strum above/below the strings in locked mode, pluck on crossing!
+                const minBandY = stringPosition(0, point.x) - 26;
+                const maxBandY = stringPosition(notes.length - 1, point.x) + 26;
+                if (point.y >= minBandY && point.y <= maxBandY) {
+                  pluck(point.string, attack, undefined, point.x);
+                }
               }}
               onPointerMove={(event) => {
                 const finger = pointers.current.get(event.pointerId);
@@ -542,6 +557,16 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
                   if (next.string !== previous.string || next.fret !== previous.fret) {
                     pluck(next.string, attack, undefined, next.x);
                   }
+                  return;
+                }
+                const prevMin = stringPosition(0, previous.x) - 26;
+                const prevMax = stringPosition(notes.length - 1, previous.x) + 26;
+                const nextMin = stringPosition(0, next.x) - 26;
+                const nextMax = stringPosition(notes.length - 1, next.x) + 26;
+                const wasOutside = previous.y < prevMin || previous.y > prevMax;
+                const isInside = next.y >= nextMin && next.y <= nextMax;
+                if (wasOutside && isInside) {
+                  pluck(next.string, attack, undefined, next.x);
                   return;
                 }
                 if (previous.string === next.string) return;
@@ -563,8 +588,27 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
               onPointerCancel={(event) => pointers.current.delete(event.pointerId)}
               onLostPointerCapture={(event) => pointers.current.delete(event.pointerId)}>
               {activeStringLabels.map((note, index) => (
-                <button key={`${index}-${note}`} type="button" style={{ top: `${nutY(index) / 3.6}%`, color: noteColor(activeMidi[index]), pointerEvents: 'none' }}
-                  onClick={() => pluck(index, .35, 0)}>{note}</button>
+                <button
+                  key={`${index}-${note}`}
+                  type="button"
+                  style={{
+                    top: `${nutY(index) / 3.6}%`,
+                    right: '8.5%',
+                    color: noteColor(activeMidi[index]),
+                    pointerEvents: 'auto',
+                  }}
+                  onPointerDown={(event) => {
+                    if (event.pointerType === 'mouse' && event.button !== 0) return;
+                    event.stopPropagation();
+                    pluck(index, 0.35, 0, nutX);
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (event.detail === 0) pluck(index, 0.35, 0, nutX);
+                  }}
+                >
+                  {note}
+                </button>
               ))}
             </div>
           </div>
