@@ -2,7 +2,6 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
-import { AdminAccessGate } from './components/AdminAccessGate';
 import './index.css';
 
 // Register PWA service worker only over HTTP(S) (never inside Electron app:// or file://)
@@ -64,8 +63,6 @@ class AppErrorBoundary extends React.Component<
 
 createRoot(document.getElementById('root')!).render(
   <AppErrorBoundary>
-    <AdminAccessGate>
-      <App />
-    </AdminAccessGate>
+    <App />
   </AppErrorBoundary>
 );

@@ -11,6 +11,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - name: Descargar código del repositorio
         uses: actions/checkout@v4
@@ -19,51 +20,47 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
 
       - name: Instalar dependencias del proyecto
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
-      - name: Instalar Electron y electron-builder
-        run: npm install --save-dev --legacy-peer-deps --no-audit --no-fund electron electron-builder
-
       - name: Compilar aplicación web
         run: npm run build
 
-      - name: Generar instalador y portable para Windows (.exe)
-        run: npx electron-builder --win --config electron-builder.json --publish never
+      - name: Generar ejecutable portable para Windows (.exe)
+        run: npx electron-builder --win portable --x64 --config electron-builder.json --publish never
 
-      - name: Verificar ejecutables generados
+      - name: Verificar ejecutable portable generado
         shell: pwsh
         run: Get-ChildItem -Path release -Filter *.exe
 
-      - name: Subir instalador de Windows
-        uses: actions/upload-artifact@v4
-        with:
-          name: Cuaderno-del-Artista-Instalador
-          path: release/*Instalador-*.exe
-          if-no-files-found: error
-
-      - name: Subir ejecutable portable de Windows
+      - name: Subir ejecutable portable de Windows como Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Cuaderno-del-Artista-Portable
           path: release/*Portable-*.exe
+          retention-days: 30
           if-no-files-found: error
 
-      - name: Publicar Portable e Instalador en GitHub Release para descarga directa
+      - name: Publicar Portable .exe en GitHub Release para descarga directa
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Continue"
-          $tag = "v4.0-descarga-directa"
+          $tag = "v4.1-descarga-directa"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --title "Cuaderno del Artista v4.0 (Android Galaxy Note 9 + PC Portable)" --notes "Descarga directa del APK Android compatible con Samsung Galaxy Note 9 y la aplicación Portable para PC Windows." --latest 2>$null
+            gh release create $tag `
+              --title "Cuaderno del Artista v4.1 (APK Galaxy Note 9 + PC Portable .exe)" `
+              --notes "Descarga directa del APK Android compatible con Samsung Galaxy Note 9 (Android 8.1-15, S Pen, firma V1+V2, 100% offline) y la aplicación Portable .exe para PC Windows." `
+              --latest 2>$null
           }
           $ErrorActionPreference = "Stop"
           $portable = Get-ChildItem -Path release -Filter "*Portable-*.exe" | Select-Object -First 1
-          $installer = Get-ChildItem -Path release -Filter "*Instalador-*.exe" | Select-Object -First 1
-          if ($portable) { gh release upload $tag $portable.FullName --clobber }
-          if ($installer) { gh release upload $tag $installer.FullName --clobber }
-
+          if ($portable) {
+            gh release upload $tag $portable.FullName --clobber
+          } else {
+            throw "No se encontró el archivo Portable .exe en release/"
+          }
