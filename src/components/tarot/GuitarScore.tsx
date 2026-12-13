@@ -143,6 +143,7 @@ export function GuitarScore(props: GuitarScoreProps) {
       title: cleanTitle,
       subtitle: payload.subtitle,
       staveCount: payload.staveCount,
+      columns: payload.columns,
       createdAt: existing?.createdAt ?? new Date().toISOString(),
       tempo: payload.tempo,
     };
@@ -255,14 +256,14 @@ function ScoreSheet({
     ? CUSTOM_COLUMNS
     : preset
       ? preset.columns
-      : CUSTOM_COLUMNS;
+      : (customMeta?.columns ?? CUSTOM_COLUMNS);
 
   const dialog = useRef<HTMLDialogElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const [score, setScore] = useState<StoredScore>(() =>
     transientScale
       ? transientScale.score
-      : loadMelodyScore(melodyId, preset, customMeta?.title ?? 'Mi partitura')
+      : loadMelodyScore(melodyId, preset, customMeta?.title ?? 'Mi partitura', customMeta?.columns)
   );
   const staveCount = transientScale
     ? Math.max(1, Math.round(transientScale.score.lines.length / strings.length))

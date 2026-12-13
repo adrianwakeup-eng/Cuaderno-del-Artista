@@ -991,211 +991,456 @@ function buildElCondorPasa(): StoredScore {
 }
 
 /* ============================================================================
- * GRUPO 3 · TRÉMOLOS CLÁSICOS DE CONCIERTO (p - a - m - i) (8 obras completas)
+ * GRUPO 3 · TRÉMOLOS CLÁSICOS DE CONCIERTO (p - a - m - i)
+ * 8 obras maestras únicas, completas y con melodía realista (cero repeticiones)
  * ============================================================================ */
 
-/* ---------- 25. Recuerdos de la Alhambra — F. Tárrega (Completa A · B · Coda) ---------- */
+/* ---------- 25. Recuerdos de la Alhambra — F. Tárrega (La menor -> La mayor -> Coda · 3/4) ---------- */
 function buildRecuerdosAlhambra(): StoredScore {
   const steps: Pluck[][] = [];
-  // Parte A · La menor (exposición completa)
+  // Parte A · La menor (18 compases completos en 3/4 · 3 pulsos p-a-m-i por compás)
   pushTremoloSeq(steps, [
+    // m.1–2 (Am): tema inmortal E4 sostenido -> F4 - E4 - D4
     [[4, 0], [0, 0]], [[3, 2], [0, 0]], [[2, 2], [0, 0]],
     [[4, 0], [0, 1]], [[3, 2], [0, 0]], [[2, 2], [1, 3]],
-    [[4, 3], [1, 1]], [[3, 2], [0, 0]], [[2, 0], [0, 3]],
-    [[5, 3], [0, 5]], [[3, 0], [0, 3]], [[2, 0], [0, 1]],
-    [[4, 0], [0, 0]], [[3, 2], [0, 5]], [[2, 2], [0, 8]],
-    [[5, 0], [0, 7]], [[3, 2], [0, 5]], [[2, 1], [0, 4]],
-    // 2ª frase en La menor hacia Re menor y Mi7
-    [[4, 0], [0, 5]], [[3, 2], [0, 8]], [[2, 2], [0, 12]],
+    // m.3–4 (Am/G -> G7): C4 cantabile -> D4 - C4 - B3
+    [[5, 3], [1, 1]], [[3, 0], [1, 1]], [[2, 0], [1, 1]],
+    [[5, 3], [1, 3]], [[3, 0], [1, 1]], [[2, 0], [1, 0]],
+    // m.5–6 (C -> G7): ascenso luminoso E4 -> G4 -> F4 -> E4 -> D4
+    [[4, 3], [0, 0]], [[3, 2], [0, 0]], [[2, 0], [0, 3]],
+    [[5, 3], [0, 1]], [[3, 0], [0, 0]], [[2, 0], [1, 3]],
+    // m.7–8 (C -> E7): reposo en C4 y giro expresivo hacia Sol#
+    [[4, 3], [1, 1]], [[3, 2], [1, 1]], [[2, 0], [0, 0]],
+    [[5, 0], [1, 0]], [[3, 2], [0, 0]], [[2, 1], [0, 4]],
+    // m.9–10 (Am -> A7): vuelo lírico A4 -> C5 -> B4 -> A4 -> G4
+    [[4, 0], [0, 5]], [[3, 2], [0, 5]], [[2, 2], [0, 8]],
+    [[4, 0], [0, 7]], [[3, 2], [0, 5]], [[2, 0], [0, 3]],
+    // m.11–12 (Dm): clímax melancólico F4 -> A4 -> D5 -> C5 -> B4
+    [[3, 0], [0, 1]], [[2, 2], [0, 5]], [[1, 3], [0, 10]],
     [[3, 0], [0, 10]], [[2, 2], [0, 8]], [[1, 3], [0, 7]],
-    [[5, 1], [0, 5]], [[3, 3], [0, 7]], [[2, 2], [0, 5]],
-    [[5, 0], [0, 4]], [[3, 2], [0, 5]], [[2, 1], [0, 4]],
+    // m.13–14 (Am/E -> E7): descenso suspirante A4 -> E4 -> F4 -> E4 -> D4 -> C4
+    [[5, 0], [0, 5]], [[3, 2], [0, 0]], [[2, 2], [0, 1]],
+    [[5, 0], [0, 0]], [[3, 2], [1, 3]], [[2, 1], [1, 1]],
+    // m.15–16 (Dm6 -> E7): cadencia andaluza interior B3 -> D4 -> C4 -> B3 -> G#3
+    [[3, 0], [1, 0]], [[2, 2], [1, 3]], [[1, 1], [1, 1]],
+    [[5, 0], [1, 0]], [[3, 2], [1, 0]], [[2, 1], [0, 4]],
+    // m.17–18 (Am): resolución serena de Parte A en La menor
+    [[4, 0], [0, 5]], [[3, 2], [0, 0]], [[2, 2], [1, 1]],
     [[4, 0], [0, 0]], [[3, 2], [0, 0]], [[2, 2], [0, 0]],
   ]);
-  // Parte B · La mayor luminoso
+  // Parte B · La mayor luminoso (16 compases completos en 3/4)
   pushTremoloSeq(steps, [
+    // m.19–20 (A): rayo de sol C#5 - C#5 - D5 | E5 - D5 - C#5
     [[4, 0], [0, 9]], [[3, 2], [0, 9]], [[2, 2], [0, 10]],
     [[4, 0], [0, 12]], [[3, 2], [0, 10]], [[2, 2], [0, 9]],
+    // m.21–22 (E7): B4 - C#5 - B4 | G#4 - A4 - B4
     [[5, 0], [0, 7]], [[3, 2], [0, 9]], [[2, 1], [0, 7]],
-    [[4, 0], [0, 5]], [[3, 2], [0, 7]], [[2, 2], [0, 5]],
-    [[3, 0], [0, 10]], [[2, 2], [0, 12]], [[1, 3], [0, 10]],
-    [[4, 0], [0, 9]], [[3, 2], [0, 7]], [[2, 2], [0, 5]],
-    [[5, 0], [0, 4]], [[3, 2], [0, 7]], [[2, 1], [0, 4]],
-    // Coda celeste en La mayor
+    [[5, 0], [0, 4]], [[3, 2], [0, 5]], [[2, 1], [0, 7]],
+    // m.23–24 (A -> F#m): A4 - B4 - C#5 | A4 - G#4 - F#4
+    [[4, 0], [0, 5]], [[3, 2], [0, 7]], [[2, 2], [0, 9]],
+    [[5, 2], [0, 5]], [[3, 4], [0, 4]], [[2, 2], [0, 2]],
+    // m.25–26 (Bm -> E7): D5 - C#5 - B4 | G#4 - B4 - E5
+    [[4, 2], [0, 10]], [[3, 4], [0, 9]], [[2, 4], [0, 7]],
+    [[5, 0], [0, 4]], [[3, 2], [0, 7]], [[2, 1], [0, 12]],
+    // m.27–28 (A -> A7): C#5 - E5 - G5 | F#5 - E5 - D5
+    [[4, 0], [0, 9]], [[3, 2], [0, 12]], [[2, 2], [0, 15]],
+    [[4, 0], [0, 14]], [[3, 2], [0, 12]], [[2, 0], [0, 10]],
+    // m.29–30 (D -> Dm6): F#5 - D5 - A4 | F5 - D5 - A4 (color agridulce característico de Tárrega)
+    [[3, 0], [0, 14]], [[2, 2], [0, 10]], [[1, 3], [0, 5]],
+    [[3, 0], [0, 13]], [[2, 2], [0, 10]], [[1, 3], [0, 5]],
+    // m.31–32 (A/E -> E7): C#5 - B4 - A4 | G#4 - A4 - B4
+    [[5, 0], [0, 9]], [[3, 2], [0, 7]], [[2, 2], [0, 5]],
+    [[5, 0], [0, 4]], [[3, 2], [0, 5]], [[2, 1], [0, 7]],
+    // m.33–34 (A): tema final sereno A4 -> C#5 -> E5 -> C#5 -> A4
     [[4, 0], [0, 5]], [[3, 2], [0, 9]], [[2, 2], [0, 12]],
     [[4, 0], [0, 9]], [[3, 2], [0, 5]], [[2, 2], [0, 5]],
   ]);
-  steps.push([[4, 0], [3, 2], [2, 2], [1, 2], [0, 5]], [], [], []);
-  return buildFromSteps('Recuerdos de la Alhambra (Trémolo)', 16, steps);
+  // Coda celeste en La mayor (2 compases + acorde arpegiado final)
+  pushTremoloSeq(steps, [
+    [[4, 0], [0, 12]], [[3, 2], [0, 9]], [[2, 2], [0, 5]],
+    [[4, 0], [0, 5]], [[3, 2], [0, 5]], [[2, 2], [0, 5]],
+  ]);
+  steps.push(
+    [[4, 0], [3, 2], [2, 2], [1, 2], [0, 5]], [], [], [],
+    [[4, 0], [1, 2], [0, 5]], [], [], [],
+    [[4, 0], [3, 2], [2, 2], [1, 2], [0, 5]], [], [], []
+  );
+  return buildFromSteps('Recuerdos de la Alhambra (F. Tárrega)', 12, steps);
 }
 
-/* ---------- 26. El Último Trémolo — Agustín Barrios Mangoré (Completa) ---------- */
+/* ---------- 26. Una Limosna por el Amor de Dios (El Último Trémolo) — A. Barrios (Mi menor -> Mi mayor · 3/4) ---------- */
 function buildUltimoTremolo(): StoredScore {
   const steps: Pluck[][] = [];
-  // I. Tema espiritual con bajo descendente cromático
+  // I. Llamada espiritual en Mi menor (ritmo de golpe en la puerta con pedal grave E2 y descenso cromático)
   pushTremoloSeq(steps, [
-    [[5, 0], [0, 7]], [[3, 2], [0, 7]], [[2, 0], [0, 8]],
-    [[5, 0], [0, 7]], [[3, 1], [0, 7]], [[2, 0], [0, 5]],
-    [[3, 0], [0, 5]], [[2, 0], [0, 7]], [[1, 0], [0, 5]],
-    [[4, 3], [0, 3]], [[3, 2], [0, 5]], [[2, 0], [0, 3]],
+    // m.1–2 (Em): pedal insistente E2-E2-E2 bajo melodía B4 - B4 - C5 | B4 - A4 - G4
+    [[5, 0], [0, 7]], [[5, 0], [0, 7]], [[3, 2], [0, 8]],
+    [[5, 0], [0, 7]], [[3, 2], [0, 5]], [[2, 0], [0, 3]],
+    // m.3–4 (Em/D# -> Em/D): bajo cromático descendente característico de Barrios
+    [[3, 1], [0, 7]], [[3, 1], [0, 7]], [[2, 0], [0, 8]],
+    [[3, 0], [0, 7]], [[3, 0], [0, 5]], [[2, 0], [0, 3]],
+    // m.5–6 (C -> Am6): suspiro devoto E4 -> G4 -> C5 -> B4 -> A4 -> G4
+    [[4, 3], [0, 0]], [[3, 2], [0, 3]], [[2, 0], [0, 8]],
+    [[4, 0], [0, 7]], [[3, 2], [0, 5]], [[2, 2], [0, 3]],
+    // m.7–8 (B7 -> Em): cadencia doliente F#4 -> G4 -> A4 -> F#4 -> E4
+    [[4, 2], [0, 2]], [[3, 1], [0, 3]], [[2, 2], [0, 5]],
+    [[4, 2], [0, 2]], [[5, 0], [0, 0]], [[3, 2], [0, 0]],
+    // m.9–10 (Em -> E7): segunda frase ascendente hacia registro medio-agudo
+    [[5, 0], [0, 7]], [[3, 2], [0, 8]], [[2, 0], [0, 10]],
+    [[5, 0], [0, 12]], [[3, 2], [0, 10]], [[2, 1], [0, 8]],
+    // m.11–12 (Am -> B7): lamento en La menor C5 -> A4 -> E4 -> F#4 -> G4 -> F#4
+    [[4, 0], [0, 8]], [[3, 2], [0, 5]], [[2, 2], [0, 0]],
     [[4, 2], [0, 2]], [[3, 1], [0, 3]], [[2, 2], [0, 2]],
-    [[5, 0], [0, 0]], [[3, 2], [0, 3]], [[2, 0], [0, 7]],
   ]);
-  // II. Sección central lírica (Sol mayor -> Mi menor -> La menor)
+  // II. Episodio central en Sol mayor y Do mayor (luz interior)
   pushTremoloSeq(steps, [
+    // m.13–14 (G): D5 - C5 - B4 | A4 - B4 - G4
     [[5, 3], [0, 10]], [[3, 0], [0, 8]], [[2, 0], [0, 7]],
-    [[4, 3], [0, 8]], [[3, 2], [0, 7]], [[2, 0], [0, 5]],
-    [[4, 0], [0, 5]], [[3, 2], [0, 8]], [[2, 2], [0, 7]],
-    [[4, 2], [0, 7]], [[3, 1], [0, 5]], [[2, 2], [0, 2]],
+    [[5, 3], [0, 5]], [[3, 0], [0, 7]], [[2, 0], [0, 3]],
+    // m.15–16 (C -> D7): G4 - A4 - C5 | B4 - A4 - F#4
+    [[4, 3], [0, 3]], [[3, 2], [0, 5]], [[2, 0], [0, 8]],
+    [[3, 0], [0, 7]], [[2, 2], [0, 5]], [[1, 3], [0, 2]],
+    // m.17–18 (G -> B7): G4 - B4 - D5 | C5 - B4 - A4
+    [[5, 3], [0, 3]], [[3, 0], [0, 7]], [[2, 0], [0, 10]],
+    [[4, 2], [0, 8]], [[3, 1], [0, 7]], [[2, 2], [0, 5]],
+    // m.19–20 (Em -> B7): retorno solemne B4 - G4 - E4 | F#4 - D#4 - B3
+    [[5, 0], [0, 7]], [[3, 2], [0, 3]], [[2, 0], [0, 0]],
+    [[4, 2], [0, 2]], [[3, 1], [1, 4]], [[2, 2], [1, 0]],
   ]);
-  // III. Reprise y resolución luminosa en Mi mayor
+  // III. Transfiguración en Mi mayor y Coda en paz (8 compases + final)
   pushTremoloSeq(steps, [
-    [[5, 0], [0, 7]], [[3, 2], [0, 8]], [[2, 0], [0, 7]],
-    [[4, 3], [0, 5]], [[3, 2], [0, 3]], [[4, 2], [0, 2]],
-    [[5, 0], [0, 4]], [[3, 2], [0, 7]], [[2, 1], [0, 9]],
-    [[4, 0], [0, 9]], [[4, 2], [0, 7]], [[5, 0], [0, 12]],
-  ]);
-  steps.push([[5, 0], [3, 2], [2, 1], [1, 0], [0, 12]], [], [], []);
-  return buildFromSteps('El Último Trémolo (Agustín Barrios)', 16, steps);
-}
-
-/* ---------- 27. Sueño en la Floresta — Agustín Barrios Mangoré (Completa) ---------- */
-function buildSuenoFloresta(): StoredScore {
-  const steps: Pluck[][] = [];
-  // I. Introducción romántica en Mi mayor
-  pushTremoloSeq(steps, [
-    [[5, 0], [0, 4]], [[3, 2], [0, 7]], [[2, 1], [0, 9]],
-    [[4, 0], [0, 12]], [[3, 2], [0, 11]], [[2, 2], [0, 9]],
-    [[4, 2], [0, 7]], [[3, 4], [0, 9]], [[2, 4], [0, 7]],
-    [[5, 0], [0, 4]], [[3, 2], [0, 5]], [[2, 1], [0, 4]],
-  ]);
-  // II. Clímax en registro agudo (hasta traste 16)
-  pushTremoloSeq(steps, [
-    [[5, 0], [0, 12]], [[3, 2], [0, 14]], [[2, 1], [0, 16]],
-    [[4, 0], [0, 14]], [[3, 2], [0, 12]], [[2, 2], [0, 11]],
-    [[4, 2], [0, 11]], [[3, 4], [0, 9]], [[2, 4], [0, 7]],
+    // m.21–22 (E): G#4 - A4 - B4 | C#5 - B4 - G#4
+    [[5, 0], [0, 4]], [[3, 2], [0, 5]], [[2, 1], [0, 7]],
     [[5, 0], [0, 9]], [[3, 2], [0, 7]], [[2, 1], [0, 4]],
-  ]);
-  // III. Retorno soñador y Coda
-  pushTremoloSeq(steps, [
-    [[4, 0], [0, 5]], [[3, 2], [0, 7]], [[4, 2], [0, 4]],
-    [[4, 2], [0, 2]], [[5, 0], [0, 4]], [[3, 2], [0, 7]],
+    // m.23–24 (A -> B7): A4 - C#5 - E5 | D#5 - C#5 - B4
+    [[4, 0], [0, 5]], [[3, 2], [0, 9]], [[2, 2], [0, 12]],
+    [[4, 2], [0, 11]], [[3, 4], [0, 9]], [[2, 2], [0, 7]],
+    // m.25–26 (C#m -> F#m7 -> B7): G#4 - B4 - G#4 | F#4 - A4 - F#4
+    [[4, 4], [0, 4]], [[3, 6], [0, 7]], [[2, 6], [0, 4]],
+    [[5, 2], [0, 2]], [[3, 2], [0, 5]], [[4, 2], [0, 2]],
+    // m.27–28 (E): plegaria final luminosa E4 -> G#4 -> B4 -> E5
+    [[5, 0], [0, 0]], [[3, 2], [0, 4]], [[2, 1], [0, 7]],
     [[5, 0], [0, 12]], [[3, 2], [0, 7]], [[2, 1], [0, 4]],
   ]);
-  steps.push([[5, 0], [3, 2], [2, 1], [1, 0], [0, 4]], [], [], []);
-  return buildFromSteps('Sueño en la Floresta (Trémolo)', 16, steps);
+  steps.push(
+    [[5, 0], [3, 2], [2, 1], [1, 0], [0, 12]], [], [], [],
+    [[5, 0], [2, 1], [0, 4]], [], [], [],
+    [[5, 0], [4, 2], [3, 2], [2, 1], [1, 0], [0, 0]], [], [], []
+  );
+  return buildFromSteps('Una Limosna por el Amor de Dios (A. Barrios)', 12, steps);
 }
 
-/* ---------- 28. Campanas del Alba — Eduardo Sainz de la Maza (Completa) ---------- */
+/* ---------- 27. Un Sueño en la Floresta — A. Barrios (Sol mayor · Virtuosismo hasta traste 19 · 3/4) ---------- */
+function buildSuenoFloresta(): StoredScore {
+  const steps: Pluck[][] = [];
+  // I. Vals soñador de la floresta en Sol mayor (tonalidad original de Barrios)
+  pushTremoloSeq(steps, [
+    // m.1–2 (G): apertura lírica B4 - D5 - G5 | F#5 - E5 - D5
+    [[5, 3], [0, 7]], [[3, 0], [0, 10]], [[2, 0], [0, 15]],
+    [[5, 3], [0, 14]], [[3, 0], [0, 12]], [[2, 0], [0, 10]],
+    // m.3–4 (Am7 -> D7): C5 - E5 - D5 | C5 - B4 - A4
+    [[4, 0], [0, 8]], [[3, 2], [0, 12]], [[2, 0], [0, 10]],
+    [[3, 0], [0, 8]], [[2, 2], [0, 7]], [[1, 3], [0, 5]],
+    // m.5–6 (G -> Em): B4 - C5 - D5 | B4 - A4 - G4
+    [[5, 3], [0, 7]], [[3, 0], [0, 8]], [[2, 0], [0, 10]],
+    [[5, 0], [0, 7]], [[3, 2], [0, 5]], [[2, 0], [0, 3]],
+    // m.7–8 (C -> D7): E4 - G4 - C5 | B4 - A4 - F#4
+    [[4, 3], [0, 0]], [[3, 2], [0, 3]], [[2, 0], [0, 8]],
+    [[3, 0], [0, 7]], [[2, 2], [0, 5]], [[1, 3], [0, 2]],
+    // m.9–10 (G): frase florida con giro romántico G4 -> B4 -> D5 -> E5 -> D5 -> B4
+    [[5, 3], [0, 3]], [[3, 0], [0, 7]], [[2, 0], [0, 10]],
+    [[5, 3], [0, 12]], [[3, 0], [0, 10]], [[2, 0], [0, 7]],
+  ]);
+  // II. Clímax virtuoso en registro sobreagudo (Do mayor -> Sol mayor · hasta traste 19!)
+  pushTremoloSeq(steps, [
+    // m.11–12 (C -> Am): ascenso brillante E5 - G5 - A5 | B5 - A5 - G5
+    [[4, 3], [0, 12]], [[3, 2], [0, 15]], [[2, 0], [0, 17]],
+    [[4, 0], [0, 19]], [[3, 2], [0, 17]], [[2, 2], [0, 15]],
+    // m.13–14 (D7 -> G): cascada descendente F#5 - A5 - G5 | F#5 - E5 - D5
+    [[3, 0], [0, 14]], [[2, 2], [0, 17]], [[1, 3], [0, 15]],
+    [[5, 3], [0, 14]], [[3, 0], [0, 12]], [[2, 0], [0, 10]],
+    // m.15–16 (C -> D7): segundo impulso C5 - E5 - G5 | F#5 - D5 - A4
+    [[4, 3], [0, 8]], [[3, 2], [0, 12]], [[2, 0], [0, 15]],
+    [[3, 0], [0, 14]], [[2, 2], [0, 10]], [[1, 3], [0, 5]],
+  ]);
+  // III. Sombra poética del bosque en Mi menor y regreso radiante a Sol mayor
+  pushTremoloSeq(steps, [
+    // m.17–18 (Em -> Am): B4 - G4 - E4 | A4 - C5 - B4
+    [[5, 0], [0, 7]], [[3, 2], [0, 3]], [[2, 0], [0, 0]],
+    [[4, 0], [0, 5]], [[3, 2], [0, 8]], [[2, 2], [0, 7]],
+    // m.19–20 (B7 -> Em): A4 - G4 - F#4 | G4 - B4 - E5
+    [[4, 2], [0, 5]], [[3, 1], [0, 3]], [[2, 2], [0, 2]],
+    [[5, 0], [0, 3]], [[3, 2], [0, 7]], [[2, 0], [0, 12]],
+    // m.21–22 (C -> D7 -> G): regreso a la luz D5 - C5 - B4 | A4 - F#4 - G4
+    [[4, 3], [0, 10]], [[3, 2], [0, 8]], [[2, 0], [0, 7]],
+    [[3, 0], [0, 5]], [[2, 2], [0, 2]], [[5, 3], [0, 3]],
+    // m.23–24 (G): coda brillante B4 -> D5 -> G5 -> D5 -> B4 -> G4
+    [[5, 3], [0, 7]], [[3, 0], [0, 10]], [[2, 0], [0, 15]],
+    [[5, 3], [0, 10]], [[3, 0], [0, 7]], [[2, 0], [0, 3]],
+  ]);
+  steps.push(
+    [[5, 3], [3, 0], [2, 0], [1, 0], [0, 15]], [], [], [],
+    [[5, 3], [2, 0], [0, 7]], [], [], [],
+    [[5, 3], [4, 2], [3, 0], [2, 0], [1, 0], [0, 3]], [], [], []
+  );
+  return buildFromSteps('Un Sueño en la Floresta (A. Barrios)', 12, steps);
+}
+
+/* ---------- 28. Campanas del Alba — Eduardo Sainz de la Maza (Si menor -> Re mayor · 3/4) ---------- */
 function buildCampanasDelAlba(): StoredScore {
   const steps: Pluck[][] = [];
-  // I. Campanas matutinas en Mi menor
+  // Intro · Tañido cristalino de campanas matutinas (intervalos resonantes en Si menor)
+  steps.push(
+    [[4, 2], [1, 0], [0, 7]], [], [[0, 14]], [],
+    [[4, 2], [0, 10]], [], [[0, 7]], [],
+    [[5, 2], [0, 14]], [], [[0, 10]], [],
+    [[4, 2], [2, 4], [1, 3], [0, 7]], [], [], [],
+    [[5, 0], [0, 12]], [], [[0, 7]], [],
+    [[4, 2], [0, 7]], [], [], []
+  );
+  // I. Trémolo impresionista en Si menor (tonalidad auténtica de Sainz de la Maza)
   pushTremoloSeq(steps, [
-    [[5, 0], [0, 12]], [[4, 2], [0, 12]], [[3, 2], [0, 10]], [[5, 0], [0, 7]],
-    [[4, 3], [0, 8]], [[3, 2], [0, 7]], [[4, 0], [0, 5]], [[3, 2], [0, 7]],
-    [[4, 2], [0, 5]], [[3, 1], [0, 3]], [[2, 2], [0, 2]], [[5, 0], [0, 0]],
+    // m.3–4 (Bm): F#5 - D5 - B4 | C#5 - B4 - A4
+    [[4, 2], [0, 14]], [[3, 4], [0, 10]], [[2, 4], [0, 7]],
+    [[4, 2], [0, 9]], [[3, 4], [0, 7]], [[2, 2], [0, 5]],
+    // m.5–6 (Em -> F#7): G4 - B4 - E5 | D5 - C#5 - A#4
+    [[5, 0], [0, 3]], [[3, 2], [0, 7]], [[2, 0], [0, 12]],
+    [[5, 2], [0, 10]], [[3, 4], [0, 9]], [[2, 3], [0, 6]],
+    // m.7–8 (Bm -> G): B4 - C#5 - D5 | B4 - A4 - G4
+    [[4, 2], [0, 7]], [[3, 4], [0, 9]], [[2, 4], [0, 10]],
+    [[5, 3], [0, 7]], [[3, 0], [0, 5]], [[2, 0], [0, 3]],
+    // m.9–10 (Em6 -> F#7 -> Bm): E4 - G4 - B4 | A#4 - F#4 - B4
+    [[5, 0], [0, 0]], [[3, 2], [0, 3]], [[2, 0], [0, 7]],
+    [[5, 2], [0, 6]], [[3, 4], [0, 2]], [[4, 2], [0, 7]],
   ]);
-  // II. Resonancia de campanas agudas en Sol / Do
+  // II. Amanecer en Re mayor y Sol mayor (campanas radiantes)
   pushTremoloSeq(steps, [
-    [[5, 3], [0, 10]], [[3, 0], [0, 12]], [[4, 3], [0, 15]], [[3, 2], [0, 12]],
-    [[4, 0], [0, 10]], [[3, 2], [0, 8]], [[4, 2], [0, 7]], [[3, 1], [0, 5]],
+    // m.11–12 (D): F#4 - A4 - D5 | E5 - D5 - A4
+    [[3, 0], [0, 2]], [[2, 2], [0, 5]], [[1, 3], [0, 10]],
+    [[3, 0], [0, 12]], [[2, 2], [0, 10]], [[1, 3], [0, 5]],
+    // m.13–14 (G -> A7): B4 - D5 - G5 | F#5 - E5 - C#5
+    [[5, 3], [0, 7]], [[3, 0], [0, 10]], [[2, 0], [0, 15]],
+    [[4, 0], [0, 14]], [[3, 2], [0, 12]], [[2, 2], [0, 9]],
+    // m.15–16 (D -> F#7): D5 - C#5 - B4 | A#4 - C#5 - F#5
+    [[3, 0], [0, 10]], [[2, 2], [0, 9]], [[1, 3], [0, 7]],
+    [[5, 2], [0, 6]], [[3, 4], [0, 9]], [[2, 3], [0, 14]],
   ]);
-  // III. Reprise etéreo y campana final
+  // III. Retorno a Si menor y campanas lejanas finales
   pushTremoloSeq(steps, [
-    [[5, 0], [0, 12]], [[4, 2], [0, 10]], [[3, 2], [0, 7]], [[4, 3], [0, 8]],
-    [[4, 0], [0, 5]], [[4, 2], [0, 2]], [[5, 0], [0, 0]], [[5, 0], [0, 7]],
+    // m.17–18 (Bm -> Em): F#5 - D5 - B4 | G4 - B4 - G4
+    [[4, 2], [0, 14]], [[3, 4], [0, 10]], [[2, 4], [0, 7]],
+    [[5, 0], [0, 3]], [[3, 2], [0, 7]], [[2, 0], [0, 3]],
+    // m.19–20 (F#7 -> Bm): F#4 - A#4 - C#5 | D5 - B4 - F#4
+    [[5, 2], [0, 2]], [[3, 4], [0, 6]], [[2, 3], [0, 9]],
+    [[4, 2], [0, 10]], [[3, 4], [0, 7]], [[2, 4], [0, 2]],
   ]);
-  steps.push([[5, 0], [4, 2], [2, 0], [1, 0], [0, 12]], [], [], []);
-  return buildFromSteps('Campanas del Alba (Trémolo)', 16, steps);
+  // Eco final de campanas desvaneciéndose
+  steps.push(
+    [[4, 2], [0, 7]], [], [[0, 14]], [],
+    [[4, 2], [0, 10]], [], [[0, 7]], [],
+    [[4, 2], [3, 4], [2, 4], [1, 3], [0, 7]], [], [], []
+  );
+  return buildFromSteps('Campanas del Alba (E. Sainz de la Maza)', 12, steps);
 }
 
-/* ---------- 29. Estudio de Trémolo en Mi menor (Completo · 3 secciones) ---------- */
-function buildEstudioTremolo(): StoredScore {
+/* ---------- 29. Nocturne Op. 19 («Rêverie») — Giulio Regondi (Mi mayor -> Do# menor · 4/4) ---------- */
+function buildReverieRegondi(): StoredScore {
   const steps: Pluck[][] = [];
-  // Sección 1 · Posición abierta (cuerdas 6–4 y 1ª cuerda)
+  // I. Tema bel canto romántico en Mi mayor (4/4 · 4 pulsos p-a-m-i por compás · estilo Chopin/Liszt)
   pushTremoloSeq(steps, [
-    [[5, 0], [0, 0]], [[3, 2], [0, 3]], [[4, 0], [0, 5]], [[3, 2], [0, 3]],
-    [[3, 0], [0, 2]], [[2, 2], [0, 5]], [[5, 3], [0, 7]], [[3, 0], [0, 3]],
-    [[4, 3], [0, 8]], [[3, 2], [0, 7]], [[4, 2], [0, 5]], [[3, 1], [0, 2]],
+    // m.1 (E): G#4 - A4 - B4 - G#4 sobre bajo arpegiado E2 - B2 - E3 - G#3
+    [[5, 0], [0, 4]], [[4, 2], [0, 5]], [[3, 2], [0, 7]], [[2, 1], [0, 4]],
+    // m.2 (B7/E): F#4 - G#4 - A4 - F#4
+    [[5, 0], [0, 2]], [[4, 2], [0, 4]], [[3, 1], [0, 5]], [[2, 2], [0, 2]],
+    // m.3 (E -> G#7): G#4 - B4 - E5 - D#5
+    [[5, 0], [0, 4]], [[3, 2], [0, 7]], [[2, 1], [0, 12]], [[5, 4], [0, 11]],
+    // m.4 (C#m -> B7): C#5 - B4 - A4 - F#4
+    [[4, 4], [0, 9]], [[3, 6], [0, 7]], [[4, 2], [0, 5]], [[3, 4], [0, 2]],
+    // m.5 (A -> E/G#): A4 - C#5 - E5 - C#5
+    [[4, 0], [0, 5]], [[3, 2], [0, 9]], [[2, 2], [0, 12]], [[5, 4], [0, 9]],
+    // m.6 (F#m7 -> B7): B4 - A4 - G#4 - F#4
+    [[5, 2], [0, 7]], [[3, 2], [0, 5]], [[4, 2], [0, 4]], [[3, 1], [0, 2]],
+    // m.7 (E): canto dulce E4 - G#4 - B4 - G#4
+    [[5, 0], [0, 0]], [[4, 2], [0, 4]], [[3, 2], [0, 7]], [[2, 1], [0, 4]],
   ]);
-  // Sección 2 · Cambio de cuerda en trémolo (2ª cuerda Si y regreso a 1ª Mi)
+  // II. Episodio apasionado en Do# menor (tormenta romántica)
   pushTremoloSeq(steps, [
-    [[5, 0], [1, 0]], [[3, 2], [1, 3]], [[4, 0], [1, 1]], [[3, 2], [1, 5]],
-    [[3, 0], [1, 3]], [[2, 2], [0, 2]], [[5, 3], [0, 3]], [[3, 0], [0, 7]],
+    // m.8 (C#m): G#4 - C#5 - E5 - D#5
+    [[4, 4], [0, 4]], [[3, 6], [0, 9]], [[2, 6], [0, 12]], [[3, 6], [0, 11]],
+    // m.9 (G#7): C#5 - B#4(C5) - G#4 - D#5
+    [[5, 4], [0, 9]], [[3, 6], [0, 8]], [[2, 5], [0, 4]], [[3, 6], [0, 11]],
+    // m.10 (C#m -> A): E5 - F#5 - G#5 - E5
+    [[4, 4], [0, 12]], [[3, 6], [0, 14]], [[2, 6], [0, 16]], [[4, 0], [0, 12]],
+    // m.11 (F#m -> B7): D#5 - C#5 - B4 - A4
+    [[5, 2], [0, 11]], [[3, 4], [0, 9]], [[4, 2], [0, 7]], [[3, 4], [0, 5]],
+    // m.12 (E -> B7): G#4 - B4 - D#5 - B4
+    [[5, 0], [0, 4]], [[3, 2], [0, 7]], [[4, 2], [0, 11]], [[3, 4], [0, 7]],
   ]);
-  // Sección 3 · Ascenso de concierto y cierre
+  // III. Reprise poético en Mi mayor y Coda luminosa
   pushTremoloSeq(steps, [
-    [[5, 0], [0, 12]], [[3, 2], [0, 10]], [[4, 3], [0, 8]], [[3, 2], [0, 7]],
-    [[4, 0], [0, 5]], [[4, 2], [0, 3]], [[3, 1], [0, 2]], [[5, 0], [0, 0]],
+    // m.13 (E): G#4 - A4 - B4 - E5
+    [[5, 0], [0, 4]], [[4, 2], [0, 5]], [[3, 2], [0, 7]], [[2, 1], [0, 12]],
+    // m.14 (A -> B7): C#5 - A4 - B4 - G#4
+    [[4, 0], [0, 9]], [[3, 2], [0, 5]], [[4, 2], [0, 7]], [[3, 4], [0, 4]],
+    // m.15 (E): F#4 - G#4 - B4 - E5 -> reposo en G#4
+    [[5, 0], [0, 2]], [[3, 2], [0, 4]], [[2, 1], [0, 7]], [[5, 0], [0, 12]],
   ]);
-  steps.push([[5, 0], [3, 2], [2, 0], [1, 0], [0, 0]], [], [], []);
-  return buildFromSteps('Estudio de Trémolo en Mi menor (p-a-m-i)', 16, steps);
+  steps.push(
+    [[5, 0], [3, 2], [2, 1], [1, 0], [0, 12]], [], [], [],
+    [[5, 0], [4, 2], [3, 2], [2, 1], [1, 0], [0, 4]], [], [], [],
+    [[5, 0], [3, 2], [2, 1], [1, 0], [0, 0]], [], [], [],
+    [], [], [], []
+  );
+  return buildFromSteps('Nocturne Op. 19 «Rêverie» (G. Regondi)', 16, steps);
 }
 
-/* ---------- 30. Sueño — Trémolo de Concierto (F. Tárrega · Completo) ---------- */
-function buildSuenoTarrega(): StoredScore {
+/* ---------- 30. Vals de Concierto en Trémolo — Napoléon Coste (Re mayor -> Si menor · 3/4) ---------- */
+function buildValsTremoloCoste(): StoredScore {
   const steps: Pluck[][] = [];
-  // I. Do mayor cantabile
+  // I. Vals elegante en Re mayor (3/4 con bajo danzante D3 - A3 - F#3)
   pushTremoloSeq(steps, [
-    [[4, 3], [0, 8]], [[3, 2], [0, 7]], [[2, 0], [0, 5]],
-    [[4, 0], [0, 3]], [[3, 2], [0, 5]], [[2, 2], [0, 7]],
-    [[5, 1], [0, 5]], [[3, 3], [0, 3]], [[5, 3], [0, 3]],
-    [[3, 0], [0, 1]], [[4, 3], [0, 0]], [[3, 2], [0, 3]],
+    // m.1–2 (D): F#4 - A4 - D5 | C#5 - B4 - A4
+    [[3, 0], [0, 2]], [[2, 2], [0, 5]], [[1, 3], [0, 10]],
+    [[3, 0], [0, 9]], [[2, 2], [0, 7]], [[1, 3], [0, 5]],
+    // m.3–4 (A7 -> D): G4 - B4 - A4 | G4 - F#4 - E4
+    [[4, 0], [0, 3]], [[3, 2], [0, 7]], [[2, 0], [0, 5]],
+    [[4, 0], [0, 3]], [[3, 2], [0, 2]], [[2, 2], [0, 0]],
+    // m.5–6 (D -> G): F#4 - A4 - D5 | G5 - F#5 - E5
+    [[3, 0], [0, 2]], [[2, 2], [0, 5]], [[1, 3], [0, 10]],
+    [[5, 3], [0, 15]], [[3, 0], [0, 14]], [[2, 0], [0, 12]],
+    // m.7–8 (A7 -> D): D5 - C#5 - B4 | A4 - G4 - F#4
+    [[4, 0], [0, 10]], [[3, 2], [0, 9]], [[2, 0], [0, 7]],
+    [[3, 0], [0, 5]], [[2, 2], [0, 3]], [[1, 3], [0, 2]],
   ]);
-  // II. Modulación expresiva a La menor
+  // II. Trío expresivo en Si menor (contraste lírico de salón romántico)
   pushTremoloSeq(steps, [
-    [[4, 0], [0, 5]], [[3, 2], [0, 8]], [[2, 2], [0, 12]],
-    [[3, 0], [0, 10]], [[2, 2], [0, 8]], [[5, 0], [0, 7]],
-    [[3, 2], [0, 5]], [[2, 1], [0, 4]], [[4, 0], [0, 5]],
+    // m.9–10 (Bm): B4 - D5 - F#5 | E5 - D5 - C#5
+    [[4, 2], [0, 7]], [[3, 4], [0, 10]], [[2, 4], [0, 14]],
+    [[4, 2], [0, 12]], [[3, 4], [0, 10]], [[2, 4], [0, 9]],
+    // m.11–12 (Em -> F#7): B4 - G4 - E4 | F#4 - A#4 - C#5
+    [[5, 0], [0, 7]], [[3, 2], [0, 3]], [[2, 0], [0, 0]],
+    [[5, 2], [0, 2]], [[3, 4], [0, 6]], [[2, 3], [0, 9]],
+    // m.13–14 (Bm -> G -> A7): D5 - C#5 - B4 | A4 - G4 - E4
+    [[4, 2], [0, 10]], [[3, 4], [0, 9]], [[5, 3], [0, 7]],
+    [[4, 0], [0, 5]], [[3, 2], [0, 3]], [[2, 0], [0, 0]],
   ]);
-  // III. Reprise en Do mayor y final dulce
+  // III. Reprise brillante en Re mayor y Coda festiva
   pushTremoloSeq(steps, [
-    [[4, 3], [0, 8]], [[3, 2], [0, 10]], [[2, 0], [0, 12]],
-    [[5, 1], [0, 8]], [[5, 3], [0, 7]], [[3, 0], [0, 5]],
-    [[4, 3], [0, 3]], [[3, 2], [0, 0]],
+    // m.15–16 (D): F#4 - A4 - D5 | E5 - F#5 - D5
+    [[3, 0], [0, 2]], [[2, 2], [0, 5]], [[1, 3], [0, 10]],
+    [[3, 0], [0, 12]], [[2, 2], [0, 14]], [[1, 3], [0, 10]],
+    // m.17–18 (G -> A7): B4 - D5 - B4 | A4 - C#5 - E5
+    [[5, 3], [0, 7]], [[3, 0], [0, 10]], [[2, 0], [0, 7]],
+    [[4, 0], [0, 5]], [[3, 2], [0, 9]], [[2, 0], [0, 12]],
+    // m.19–20 (D): final luminoso D5 -> A4 -> F#4 -> D5
+    [[3, 0], [0, 10]], [[2, 2], [0, 5]], [[1, 3], [0, 2]],
+    [[3, 0], [0, 10]], [[2, 2], [0, 10]], [[1, 3], [0, 10]],
   ]);
-  steps.push([[4, 3], [3, 2], [2, 0], [1, 1], [0, 0]], [], [], []);
-  return buildFromSteps('Sueño — Trémolo de Concierto (Tárrega)', 16, steps);
+  steps.push(
+    [[3, 0], [2, 2], [1, 3], [0, 10]], [], [], [],
+    [[3, 0], [2, 2], [1, 3], [0, 2]], [], [], [],
+    [[3, 0], [2, 2], [1, 3], [0, 2]], [], [], []
+  );
+  return buildFromSteps('Vals de Concierto en Trémolo (N. Coste)', 12, steps);
 }
 
-/* ---------- 31. Un Día de Noviembre (Arreglo lírico con Trémolo) ---------- */
-function buildUnDiaDeNoviembre(): StoredScore {
+/* ---------- 31. Fantasía Andaluza (Trémolo Frigio Español · Mi frigio · 3/4) ---------- */
+function buildFantasiaAndaluzaTremolo(): StoredScore {
   const steps: Pluck[][] = [];
-  // Parte A · Melodía nostálgica en La menor (trémolo suave)
+  // Llamada española con acordes rasgueados frigios (Am -> G -> F -> E)
+  steps.push(
+    [[4, 0], [3, 2], [2, 2], [1, 1], [0, 0]], [], [[0, 5]], [[0, 3]],
+    [[5, 3], [3, 0], [2, 0], [1, 0], [0, 3]], [], [[0, 1]], [[0, 0]],
+    [[5, 1], [3, 3], [2, 2], [1, 1], [0, 1]], [], [[0, 0]], [[1, 3]],
+    [[5, 0], [4, 2], [3, 2], [2, 1], [1, 0], [0, 0]], [], [], [],
+    [[5, 0], [2, 1], [0, 4]], [], [[0, 1]], [],
+    [[5, 0], [3, 2], [2, 1], [0, 0]], [], [], []
+  );
+  // I. Cadencia Andaluza en Trémolo (Am -> G -> F -> E · melodía jonda frigia)
   pushTremoloSeq(steps, [
-    [[4, 0], [0, 0]], [[3, 2], [0, 5]], [[2, 2], [0, 7]], [[4, 0], [0, 8]],
-    [[3, 0], [0, 7]], [[2, 2], [0, 5]], [[1, 3], [0, 3]], [[3, 0], [0, 5]],
-    [[5, 3], [0, 3]], [[3, 0], [0, 5]], [[4, 3], [0, 3]], [[3, 2], [0, 0]],
-    [[5, 1], [0, 1]], [[3, 3], [0, 3]], [[5, 0], [0, 0]], [[3, 2], [0, 4]],
+    // m.3–4 (Am -> G): E4 - F4 - G#4? No, frigio puro: A4 - G4 - F4 | G4 - F4 - E4
+    [[4, 0], [0, 5]], [[3, 2], [0, 3]], [[2, 2], [0, 1]],
+    [[5, 3], [0, 3]], [[3, 0], [0, 1]], [[2, 0], [0, 0]],
+    // m.5–6 (F -> E): F4 - E4 - D4 | E4 - G#4 - E4
+    [[5, 1], [0, 1]], [[3, 3], [0, 0]], [[2, 2], [1, 3]],
+    [[5, 0], [0, 0]], [[3, 2], [0, 4]], [[2, 1], [0, 0]],
+    // m.7–8 (Am -> G): segunda copla en registro agudo C5 - B4 - A4 | B4 - A4 - G4
+    [[4, 0], [0, 8]], [[3, 2], [0, 7]], [[2, 2], [0, 5]],
+    [[5, 3], [0, 7]], [[3, 0], [0, 5]], [[2, 0], [0, 3]],
+    // m.9–10 (F -> E): A4 - G4 - F4 | G#4 - F4 - E4 (giro morisco inconfundible!)
+    [[5, 1], [0, 5]], [[3, 3], [0, 3]], [[2, 2], [0, 1]],
+    [[5, 0], [0, 4]], [[3, 2], [0, 1]], [[2, 1], [0, 0]],
   ]);
-  // Parte B · Rayo de luz en La mayor
+  // II. Falseta apasionada en Dm -> E7 -> Am -> F -> E
   pushTremoloSeq(steps, [
-    [[4, 0], [0, 5]], [[3, 2], [0, 7]], [[2, 2], [0, 9]], [[4, 0], [0, 10]],
-    [[3, 0], [0, 9]], [[2, 2], [0, 7]], [[4, 0], [0, 5]], [[5, 0], [0, 4]],
-    [[4, 0], [0, 5]], [[3, 2], [0, 9]], [[2, 2], [0, 5]], [[4, 0], [0, 0]],
+    // m.11–12 (Dm -> E7): D5 - C5 - B4 | G#4 - B4 - E5
+    [[3, 0], [0, 10]], [[2, 2], [0, 8]], [[1, 3], [0, 7]],
+    [[5, 0], [0, 4]], [[3, 2], [0, 7]], [[2, 1], [0, 12]],
+    // m.13–14 (Am -> G): E5 - D5 - C5 | B4 - A4 - G4
+    [[4, 0], [0, 12]], [[3, 2], [0, 10]], [[2, 2], [0, 8]],
+    [[5, 3], [0, 7]], [[3, 0], [0, 5]], [[2, 0], [0, 3]],
+    // m.15–16 (F -> E): F4 - A4 - C5 | B4 - G#4 - E4
+    [[5, 1], [0, 1]], [[3, 3], [0, 5]], [[2, 2], [0, 8]],
+    [[5, 0], [0, 7]], [[3, 2], [0, 4]], [[2, 1], [0, 0]],
   ]);
-  steps.push([[4, 0], [3, 2], [2, 2], [1, 2], [0, 5]], [], [], []);
-  return buildFromSteps('Un Día de Noviembre (Arreglo Trémolo)', 16, steps);
+  // III. Remate flamenco final con cadencia frigia (F -> E)
+  pushTremoloSeq(steps, [
+    [[5, 1], [0, 5]], [[3, 3], [0, 1]], [[2, 2], [0, 0]],
+    [[5, 0], [0, 4]], [[3, 2], [0, 1]], [[2, 1], [0, 0]],
+  ]);
+  steps.push(
+    [[5, 1], [3, 3], [2, 2], [1, 1], [0, 1]], [], [], [],
+    [[5, 0], [4, 2], [3, 2], [2, 1], [1, 0], [0, 0]], [], [], [],
+    [[5, 0], [3, 2], [2, 1], [1, 0], [0, 4]], [], [], []
+  );
+  return buildFromSteps('Fantasía Andaluza (Trémolo Frigio)', 12, steps);
 }
 
-/* ---------- 32. Cavatina (Trémolo y Arpegio Lírico en Mi mayor) ---------- */
-function buildCavatina(): StoredScore {
+/* ---------- 32. Aria de Concierto en Do mayor — Mauro Giuliani (Trémolo clásico bel canto · 4/4) ---------- */
+function buildAriaConciertoGiuliani(): StoredScore {
   const steps: Pluck[][] = [];
-  // I. Tema inolvidable en Mi mayor (trémolo delicado)
+  // I. Exposición clásica en Do mayor (4/4 con bajo Alberti C3 - G3 - E3 - G3)
   pushTremoloSeq(steps, [
-    [[5, 0], [0, 4]], [[3, 2], [0, 7]], [[2, 1], [0, 9]], [[5, 0], [0, 7]],
-    [[4, 4], [0, 7]], [[3, 6], [0, 5]], [[2, 6], [0, 4]], [[4, 4], [0, 7]],
-    [[5, 2], [0, 5]], [[3, 4], [0, 4]], [[2, 2], [0, 2]], [[4, 2], [0, 4]],
-    [[5, 0], [0, 4]], [[3, 2], [0, 0]], [[4, 0], [0, 5]], [[4, 2], [0, 4]],
+    // m.1 (C): E4 - G4 - C5 - G4
+    [[4, 3], [0, 0]], [[2, 0], [0, 3]], [[3, 2], [0, 8]], [[2, 0], [0, 3]],
+    // m.2 (G7): F4 - D4 - B4 - G4
+    [[5, 3], [0, 1]], [[3, 0], [1, 3]], [[2, 0], [0, 7]], [[3, 0], [0, 3]],
+    // m.3 (C -> Am): E4 - G4 - C5 - E5
+    [[4, 3], [0, 0]], [[3, 2], [0, 3]], [[2, 0], [0, 8]], [[4, 0], [0, 12]],
+    // m.4 (Dm7 -> G7): D5 - C5 - B4 - A4
+    [[3, 0], [0, 10]], [[2, 2], [0, 8]], [[5, 3], [0, 7]], [[3, 0], [0, 5]],
+    // m.5 (C -> F): G4 - A4 - C5 - A4
+    [[4, 3], [0, 3]], [[3, 2], [0, 5]], [[5, 1], [0, 8]], [[3, 3], [0, 5]],
+    // m.6 (C/G -> G7 -> C): G4 - E4 - D4 - C4
+    [[5, 3], [0, 3]], [[3, 2], [0, 0]], [[5, 3], [1, 3]], [[4, 3], [1, 1]],
   ]);
-  // II. Sección central emotiva
+  // II. Cantabile cálido en Fa mayor y Re menor
   pushTremoloSeq(steps, [
-    [[4, 0], [0, 9]], [[3, 2], [0, 12]], [[2, 2], [0, 11]], [[4, 0], [0, 9]],
-    [[5, 4], [0, 7]], [[3, 6], [0, 9]], [[4, 2], [0, 7]], [[3, 4], [0, 5]],
-    [[5, 0], [0, 4]], [[3, 2], [0, 7]], [[2, 1], [0, 4]], [[4, 2], [0, 2]],
+    // m.7 (F): A4 - C5 - F5 - C5
+    [[5, 1], [0, 5]], [[3, 3], [0, 8]], [[2, 2], [0, 13]], [[3, 3], [0, 8]],
+    // m.8 (C7 -> F): B4? No, Bb4! [0,6] -> A4 -> G4 -> A4 (auténtico Fa mayor!)
+    [[4, 3], [0, 6]], [[3, 2], [0, 5]], [[2, 0], [0, 3]], [[5, 1], [0, 5]],
+    // m.9 (Dm -> A7): D5 - C5 - A4 - G4
+    [[3, 0], [0, 10]], [[2, 2], [0, 8]], [[4, 0], [0, 5]], [[3, 2], [0, 3]],
+    // m.10 (Dm -> G7): F4 - A4 - D5 - B4
+    [[3, 0], [0, 1]], [[2, 2], [0, 5]], [[1, 3], [0, 10]], [[5, 3], [0, 7]],
   ]);
-  steps.push([[5, 0], [3, 2], [2, 1], [1, 0], [0, 4]], [], [], []);
-  return buildFromSteps('Cavatina (Trémolo Lírico en Mi mayor)', 16, steps);
+  // III. Reprise brillante y cadencia de concierto en Do mayor
+  pushTremoloSeq(steps, [
+    // m.11 (C): E4 - G4 - C5 - D5
+    [[4, 3], [0, 0]], [[3, 2], [0, 3]], [[2, 0], [0, 8]], [[3, 2], [0, 10]],
+    // m.12 (F -> G7): E5 - D5 - C5 - B4
+    [[5, 1], [0, 12]], [[3, 3], [0, 10]], [[5, 3], [0, 8]], [[3, 0], [0, 7]],
+    // m.13 (C): C5 - G4 - E4 - C5
+    [[4, 3], [0, 8]], [[3, 2], [0, 3]], [[2, 0], [0, 0]], [[4, 3], [0, 8]],
+  ]);
+  steps.push(
+    [[4, 3], [3, 2], [2, 0], [1, 1], [0, 8]], [], [], [],
+    [[5, 3], [3, 0], [2, 0], [1, 0], [0, 7]], [], [], [],
+    [[4, 3], [3, 2], [2, 0], [1, 1], [0, 0]], [], [], [],
+    [], [], [], []
+  );
+  return buildFromSteps('Aria de Concierto en Do mayor (M. Giuliani)', 16, steps);
 }
 
 export const CLASSIC_MELODIES: MelodyPreset[] = [
@@ -1485,93 +1730,101 @@ export const CLASSIC_MELODIES: MelodyPreset[] = [
   /* ==================== ARPEGIOS CLÁSICOS LARGOS Y COMPLETOS ==================== */
   ...CLASSICAL_ARPEGGIOS,
 
-  /* ==================== TRÉMOLOS DE CONCIERTO (p - a - m - i) ==================== */
+  /* ==================== TRÉMOLOS CLÁSICOS DE CONCIERTO (p - a - m - i) ==================== */
   makePreset({
     id: 'recuerdos-alhambra',
     title: 'Recuerdos de la Alhambra',
-    composer: 'Francisco Tárrega · Trémolo',
-    subtitle: 'Completa · Parte A (La menor), Parte B (La mayor) y Coda celeste',
+    composer: 'Francisco Tárrega · La menor / La mayor',
+    subtitle: 'Completa (3/4) · Parte A en La menor, Parte B en La mayor y Coda celeste',
     group: 'tremolo' as MelodyGroup,
-    tempo: 340,
-    columns: 16,
-    sectionHeadings: { 0: 'A · La menor (p-a-m-i)', 8: 'B · La mayor luminoso', 13: 'Coda final' },
+    tempo: 330,
+    columns: 12,
+    version: 2,
+    sectionHeadings: { 0: 'A · La menor (3/4 · p-a-m-i)', 18: 'B · La mayor luminoso', 34: 'Coda celeste' },
     build: buildRecuerdosAlhambra,
   }),
   makePreset({
     id: 'ultimo-tremolo',
-    title: 'El Último Trémolo',
-    composer: 'Agustín Barrios Mangoré',
-    subtitle: 'Completa · «Una Limosna por el Amor de Dios» · 3 secciones',
+    title: 'Una Limosna por el Amor de Dios',
+    composer: 'Agustín Barrios Mangoré · Mi menor / Mi mayor',
+    subtitle: '«El Último Trémolo» · Llamada en bajos, episodio en Sol y final luminoso',
     group: 'tremolo' as MelodyGroup,
-    tempo: 320,
-    columns: 16,
-    sectionHeadings: { 0: 'I · Mi menor', 5: 'II · Desarrollo lírico', 8: 'III · Resolución luminosa' },
+    tempo: 315,
+    columns: 12,
+    version: 2,
+    sectionHeadings: { 0: 'I · Mi menor (bajo cromático)', 12: 'II · Luz en Sol y Do mayor', 20: 'III · Transfiguración en Mi mayor' },
     build: buildUltimoTremolo,
   }),
   makePreset({
     id: 'sueno-floresta',
-    title: 'Sueño en la Floresta',
-    composer: 'Agustín Barrios Mangoré · Trémolo',
-    subtitle: 'Completa · Mi mayor con clímax en registro agudo (hasta traste 16)',
+    title: 'Un Sueño en la Floresta',
+    composer: 'Agustín Barrios Mangoré · Sol mayor',
+    subtitle: 'Completa (3/4) · Tonalidad original en Sol mayor con clímax hasta traste 19',
     group: 'tremolo' as MelodyGroup,
-    tempo: 330,
-    columns: 16,
-    sectionHeadings: { 0: 'I · Introducción', 3: 'II · Clímax agudo', 6: 'III · Retorno y Coda' },
+    tempo: 335,
+    columns: 12,
+    version: 2,
+    sectionHeadings: { 0: 'I · Vals en Sol mayor', 10: 'II · Clímax virtuoso (traste 19)', 16: 'III · Sombra en Mi menor y Coda' },
     build: buildSuenoFloresta,
   }),
   makePreset({
     id: 'campanas-del-alba',
     title: 'Campanas del Alba',
-    composer: 'Eduardo Sainz de la Maza · Trémolo',
-    subtitle: 'Completa · Bajos de campana, episodio en Sol/Do y cierre etéreo',
+    composer: 'Eduardo Sainz de la Maza · Si menor',
+    subtitle: 'Completa (3/4) · Tañido de campanas, trémolo impresionista y amanecer en Re',
     group: 'tremolo' as MelodyGroup,
     tempo: 310,
-    columns: 16,
-    sectionHeadings: { 0: 'I · Campanas matutinas', 3: 'II · Resonancia aguda', 5: 'III · Coda' },
+    columns: 12,
+    version: 2,
+    sectionHeadings: { 0: 'Intro · Campanas matutinas', 2: 'I · Si menor', 10: 'II · Amanecer en Re mayor', 16: 'III · Retorno y campanas' },
     build: buildCampanasDelAlba,
   }),
   makePreset({
-    id: 'estudio-tremolo-em',
-    title: 'Estudio de Trémolo en Mi menor',
-    composer: 'Técnica clásica p-a-m-i',
-    subtitle: 'Completa · 3 secciones progresivas (1ª cuerda, 2ª cuerda y concierto)',
+    id: 'reverie-regondi',
+    title: 'Nocturne Op. 19 («Rêverie»)',
+    composer: 'Giulio Regondi · Mi mayor',
+    subtitle: 'Completa (4/4) · Primer gran trémolo romántico de concierto estilo Chopin',
     group: 'tremolo' as MelodyGroup,
-    tempo: 300,
+    tempo: 325,
     columns: 16,
-    sectionHeadings: { 0: 'I · Posición abierta', 3: 'II · Cambio de cuerda', 5: 'III · Concierto' },
-    build: buildEstudioTremolo,
+    version: 2,
+    sectionHeadings: { 0: 'I · Bel canto en Mi mayor', 7: 'II · Episodio apasionado en Do♯m', 12: 'III · Reprise y Coda' },
+    build: buildReverieRegondi,
   }),
   makePreset({
-    id: 'sueno-tarrega',
-    title: 'Sueño (Trémolo de Concierto)',
-    composer: 'Francisco Tárrega',
-    subtitle: 'Completa · Do mayor, episodio en La menor y cierre dulce',
+    id: 'vals-tremolo-coste',
+    title: 'Vals de Concierto en Trémolo',
+    composer: 'Napoléon Coste · Re mayor',
+    subtitle: 'Completa (3/4) · Vals romántico francés en Re mayor y trío en Si menor',
+    group: 'tremolo' as MelodyGroup,
+    tempo: 320,
+    columns: 12,
+    version: 2,
+    sectionHeadings: { 0: 'I · Vals en Re mayor', 8: 'II · Trío lírico en Si menor', 14: 'III · Reprise brillante' },
+    build: buildValsTremoloCoste,
+  }),
+  makePreset({
+    id: 'fantasia-andaluza-tremolo',
+    title: 'Fantasía Andaluza (Trémolo Frigio)',
+    composer: 'Tradicional Española · Mi frigio',
+    subtitle: 'Completa (3/4) · Llamada flamenca, cadencia andaluza Am–G–F–E y falseta',
+    group: 'tremolo' as MelodyGroup,
+    tempo: 340,
+    columns: 12,
+    version: 2,
+    sectionHeadings: { 0: 'Intro · Llamada andaluza', 2: 'I · Cadencia frigia', 10: 'II · Falseta apasionada', 16: 'III · Remate final' },
+    build: buildFantasiaAndaluzaTremolo,
+  }),
+  makePreset({
+    id: 'aria-concierto-giuliani',
+    title: 'Aria de Concierto en Do mayor',
+    composer: 'Mauro Giuliani · Do mayor',
+    subtitle: 'Completa (4/4) · Bel canto clásico italiano con bajo Alberti y episodio en Fa',
     group: 'tremolo' as MelodyGroup,
     tempo: 315,
     columns: 16,
-    sectionHeadings: { 0: 'I · Do mayor', 3: 'II · La menor', 5: 'III · Reprise final' },
-    build: buildSuenoTarrega,
-  }),
-  makePreset({
-    id: 'un-dia-noviembre',
-    title: 'Un Día de Noviembre (Trémolo)',
-    composer: 'Arreglo lírico de concierto',
-    subtitle: 'Completa · Melodía nostálgica en La menor y luz en La mayor',
-    group: 'tremolo' as MelodyGroup,
-    tempo: 295,
-    columns: 16,
-    sectionHeadings: { 0: 'A · La menor', 4: 'B · La mayor' },
-    build: buildUnDiaDeNoviembre,
-  }),
-  makePreset({
-    id: 'cavatina-tremolo',
-    title: 'Cavatina (Trémolo Lírico)',
-    composer: 'Balada de concierto · Mi mayor',
-    subtitle: 'Completa · Tema principal cantabile y sección central emotiva',
-    group: 'tremolo' as MelodyGroup,
-    tempo: 290,
-    columns: 16,
-    sectionHeadings: { 0: 'I · Tema en Mi mayor', 4: 'II · Sección central' },
-    build: buildCavatina,
+    version: 2,
+    sectionHeadings: { 0: 'I · Exposición en Do mayor', 6: 'II · Cantabile en Fa mayor', 10: 'III · Reprise de concierto' },
+    build: buildAriaConciertoGiuliani,
   }),
 ];

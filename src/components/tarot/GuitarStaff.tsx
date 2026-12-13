@@ -9,6 +9,7 @@ export function GuitarStaff({ chords, activeColumn, startColumn, endColumn }: {
   endColumn?: number;
 }) {
   const accidentalState = new Map<number, boolean>();
+  const barStep = chords.length % 6 === 0 && chords.length % 4 !== 0 ? 6 : 4;
 
   return (
     <div className="tarot-standard-staff" role="img" aria-label="Pentagrama de guitarra en clave de sol, una octava arriba">
@@ -20,7 +21,7 @@ export function GuitarStaff({ chords, activeColumn, startColumn, endColumn }: {
       <svg className="tarot-staff-body" height="102" aria-hidden="true">
         {lines.map((y) => <line key={y} x1="0" x2="100%" y1={y} y2={y} className="tarot-staff-line" />)}
         {chords.map((chord, column) => {
-          if (column % 4 === 0) accidentalState.clear();
+          if (column % barStep === 0) accidentalState.clear();
           const x = `${(column + .5) * 100 / chords.length}%`;
           const pitches = [...new Set(chord)].sort((a, b) => a - b);
           const written = pitches.map((pitch) => {
@@ -38,7 +39,7 @@ export function GuitarStaff({ chords, activeColumn, startColumn, endColumn }: {
           const stemX = stemUp ? 3.9 : -3.9;
           return (
             <g key={column}>
-              {column % 4 === 0 && column !== startColumn && <line x1={`${column * 100 / chords.length}%`} x2={`${column * 100 / chords.length}%`}
+              {column % barStep === 0 && column !== startColumn && <line x1={`${column * 100 / chords.length}%`} x2={`${column * 100 / chords.length}%`}
                 y1="45" y2="69" className="tarot-staff-line" />}
               {activeColumn === column && <rect x={`${column * 100 / chords.length}%`} y="43"
                 width={`${100 / chords.length}%`} height="28" fill="#c3d8bb" />}

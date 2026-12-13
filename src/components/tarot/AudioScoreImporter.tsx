@@ -8,6 +8,7 @@ import {
   type DetectedScaleInfo,
   type FretZone,
   type GridResolution,
+  type MusicalMode,
   type RawTranscriptionAnalysis,
   type TranscriptionEngine,
 } from './audioToGuitarScore';
@@ -43,6 +44,8 @@ interface CachedImportSession {
   engine: TranscriptionEngine;
   sensitivity: number;
   maxPolyphony: 1 | 2 | 3 | 4;
+  musicalMode: MusicalMode;
+  quantizeToScale: boolean;
   fretZone: FretZone;
   gridResolution: GridResolution;
   bpm: number;
@@ -59,6 +62,7 @@ export interface AudioScorePayload {
   tempo: number;
   score: StoredScore;
   staveCount: number;
+  columns: number;
   existingId?: string;
 }
 
@@ -97,9 +101,11 @@ export function AudioScoreImporter({
 
   // Live refinement controls (recompute tab instantaneously without re-running AI!)
   const [sensitivity, setSensitivity] = useState(() => lastImportSession?.sensitivity ?? 0.5);
-  const [maxPolyphony, setMaxPolyphony] = useState<1 | 2 | 3 | 4>(() => lastImportSession?.maxPolyphony ?? 3);
+  const [maxPolyphony, setMaxPolyphony] = useState<1 | 2 | 3 | 4>(() => lastImportSession?.maxPolyphony ?? 2);
+  const [musicalMode, setMusicalMode] = useState<MusicalMode>(() => lastImportSession?.musicalMode ?? 'melodia-bajo');
+  const [quantizeToScale, setQuantizeToScale] = useState<boolean>(() => lastImportSession?.quantizeToScale ?? true);
   const [fretZone, setFretZone] = useState<FretZone>(() => lastImportSession?.fretZone ?? 'abierta');
-  const [gridResolution, setGridResolution] = useState<GridResolution>(() => lastImportSession?.gridResolution ?? 'normal');
+  const [gridResolution, setGridResolution] = useState<GridResolution>(() => lastImportSession?.gridResolution ?? 'auto');
   const [bpm, setBpm] = useState(() => lastImportSession?.bpm ?? 104);
   const [capo, setCapo] = useState(() => lastImportSession?.capo ?? 0);
   const [transpose, setTranspose] = useState(() => lastImportSession?.transpose ?? 0);
@@ -130,6 +136,8 @@ export function AudioScoreImporter({
       engine,
       sensitivity,
       maxPolyphony,
+      musicalMode,
+      quantizeToScale,
       fretZone,
       gridResolution,
       bpm,
@@ -146,6 +154,8 @@ export function AudioScoreImporter({
     engine,
     sensitivity,
     maxPolyphony,
+    musicalMode,
+    quantizeToScale,
     fretZone,
     gridResolution,
     bpm,
@@ -161,13 +171,28 @@ export function AudioScoreImporter({
       title: title || decoded?.titleSuggestion || 'Audio transcrito',
       sensitivity,
       maxPolyphony,
+      musicalMode,
+      quantizeToScale,
       fretZone,
       capo,
       transpose,
       bpm,
       gridResolution,
     });
-  }, [analysis, title, decoded?.titleSuggestion, sensitivity, maxPolyphony, fretZone, capo, transpose, bpm, gridResolution]);
+  }, [
+    analysis,
+    title,
+    decoded?.titleSuggestion,
+    sensitivity,
+    maxPolyphony,
+    musicalMode,
+    quantizeToScale,
+    fretZone,
+    capo,
+    transpose,
+    bpm,
+    gridResolution,
+  ]);
 
   function stopOriginalAudio() {
     if (origRafRef.current !== null) {
@@ -277,26 +302,23 @@ export function AudioScoreImporter({
       scoreTitle: string;
       usedBpm: number;
       usedCapo: number;
-      usedGrid: GridResolution;
       formatLabel: string;
       existingId?: string;
     }
   ): string {
     stopOriginalAudio();
     stopGuitarPreview();
-    const effectiveTempo =
-      opts.usedGrid === 'rapida'
-        ? Math.min(800, Math.round(opts.usedBpm * 2))
-        : Math.max(30, Math.min(800, Math.round(opts.usedBpm)));
+    const effectiveTempo = tab.effectivePlaybackBpm;
     const scaleLabel = `${res.detectedScale.rootLabel} ${res.detectedScale.scaleName}`;
     const capoSuffix = opts.usedCapo > 0 ? ` · Cejilla traste ${opts.usedCapo}` : '';
-    const subtitle = `${opts.formatLabel} · ${Math.round(opts.usedBpm)} BPM · ${scaleLabel}${capoSuffix}`;
+    const subtitle = `${opts.formatLabel} · ${tab.meter} · ${Math.round(opts.usedBpm)} BPM · ${scaleLabel}${capoSuffix}`;
     const id = onSaveAsNewScore({
       title: opts.scoreTitle || tab.score.title,
       subtitle,
       tempo: effectiveTempo,
       score: { ...tab.score, title: opts.scoreTitle || tab.score.title },
       staveCount: tab.staveCount,
+      columns: tab.columns,
       existingId: opts.existingId,
     });
     setSavedMelodyId(id);
@@ -319,7 +341,7 @@ export function AudioScoreImporter({
     setProgressStage(
       info.midiData
         ? 'Leyendo partitura MIDI sin conexión…'
-        : 'Reconociendo notas y acordes sin conexión (IA Basic Pitch)…'
+        : 'Reconociendo melodía, patrón rítmico y tonalidad sin conexión (IA Basic Pitch)…'
     );
 
     const controller = new AbortController();
@@ -338,12 +360,16 @@ export function AudioScoreImporter({
         controller.signal
       );
 
-      const nextPoly: 1 | 2 | 3 | 4 = res.engineUsed === 'dsp' ? 1 : 3;
+      const nextMode: MusicalMode = res.engineUsed === 'dsp' ? 'melodia' : musicalMode;
+      const nextPoly: 1 | 2 | 3 | 4 =
+        nextMode === 'melodia' ? 1 : nextMode === 'melodia-bajo' ? 2 : nextMode === 'arpegio' ? 3 : 4;
       let nextSensitivity = sensitivity;
       let autoTab = buildGuitarTabFromAnalysis(res, {
         title: scoreTitle || info.titleSuggestion,
         sensitivity: nextSensitivity,
         maxPolyphony: nextPoly,
+        musicalMode: nextMode,
+        quantizeToScale,
         fretZone,
         capo,
         transpose,
@@ -358,6 +384,8 @@ export function AudioScoreImporter({
           title: scoreTitle || info.titleSuggestion,
           sensitivity: nextSensitivity,
           maxPolyphony: nextPoly,
+          musicalMode: nextMode,
+          quantizeToScale,
           fretZone,
           capo,
           transpose,
@@ -368,6 +396,7 @@ export function AudioScoreImporter({
 
       setAnalysis(res);
       setBpm(res.detectedBpm);
+      setMusicalMode(nextMode);
       setMaxPolyphony(nextPoly);
       setSensitivity(nextSensitivity);
 
@@ -378,7 +407,6 @@ export function AudioScoreImporter({
           scoreTitle: scoreTitle || info.titleSuggestion,
           usedBpm: res.detectedBpm,
           usedCapo: capo,
-          usedGrid: gridResolution,
           formatLabel: info.formatLabel,
         });
       }
@@ -392,6 +420,8 @@ export function AudioScoreImporter({
         engine: selectedEngine,
         sensitivity: nextSensitivity,
         maxPolyphony: nextPoly,
+        musicalMode: nextMode,
+        quantizeToScale,
         fretZone,
         gridResolution,
         bpm: res.detectedBpm,
@@ -507,7 +537,7 @@ export function AudioScoreImporter({
     }
     stopOriginalAudio();
     setPlayingGuitar(true);
-    const stepMs = Math.round(((60 / Math.max(30, Math.min(800, bpm))) / (gridResolution === 'rapida' ? 2 : 1)) * 1000);
+    const stepMs = Math.round((60 / Math.max(30, Math.min(800, builtTab.effectivePlaybackBpm))) * 1000);
 
     const maxPreview = Math.min(builtTab.audioSteps.length, 160);
     const timers: number[] = [];
@@ -532,7 +562,6 @@ export function AudioScoreImporter({
       scoreTitle: title || builtTab.score.title,
       usedBpm: bpm,
       usedCapo: capo,
-      usedGrid: gridResolution,
       formatLabel: decoded.formatLabel,
       existingId: updateExisting && savedMelodyId ? savedMelodyId : undefined,
     });
@@ -542,9 +571,7 @@ export function AudioScoreImporter({
     if (!builtTab || builtTab.noteCount === 0) return;
     stopOriginalAudio();
     stopGuitarPreview();
-    const effectiveTempo =
-      gridResolution === 'rapida' ? Math.min(800, Math.round(bpm * 2)) : Math.max(30, Math.min(800, Math.round(bpm)));
-    onAppendToCurrent(builtTab, effectiveTempo);
+    onAppendToCurrent(builtTab, builtTab.effectivePlaybackBpm);
   }
 
   const maxHeatmapCount = useMemo(() => {
@@ -795,7 +822,10 @@ export function AudioScoreImporter({
               <strong>Motor:</strong> {engineLabel}
             </span>
             <span className="tarot-audio-badge">
-              <strong>Tempo detectado:</strong> {analysis.detectedBpm} BPM
+              <strong>Patrón detectado:</strong> {analysis.detectedPattern?.label ?? builtTab.patternSummary}
+            </span>
+            <span className="tarot-audio-badge">
+              <strong>Tempo:</strong> {analysis.detectedBpm} BPM (reproducción {builtTab.effectivePlaybackBpm})
             </span>
             <button
               type="button"
@@ -803,7 +833,7 @@ export function AudioScoreImporter({
               title="Abrir esta tonalidad en el diapasón interactivo de Escalas"
               onClick={() => onOpenDetectedScale(analysis.detectedScale)}
             >
-              <strong>Tonalidad:</strong> {analysis.detectedScale.rootLabel} {analysis.detectedScale.scaleName} ↗
+              <strong>Tonalidad:</strong> {analysis.detectedScale.rootLabel} {analysis.detectedScale.scaleName} ({builtTab.melodyCoveragePct}%) ↗
             </button>
             <span className="tarot-audio-badge">
               <strong>Notas:</strong> {builtTab.noteCount} ({builtTab.chordBeatCount} pulsos · {builtTab.staveCount} sistemas)
@@ -827,28 +857,39 @@ export function AudioScoreImporter({
                   onChange={(e) => setSensitivity(Number(e.target.value))}
                 />
               </label>
-              <small>Baja = solo notas claras · Alta = captura matices suaves</small>
+              <small>Baja = solo melodía principal clara · Alta = captura matices suaves</small>
             </div>
 
             <div className="tarot-audio-control">
-              <span>Polifonía máxima</span>
+              <span>Lectura musical de melodía</span>
               <div className="tarot-audio-seg">
                 {([
-                  [1, '1 · Melodía'],
-                  [2, '2 · Dúo'],
-                  [3, '3 · Arpegio'],
-                  [4, '4 · Acordes'],
-                ] as const).map(([val, label]) => (
+                  ['melodia', 1, 'Solo Melodía'],
+                  ['melodia-bajo', 2, 'Melodía + Bajo'],
+                  ['arpegio', 3, 'Arpegio'],
+                  ['completo', 4, 'Acordes'],
+                ] as const).map(([modeVal, polyVal, label]) => (
                   <button
-                    key={val}
+                    key={modeVal}
                     type="button"
-                    aria-pressed={maxPolyphony === val}
-                    onClick={() => setMaxPolyphony(val)}
+                    aria-pressed={musicalMode === modeVal}
+                    onClick={() => {
+                      setMusicalMode(modeVal);
+                      setMaxPolyphony(polyVal);
+                    }}
                   >
                     {label}
                   </button>
                 ))}
               </div>
+              <label className="tarot-audio-auto-toggle" style={{ marginTop: '0.35rem' }}>
+                <input
+                  type="checkbox"
+                  checked={quantizeToScale}
+                  onChange={(e) => setQuantizeToScale(e.target.checked)}
+                />
+                <span>Afinar a tonalidad detectada (limpia ruidos fuera de escala)</span>
+              </label>
             </div>
 
             <div className="tarot-audio-control">
@@ -872,22 +913,23 @@ export function AudioScoreImporter({
             </div>
 
             <div className="tarot-audio-control">
-              <span>Resolución rítmica</span>
+              <span>Patrón rítmico y subdivisión</span>
               <div className="tarot-audio-seg">
-                <button
-                  type="button"
-                  aria-pressed={gridResolution === 'normal'}
-                  onClick={() => setGridResolution('normal')}
-                >
-                  Normal (1 pulso)
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={gridResolution === 'rapida'}
-                  onClick={() => setGridResolution('rapida')}
-                >
-                  Rápida (corcheas)
-                </button>
+                {([
+                  ['auto', 'Auto (Patrón)'],
+                  ['normal', '1 pulso'],
+                  ['rapida', 'Corcheas (4/4)'],
+                  ['tresillo', 'Tresillos (6/8)'],
+                ] as const).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    aria-pressed={gridResolution === val}
+                    onClick={() => setGridResolution(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
 

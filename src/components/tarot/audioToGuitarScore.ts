@@ -26,7 +26,9 @@ const ORT_WASM_CDN_FALLBACK = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21
 
 export type TranscriptionEngine = 'basic-pitch' | 'dsp' | 'midi';
 export type FretZone = 'abierta' | 'media' | 'auto';
-export type GridResolution = 'normal' | 'rapida';
+export type GridResolution = 'auto' | 'normal' | 'rapida' | 'tresillo';
+export type MusicalMode = 'melodia' | 'melodia-bajo' | 'arpegio' | 'completo';
+export type DetectedMeter = '4/4' | '3/4' | '6/8';
 
 export interface MidiNoteRecord {
   midi: number;
@@ -57,6 +59,14 @@ export interface DetectedScaleInfo {
   confidence: number;
 }
 
+export interface DetectedPatternInfo {
+  meter: DetectedMeter;
+  recommendedSubdivision: 1 | 2 | 3;
+  recommendedColumns: number;
+  label: string;
+  confidence: number;
+}
+
 export interface RawTranscriptionAnalysis {
   engineUsed: TranscriptionEngine;
   fallbackReason?: string;
@@ -69,12 +79,15 @@ export interface RawTranscriptionAnalysis {
   onsetMatrix: Float32Array;
   detectedBpm: number;
   detectedScale: DetectedScaleInfo;
+  detectedPattern: DetectedPatternInfo;
 }
 
 export interface TabBuildOptions {
   title: string;
   sensitivity: number; // 0.20 .. 0.85
   maxPolyphony: 1 | 2 | 3 | 4;
+  musicalMode?: MusicalMode;
+  quantizeToScale?: boolean;
   fretZone: FretZone;
   capo: number; // 0 .. 7
   transpose: number; // -12 .. 12
@@ -103,6 +116,11 @@ export interface BuiltGuitarTab {
   maxFret: number;
   fretHeatmap: number[][];
   truncated: boolean;
+  effectivePlaybackBpm: number;
+  stepsPerBeat: 1 | 2 | 3;
+  meter: DetectedMeter;
+  patternSummary: string;
+  melodyCoveragePct: number;
 }
 
 interface DetectedNoteEvent {
@@ -847,9 +865,9 @@ async function runBasicPitchOnnx(
   }
 
   onProgress?.(96, 'Detectando tempo (BPM) y tonalidad…');
-  const detectedBpm = detectBpmFromOnsets(onsetMatrix, totalFrames, BASIC_PITCH_FPS);
+  const rhythm = analyzeRhythmAndMeter(noteMatrix, onsetMatrix, totalFrames, BASIC_PITCH_FPS);
   const detectedScale = detectScaleFromNotes(noteMatrix, onsetMatrix, totalFrames);
-  onProgress?.(100, '¡Análisis completado!');
+  onProgress?.(100, '¡Análisis musical completado!');
 
   return {
     engineUsed: 'basic-pitch',
@@ -860,14 +878,15 @@ async function runBasicPitchOnnx(
     frames: totalFrames,
     noteMatrix,
     onsetMatrix,
-    detectedBpm,
+    detectedBpm: rhythm.bpm,
     detectedScale,
+    detectedPattern: rhythm.pattern,
   };
 }
 
 /**
- * Pure-TypeScript YIN + spectral flux DSP engine for clean solo melodies
- * and instant zero-dependency fallback.
+ * Pure-TypeScript YIN + spectral flux DSP engine with sub-bass high-pass preconditioning
+ * and 5-frame octave-coherent smoothing for clean solo melodies & offline fallback.
  */
 async function runFastDspAnalysis(
   pcmSlice: Float32Array,
@@ -877,9 +896,25 @@ async function runFastDspAnalysis(
   signal?: AbortSignal,
   fallbackReason?: string
 ): Promise<RawTranscriptionAnalysis> {
+  // Gentle 1st-order high-pass filter (~65 Hz) to reject kick/rumble before pitch tracking
+  const filteredPcm = new Float32Array(pcmSlice.length);
+  if (pcmSlice.length > 0) {
+    const hpAlpha = 0.982;
+    let prevX = pcmSlice[0];
+    let prevY = 0;
+    filteredPcm[0] = pcmSlice[0];
+    for (let i = 1; i < pcmSlice.length; i++) {
+      const x = pcmSlice[i];
+      const y = hpAlpha * (prevY + x - prevX);
+      filteredPcm[i] = y;
+      prevX = x;
+      prevY = y;
+    }
+  }
+
   const frameSize = 1024;
   const halfFrame = frameSize >> 1; // 512
-  const totalFrames = Math.max(1, Math.ceil(pcmSlice.length / FFT_HOP));
+  const totalFrames = Math.max(1, Math.ceil(filteredPcm.length / FFT_HOP));
   const noteMatrix = new Float32Array(totalFrames * PITCH_BINS);
   const onsetMatrix = new Float32Array(totalFrames * PITCH_BINS);
 
@@ -907,21 +942,21 @@ async function runFastDspAnalysis(
     const start = f * FFT_HOP;
     let sumSq = 0;
     for (let i = 0; i < frameSize; i++) {
-      const s = start + i < pcmSlice.length ? pcmSlice[start + i] : 0;
+      const s = start + i < filteredPcm.length ? filteredPcm[start + i] : 0;
       sumSq += s * s;
     }
     const rms = Math.sqrt(sumSq / frameSize);
     rmsArr[f] = rms;
     if (rms > maxRms) maxRms = rms;
-    if (rms < 0.012) continue;
+    if (rms < 0.011) continue;
 
     // YIN difference function
     diff[0] = 0;
     for (let tau = 1; tau <= maxLag; tau++) {
       let acc = 0;
       for (let i = 0; i < halfFrame; i++) {
-        const a = start + i < pcmSlice.length ? pcmSlice[start + i] : 0;
-        const b = start + i + tau < pcmSlice.length ? pcmSlice[start + i + tau] : 0;
+        const a = start + i < filteredPcm.length ? filteredPcm[start + i] : 0;
+        const b = start + i + tau < filteredPcm.length ? filteredPcm[start + i + tau] : 0;
         const d = a - b;
         acc += d * d;
       }
@@ -971,21 +1006,42 @@ async function runFastDspAnalysis(
     }
   }
 
-  // Median-3 pitch smoothing to kill single-frame octave glitches & compute onsets
+  // 5-frame octave-coherent median smoothing to kill 1–2 frame octave glitches
+  const smoothedBins = new Int16Array(totalFrames).fill(-1);
+  const winBuf: number[] = [];
   for (let f = 0; f < totalFrames; f++) {
-    const prevBin = f > 0 ? detectedBinArr[f - 1] : -1;
-    const curBin = detectedBinArr[f];
-    const nextBin = f + 1 < totalFrames ? detectedBinArr[f + 1] : -1;
-    const smoothBin =
-      curBin !== -1 && (curBin === prevBin || curBin === nextBin)
-        ? curBin
-        : prevBin !== -1 && prevBin === nextBin
-          ? prevBin
-          : curBin;
+    const cur = detectedBinArr[f];
+    winBuf.length = 0;
+    for (let d = -2; d <= 2; d++) {
+      const idx = f + d;
+      if (idx >= 0 && idx < totalFrames && detectedBinArr[idx] !== -1) {
+        winBuf.push(detectedBinArr[idx]);
+      }
+    }
+    if (winBuf.length === 0) {
+      smoothedBins[f] = -1;
+      continue;
+    }
+    winBuf.sort((a, b) => a - b);
+    const med = winBuf[winBuf.length >> 1];
+    if (cur === -1) {
+      smoothedBins[f] = winBuf.length >= 4 ? med : -1;
+    } else if (Math.abs(cur - med) === 12 || Math.abs(cur - med) === 24) {
+      // Correct transient octave jump back to local melodic octave
+      smoothedBins[f] = med;
+    } else if (Math.abs(cur - med) <= 1) {
+      smoothedBins[f] = cur;
+    } else {
+      smoothedBins[f] = winBuf.length >= 3 ? med : cur;
+    }
+  }
 
+  for (let f = 0; f < totalFrames; f++) {
+    const smoothBin = smoothedBins[f];
     if (smoothBin < 0 || smoothBin >= PITCH_BINS) continue;
+    const prevBin = f > 0 ? smoothedBins[f - 1] : -1;
     const ampWeight = Math.min(1, (rmsArr[f] / maxRms) * 2.2);
-    const noteAct = Math.min(0.98, confArr[f] * (0.45 + 0.55 * ampWeight));
+    const noteAct = Math.min(0.98, Math.max(0.25, confArr[f]) * (0.45 + 0.55 * ampWeight));
     noteMatrix[f * PITCH_BINS + smoothBin] = noteAct;
 
     const prevRms = f > 0 ? rmsArr[f - 1] : 0;
@@ -1003,10 +1059,10 @@ async function runFastDspAnalysis(
     }
   }
 
-  onProgress?.(96, 'Detectando tempo (BPM) y tonalidad…');
-  const detectedBpm = detectBpmFromOnsets(onsetMatrix, totalFrames, BASIC_PITCH_FPS);
+  onProgress?.(96, 'Detectando patrón musical, compás y tonalidad…');
+  const rhythm = analyzeRhythmAndMeter(noteMatrix, onsetMatrix, totalFrames, BASIC_PITCH_FPS);
   const detectedScale = detectScaleFromNotes(noteMatrix, onsetMatrix, totalFrames);
-  onProgress?.(100, '¡Análisis completado!');
+  onProgress?.(100, '¡Análisis musical completado!');
 
   return {
     engineUsed: 'dsp',
@@ -1018,8 +1074,9 @@ async function runFastDspAnalysis(
     frames: totalFrames,
     noteMatrix,
     onsetMatrix,
-    detectedBpm,
+    detectedBpm: rhythm.bpm,
     detectedScale,
+    detectedPattern: rhythm.pattern,
   };
 }
 
@@ -1059,6 +1116,7 @@ export async function analyzeAudioSlice(
       }
     }
 
+    const rhythm = analyzeRhythmAndMeter(noteMatrix, onsetMatrix, totalFrames, BASIC_PITCH_FPS);
     const detectedScale = detectScaleFromNotes(noteMatrix, onsetMatrix, totalFrames);
     onProgress?.(100, '¡MIDI convertido a partitura!');
     return {
@@ -1070,8 +1128,9 @@ export async function analyzeAudioSlice(
       frames: totalFrames,
       noteMatrix,
       onsetMatrix,
-      detectedBpm: decoded.midiData.bpm,
+      detectedBpm: decoded.midiData.bpm || rhythm.bpm,
       detectedScale,
+      detectedPattern: rhythm.pattern,
     };
   }
 
@@ -1101,18 +1160,35 @@ export async function analyzeAudioSlice(
 }
 
 /**
- * Estimates song tempo (BPM) via autocorrelation of the neural/DSP onset envelope.
+ * Combines onset strength, legato note-flux, multi-harmonic comb autocorrelation,
+ * and Inter-Onset Interval (IOI) analysis to detect true BPM, musical meter (4/4, 3/4, 6/8),
+ * and optimal rhythmic subdivision (1=pulso, 2=corcheas, 3=tresillos/6-8).
  */
-function detectBpmFromOnsets(onsetMatrix: Float32Array, frames: number, fps: number): number {
-  if (frames < 30) return 100;
+function analyzeRhythmAndMeter(
+  noteMatrix: Float32Array,
+  onsetMatrix: Float32Array,
+  frames: number,
+  fps: number
+): { bpm: number; pattern: DetectedPatternInfo } {
+  const defaultPattern: DetectedPatternInfo = {
+    meter: '4/4',
+    recommendedSubdivision: 2,
+    recommendedColumns: 16,
+    label: 'Melodía y arpegio (4/4)',
+    confidence: 0.5,
+  };
+  if (frames < 30) return { bpm: 100, pattern: defaultPattern };
+
+  // Build combined onset + positive melodic-flux envelope
   const env = new Float32Array(frames);
   let envMean = 0;
-
   for (let f = 0; f < frames; f++) {
     const base = f * PITCH_BINS;
+    const prevBase = f > 0 ? (f - 1) * PITCH_BINS : 0;
     let max1 = 0;
     let max2 = 0;
     let max3 = 0;
+    let melodicFlux = 0;
     for (let p = 0; p < PITCH_BINS; p++) {
       const v = onsetMatrix[base + p];
       if (v > max1) {
@@ -1125,58 +1201,176 @@ function detectBpmFromOnsets(onsetMatrix: Float32Array, frames: number, fps: num
       } else if (v > max3) {
         max3 = v;
       }
+      if (f > 0) {
+        const diff = noteMatrix[base + p] - noteMatrix[prevBase + p];
+        if (diff > 0.14) melodicFlux += diff;
+      }
     }
-    const val = max1 + 0.4 * max2 + 0.2 * max3;
+    const val = max1 + 0.42 * max2 + 0.2 * max3 + Math.min(0.9, melodicFlux * 0.35);
     env[f] = val;
     envMean += val;
   }
   envMean /= frames;
-  if (envMean < 0.015) return 100;
+  if (envMean < 0.015) return { bpm: 100, pattern: defaultPattern };
 
+  // Half-wave rectify above local baseline so rhythmic peaks stand out sharply
   for (let f = 0; f < frames; f++) {
-    env[f] = Math.max(0, env[f] - envMean * 0.65);
+    env[f] = Math.max(0, env[f] - envMean * 0.62);
   }
 
-  const minLag = Math.max(12, Math.round((60 / 180) * fps));
-  const maxLag = Math.min(frames - 1, Math.round((60 / 58) * fps));
+  // Extract strong onset peak frames for IOI validation
+  const peakFrames: number[] = [];
+  const peakThreshold = Math.max(0.18, envMean * 0.85);
+  let lastPeak = -6;
+  for (let f = 1; f < frames - 1; f++) {
+    if (env[f] >= peakThreshold && env[f] >= env[f - 1] && env[f] > env[f + 1] && f - lastPeak >= 5) {
+      peakFrames.push(f);
+      lastPeak = f;
+    }
+  }
 
-  let bestBpm = 100;
-  let bestScore = -1;
+  // Compute median IOI (in seconds) between consecutive musical attacks
+  const iois: number[] = [];
+  for (let i = 1; i < peakFrames.length; i++) {
+    const dt = (peakFrames[i] - peakFrames[i - 1]) / fps;
+    if (dt >= 0.08 && dt <= 1.6) iois.push(dt);
+  }
+  iois.sort((a, b) => a - b);
+  const medianIoiSec = iois.length > 0 ? iois[Math.floor(iois.length * 0.42)] : 0.32;
 
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    let corr = 0;
+  const acfAt = (lag: number): number => {
+    if (lag <= 0 || lag >= frames - 2) return 0;
+    let sum = 0;
     const limit = frames - lag;
     for (let f = 0; f < limit; f++) {
-      corr += env[f] * env[f + lag];
+      sum += env[f] * env[f + lag];
     }
-    corr /= Math.max(1, limit);
+    return sum / Math.max(1, limit);
+  };
 
-    // Also reward harmonic support at 2x lag (measure alignment)
-    let corr2 = 0;
-    if (lag * 2 < frames) {
-      const limit2 = frames - lag * 2;
-      for (let f = 0; f < limit2; f++) {
-        corr2 += env[f] * env[f + lag * 2];
-      }
-      corr2 /= Math.max(1, limit2);
-    }
+  // Multi-harmonic comb autocorrelation across [56 .. 176] BPM
+  const minLag = Math.max(12, Math.round((60 / 176) * fps));
+  const maxLag = Math.min(frames - 4, Math.round((60 / 56) * fps));
+
+  let bestLag = Math.round((60 / 100) * fps);
+  let bestScore = -1;
+  let bestMeterVote: DetectedMeter = '4/4';
+  let bestMeterConf = 0.5;
+
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    const c1 = acfAt(lag);
+    const c2 = acfAt(lag * 2);
+    const c3 = acfAt(lag * 3);
+    const c4 = acfAt(lag * 4);
+    const cHalf = acfAt(Math.max(4, Math.round(lag / 2)));
+    const cThird = acfAt(Math.max(4, Math.round(lag / 3)));
+
+    const dupleSupport = c2 + 0.55 * c4 + 0.32 * cHalf;
+    const tripleSupport = c3 + 0.48 * acfAt(lag * 6) + 0.38 * cThird;
+    const barSupport = Math.max(dupleSupport, tripleSupport);
 
     const bpm = (60 * fps) / lag;
-    // Gentle Gaussian prior favoring natural guitar tempos around 96–118 BPM
-    const prior = Math.exp(-0.5 * Math.pow((bpm - 106) / 38, 2));
-    const score = (corr + 0.45 * corr2) * (0.68 + 0.32 * prior);
+    // Perceptual tempo prior centered around natural musical pulse 76–132 BPM
+    const prior = Math.exp(-0.5 * Math.pow((bpm - 102) / 36, 2));
 
+    // Gentle IOI harmony bonus if beat or 2x/3x subdivision matches dominant IOI
+    const beatSec = lag / fps;
+    let ioiBonus = 1;
+    if (iois.length >= 6) {
+      const r1 = Math.abs(beatSec - medianIoiSec) / beatSec;
+      const r2 = Math.abs(beatSec / 2 - medianIoiSec) / (beatSec / 2);
+      const r3 = Math.abs(beatSec / 3 - medianIoiSec) / (beatSec / 3);
+      const minErr = Math.min(r1, r2, r3);
+      if (minErr < 0.14) ioiBonus = 1.14;
+      else if (minErr < 0.24) ioiBonus = 1.06;
+    }
+
+    const score = (c1 + 0.52 * barSupport) * (0.68 + 0.32 * prior) * ioiBonus;
     if (score > bestScore) {
       bestScore = score;
-      bestBpm = bpm;
+      bestLag = lag;
+      if (cThird > cHalf * 1.12 && tripleSupport >= dupleSupport * 0.92) {
+        bestMeterVote = '6/8';
+        bestMeterConf = Math.min(0.95, 0.55 + (cThird - cHalf) / Math.max(1e-4, cThird + cHalf));
+      } else if (tripleSupport > dupleSupport * 1.1) {
+        bestMeterVote = '3/4';
+        bestMeterConf = Math.min(0.95, 0.55 + (tripleSupport - dupleSupport) / Math.max(1e-4, tripleSupport + dupleSupport));
+      } else {
+        bestMeterVote = '4/4';
+        bestMeterConf = Math.min(0.95, 0.55 + (dupleSupport - tripleSupport) / Math.max(1e-4, dupleSupport + tripleSupport));
+      }
     }
   }
 
-  return Math.max(55, Math.min(185, Math.round(bestBpm)));
+  let detectedBpm = Math.max(54, Math.min(180, Math.round((60 * fps) / bestLag)));
+  // Avoid extreme double-time when IOI clearly shows half-speed melody
+  if (detectedBpm > 152 && medianIoiSec > 0.34) {
+    detectedBpm = Math.round(detectedBpm / 2);
+  }
+
+  const beatSec = 60 / detectedBpm;
+  const subRatio = beatSec / Math.max(0.08, medianIoiSec);
+
+  let recommendedSubdivision: 1 | 2 | 3 = 2;
+  let recommendedColumns = 16;
+  let label = 'Melodía y arpegio (4/4)';
+
+  if (bestMeterVote === '6/8') {
+    recommendedSubdivision = 3;
+    recommendedColumns = 18; // 3 compases ternarios de 6 pasos por sistema
+    label = 'Arpegio ternario (6/8)';
+  } else if (bestMeterVote === '3/4') {
+    recommendedSubdivision = subRatio >= 1.55 ? 2 : 1;
+    recommendedColumns = 18; // 3 compases de 6 corcheas (o 6 compases de 3 negras)
+    label = recommendedSubdivision === 2 ? 'Vals / Arpegio fluido (3/4)' : 'Vals clásico (3/4)';
+  } else {
+    recommendedSubdivision = subRatio >= 1.42 ? 2 : 1;
+    recommendedColumns = 16; // 2 compases de 8 corcheas o 4 compases de 4 negras
+    label = recommendedSubdivision === 2 ? 'Melodía y arpegio (4/4)' : 'Pulso melódico sereno (4/4)';
+  }
+
+  return {
+    bpm: detectedBpm,
+    pattern: {
+      meter: bestMeterVote,
+      recommendedSubdivision,
+      recommendedColumns,
+      label,
+      confidence: bestMeterConf,
+    },
+  };
+}
+
+// Krumhansl-Schmuckler perceptual tonal hierarchy profiles (C=0 .. B=11)
+const KS_MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const KS_MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+function pearsonCorrelation(a: ArrayLike<number>, b: ArrayLike<number>, shift: number): number {
+  let meanA = 0;
+  let meanB = 0;
+  for (let i = 0; i < 12; i++) {
+    meanA += a[i];
+    meanB += b[i];
+  }
+  meanA /= 12;
+  meanB /= 12;
+  let num = 0;
+  let denA = 0;
+  let denB = 0;
+  for (let i = 0; i < 12; i++) {
+    const da = a[(i + shift) % 12] - meanA;
+    const db = b[i] - meanB;
+    num += da * db;
+    denA += da * da;
+    denB += db * db;
+  }
+  const den = Math.sqrt(denA * denB);
+  return den > 1e-9 ? num / den : 0;
 }
 
 /**
- * Estimates musical key & scale matched directly to GUITAR_SCALES & SCALE_ROOTS.
+ * Estimates musical key & scale using Krumhansl-Schmuckler tonal correlation
+ * + bass/cadence tonic weighting matched directly to GUITAR_SCALES & SCALE_ROOTS.
  */
 function detectScaleFromNotes(
   noteMatrix: Float32Array,
@@ -1185,35 +1379,59 @@ function detectScaleFromNotes(
 ): DetectedScaleInfo {
   const chroma = new Float64Array(12);
   const bassChroma = new Float64Array(12);
+  const cadenceChroma = new Float64Array(12);
   let totalEnergy = 0;
+  let totalBass = 0;
+  let totalCadence = 0;
+
+  const edgeFrames = Math.max(12, Math.floor(frames * 0.14));
 
   for (let f = 0; f < frames; f++) {
     const base = f * PITCH_BINS;
+    const isEdge = f < edgeFrames || f >= frames - edgeFrames;
     let lowestBin = -1;
+    let lowestWeight = 0;
     for (let p = 0; p < PITCH_BINS; p++) {
       const n = noteMatrix[base + p];
-      if (n < 0.24) continue;
+      if (n < 0.22) continue;
       const o = onsetMatrix[base + p];
-      const w = n + 0.8 * o;
+      const w = n + 0.85 * o;
       const pc = (p + MIDI_OFFSET) % 12;
       chroma[pc] += w;
       totalEnergy += w;
-      if (lowestBin === -1) lowestBin = p;
+      if (isEdge) {
+        cadenceChroma[pc] += w;
+        totalCadence += w;
+      }
+      if (lowestBin === -1) {
+        lowestBin = p;
+        lowestWeight = w;
+      }
     }
     if (lowestBin !== -1) {
       const bassPc = (lowestBin + MIDI_OFFSET) % 12;
-      bassChroma[bassPc] += 0.6;
+      bassChroma[bassPc] += lowestWeight;
+      totalBass += lowestWeight;
     }
   }
 
   if (totalEnergy < 1e-3) {
     return {
       rootSemitone: 4,
-      rootLabel: 'Mi',
+      rootLabel: 'Mi (E)',
       scaleId: GUITAR_SCALES[1].id,
       scaleName: GUITAR_SCALES[1].name,
       confidence: 0,
     };
+  }
+
+  // Blend general chroma + bass roots + opening/closing cadence chroma for K-S profile matching
+  const combinedChroma = new Float64Array(12);
+  for (let pc = 0; pc < 12; pc++) {
+    combinedChroma[pc] =
+      chroma[pc] / totalEnergy +
+      0.32 * (bassChroma[pc] / Math.max(1e-3, totalBass)) +
+      0.22 * (cadenceChroma[pc] / Math.max(1e-3, totalCadence));
   }
 
   let bestScore = -Infinity;
@@ -1221,6 +1439,9 @@ function detectScaleFromNotes(
   let bestScale = GUITAR_SCALES[1];
 
   for (const root of SCALE_ROOTS) {
+    const ksMajor = pearsonCorrelation(combinedChroma, KS_MAJOR_PROFILE, root.semitone);
+    const ksMinor = pearsonCorrelation(combinedChroma, KS_MINOR_PROFILE, root.semitone);
+
     for (const scale of GUITAR_SCALES) {
       const set = new Set(scale.intervals.map((iv) => (root.semitone + iv) % 12));
       let inWeight = 0;
@@ -1230,18 +1451,24 @@ function detectScaleFromNotes(
         else outWeight += chroma[pc];
       }
       const coverage = inWeight / totalEnergy;
-      const outPenalty = (outWeight / totalEnergy) * 0.45;
+      const outPenalty = (outWeight / totalEnergy) * 0.52;
       const tonicBonus =
-        (chroma[root.semitone] / totalEnergy) * 0.35 +
-        (bassChroma[root.semitone] / Math.max(1, frames * 0.15)) * 0.12;
+        (chroma[root.semitone] / totalEnergy) * 0.28 +
+        (bassChroma[root.semitone] / Math.max(1e-3, totalBass)) * 0.22 +
+        (cadenceChroma[root.semitone] / Math.max(1e-3, totalCadence)) * 0.14;
       const dominantPc = (root.semitone + 7) % 12;
-      const domBonus = set.has(dominantPc) ? (chroma[dominantPc] / totalEnergy) * 0.12 : 0;
-      // Slightly prefer standard diatonic 7-note scales over 5/6-note subsets when coverage is similar
+      const domBonus = set.has(dominantPc) ? (chroma[dominantPc] / totalEnergy) * 0.1 : 0;
+
+      // Apply Krumhansl-Schmuckler tonal correlation based on scale quality (major vs minor)
+      const isMajorish = scale.intervals.includes(4) && !scale.intervals.includes(3);
+      const isMinorish = scale.intervals.includes(3);
+      const ksBonus = isMajorish ? ksMajor * 0.42 : isMinorish ? ksMinor * 0.42 : Math.max(ksMajor, ksMinor) * 0.22;
+
       const sizeBonus = scale.intervals.length === 7 ? 0.04 : 0;
       const commonBonus =
-        scale.id === 'mayor' || scale.id === 'menor-natural' ? 0.035 : 0;
+        scale.id === 'mayor' || scale.id === 'menor-natural' ? 0.05 : scale.id === 'menor-armonica' ? 0.025 : 0;
 
-      const score = coverage - outPenalty + tonicBonus + domBonus + sizeBonus + commonBonus;
+      const score = coverage - outPenalty + tonicBonus + domBonus + ksBonus + sizeBonus + commonBonus;
       if (score > bestScore) {
         bestScore = score;
         bestRoot = root.semitone;
@@ -1256,7 +1483,7 @@ function detectScaleFromNotes(
     rootLabel: rootMeta.label,
     scaleId: bestScale.id,
     scaleName: bestScale.name,
-    confidence: Math.max(0, Math.min(1, bestScore)),
+    confidence: Math.max(0, Math.min(1, bestScore * 0.72)),
   };
 }
 
@@ -1269,11 +1496,11 @@ function extractNoteEvents(
 ): DetectedNoteEvent[] {
   const { noteMatrix, onsetMatrix, frames, fps } = analysis;
   const clampedSens = Math.max(0.15, Math.min(0.9, sensitivity));
-  const onsetThresh = 0.62 - clampedSens * 0.45; // 0.55 .. 0.21
-  const frameThresh = 0.56 - clampedSens * 0.42; // 0.49 .. 0.18
+  const onsetThresh = 0.60 - clampedSens * 0.44;
+  const frameThresh = 0.54 - clampedSens * 0.40;
   const sustainThresh = frameThresh * 0.52;
   const minFrames = 4; // ~46 ms
-  const minOnsetGapFrames = 8; // ~93 ms
+  const minOnsetGapFrames = 7; // ~81 ms
 
   const events: DetectedNoteEvent[] = [];
 
@@ -1295,14 +1522,14 @@ function extractNoteEvents(
         oCur >= onsetThresh &&
         oCur >= oPrev &&
         oCur > oNext &&
-        nCur >= frameThresh * 0.68 &&
+        nCur >= frameThresh * 0.65 &&
         f - lastOnsetFrame >= minOnsetGapFrames;
 
-      // Also catch genuine smooth legato notes without a strong percussive onset
+      // Also catch genuine smooth legato melody notes without a percussive onset
       const isLegatoStart =
         !isOnsetPeak &&
-        f > activeEndFrame + 6 &&
-        nCur >= frameThresh + 0.24 &&
+        f > activeEndFrame + 5 &&
+        nCur >= frameThresh + 0.21 &&
         noteMatrix[(f - 1) * PITCH_BINS + p] < frameThresh + 0.08;
 
       if (!isOnsetPeak && !isLegatoStart) continue;
@@ -1329,7 +1556,7 @@ function extractNoteEvents(
       }
 
       const lenFrames = endF - f;
-      const requiredFrames = isLegatoStart ? 10 : minFrames;
+      const requiredFrames = isLegatoStart ? 9 : minFrames;
       if (lenFrames >= requiredFrames || (isOnsetPeak && oCur >= onsetThresh + 0.22 && lenFrames >= 2)) {
         const meanNote = sumNote / Math.max(1, lenFrames);
         const confidence = Math.min(1, 0.5 * peakNote + 0.3 * meanNote + 0.2 * oCur);
@@ -1350,6 +1577,181 @@ function extractNoteEvents(
 }
 
 /**
+ * Builds the pitch-class set of the detected scale (including harmonic leading tone in minor keys).
+ */
+function buildScalePitchClasses(detectedScale: DetectedScaleInfo): Set<number> {
+  const scaleDef = GUITAR_SCALES.find((s) => s.id === detectedScale.scaleId) ?? GUITAR_SCALES[1];
+  const pcs = new Set<number>(scaleDef.intervals.map((iv) => (detectedScale.rootSemitone + iv) % 12));
+  // In natural minor, the raised 7th (leading tone) is musically essential (e.g. G# in Am, D# in Em)
+  if (scaleDef.id === 'menor-natural') {
+    pcs.add((detectedScale.rootSemitone + 11) % 12);
+  }
+  return pcs;
+}
+
+/**
+ * Multi-stage musical event cleaner:
+ * 1) Deduplicates rapid same-pitch micro-retriggers (< 88 ms) caused by vibrato/reverb
+ * 2) Suppresses adjacent-semitone (±1 st) spectral bleed from strong attacks
+ * 3) Removes overtone ghosts (+12, +19, +24, +28) and sub-harmonic rumble (-12)
+ * 4) Optionally applies key-aware cleaning: prunes weak out-of-key noise spikes while
+ *    preserving strong intentional accidentals (confidence >= 0.62)
+ */
+function cleanNoteEvents(
+  rawEvents: DetectedNoteEvent[],
+  analysis: RawTranscriptionAnalysis,
+  quantizeToScale: boolean
+): DetectedNoteEvent[] {
+  if (rawEvents.length === 0) return [];
+
+  // 1) Merge same-pitch micro-retriggers (< 88 ms)
+  const merged: DetectedNoteEvent[] = [];
+  const lastByMidi = new Map<number, DetectedNoteEvent>();
+  for (const ev of rawEvents) {
+    const prev = lastByMidi.get(ev.midi);
+    if (prev && ev.startSec - prev.startSec < 0.088) {
+      prev.endSec = Math.max(prev.endSec, ev.endSec);
+      prev.confidence = Math.max(prev.confidence, ev.confidence);
+    } else {
+      const copy = { ...ev };
+      merged.push(copy);
+      lastByMidi.set(ev.midi, copy);
+    }
+  }
+
+  // 2) Suppress adjacent-semitone bleed (±1) and extended harmonic / sub-harmonic ghosts
+  const deGhost: DetectedNoteEvent[] = [];
+  for (let i = 0; i < merged.length; i++) {
+    const ev = merged[i];
+    let isArtifact = false;
+
+    for (let j = 0; j < merged.length; j++) {
+      if (i === j) continue;
+      const other = merged[j];
+      const dt = Math.abs(other.startSec - ev.startSec);
+      const diff = ev.midi - other.midi;
+
+      // Adjacent-semitone bleed (±1 st) from a significantly stronger simultaneous attack
+      if ((diff === 1 || diff === -1) && dt <= 0.062 && ev.confidence < other.confidence * 0.78) {
+        isArtifact = true;
+        break;
+      }
+
+      // Upper harmonic overtone ghosts: +12 (octave), +19 (12th), +24 (2nd octave), +28 (17th)
+      if (diff === 12 || diff === 19 || diff === 24 || diff === 28) {
+        const nearOnset = dt <= 0.095;
+        const duringSustain = ev.startSec >= other.startSec - 0.06 && ev.startSec <= other.endSec + 0.04;
+        const onsetRatio = diff === 12 ? 0.86 : 0.9;
+        const sustainRatio = diff === 12 ? 0.72 : 0.78;
+        if ((nearOnset && ev.confidence < other.confidence * onsetRatio) || (duringSustain && ev.confidence < other.confidence * sustainRatio)) {
+          isArtifact = true;
+          break;
+        }
+      }
+
+      // Weak sub-harmonic rumble (-12 below a strong melody/chord)
+      if (diff === -12 && ev.midi < 48 && dt <= 0.075 && ev.confidence < other.confidence * 0.72) {
+        isArtifact = true;
+        break;
+      }
+    }
+
+    if (!isArtifact) deGhost.push(ev);
+  }
+
+  if (!quantizeToScale || analysis.detectedScale.confidence < 0.32) {
+    return deGhost;
+  }
+
+  // 3) Scale-aware harmonic cleaning: snap or prune weak out-of-scale noise while keeping real accidentals
+  const scalePcs = buildScalePitchClasses(analysis.detectedScale);
+  const { noteMatrix, frames, fps } = analysis;
+  const cleaned: DetectedNoteEvent[] = [];
+
+  for (const ev of deGhost) {
+    const pc = ((ev.midi % 12) + 12) % 12;
+    if (scalePcs.has(pc) || ev.confidence >= 0.62) {
+      cleaned.push(ev);
+      continue;
+    }
+
+    // Weak out-of-scale event: check whether an adjacent in-scale pitch has neural energy at this frame
+    const fCenter = Math.max(0, Math.min(frames - 1, Math.round(ev.startSec * fps)));
+    let bestSnapMidi = -1;
+    let bestSnapEnergy = 0;
+
+    for (const delta of [-1, 1]) {
+      const candMidi = ev.midi + delta;
+      const candPc = ((candMidi % 12) + 12) % 12;
+      if (!scalePcs.has(candPc)) continue;
+      const candBin = candMidi - MIDI_OFFSET;
+      if (candBin < 0 || candBin >= PITCH_BINS) continue;
+      let energy = 0;
+      const fLo = Math.max(0, fCenter - 2);
+      const fHi = Math.min(frames - 1, fCenter + 2);
+      for (let f = fLo; f <= fHi; f++) {
+        const v = noteMatrix[f * PITCH_BINS + candBin];
+        if (v > energy) energy = v;
+      }
+      if (energy > bestSnapEnergy) {
+        bestSnapEnergy = energy;
+        bestSnapMidi = candMidi;
+      }
+    }
+
+    if (bestSnapMidi !== -1 && bestSnapEnergy >= 0.16) {
+      cleaned.push({ ...ev, midi: bestSnapMidi, confidence: Math.max(ev.confidence * 0.92, bestSnapEnergy) });
+    } else if (ev.confidence >= 0.5) {
+      // Moderately strong intentional accidental: keep
+      cleaned.push(ev);
+    }
+    // Otherwise (< 0.50 out-of-key with no neighbor support): discard as background/percussion noise
+  }
+
+  return cleaned;
+}
+
+/**
+ * Chooses one single consistent global octave shift (-24, -12, 0, +12, +24)
+ * so the melody sits naturally inside the guitar's sweet spot without mid-phrase octave jumps.
+ */
+function computeOptimalOctaveShift(
+  events: DetectedNoteEvent[],
+  transpose: number,
+  capo: number
+): number {
+  const minPlayable = OPEN_STRING_MIDI[5] + capo; // 40 + capo
+  const maxPlayable = OPEN_STRING_MIDI[0] + MAX_FRET; // 83
+  const sweetMin = Math.max(minPlayable, 47);
+  const sweetMax = Math.min(maxPlayable, 76);
+
+  let bestShift = 0;
+  let bestScore = -Infinity;
+
+  for (const shift of [-24, -12, 0, 12, 24]) {
+    let score = 0;
+    for (const ev of events) {
+      const m = ev.midi + transpose + shift;
+      const w = ev.confidence;
+      if (m >= sweetMin && m <= sweetMax) {
+        score += w * 2.2;
+      } else if (m >= minPlayable && m <= maxPlayable) {
+        score += w * 1.1;
+      } else {
+        score -= w * 2.5;
+      }
+    }
+    // Prefer zero shift when tied so original guitar recordings stay at exact pitch
+    if (shift === 0) score += 0.35;
+    if (score > bestScore) {
+      bestScore = score;
+      bestShift = shift;
+    }
+  }
+  return bestShift;
+}
+
+/**
  * Folds any MIDI pitch into playable standard-tuning guitar range [40 + capo, 83].
  */
 function foldMidiToGuitarRange(midi: number, capo: number): number {
@@ -1362,29 +1764,229 @@ function foldMidiToGuitarRange(midi: number, capo: number): number {
 }
 
 /**
- * Removes weak +12 (octave) and +19 (12th) harmonic overtone ghosts triggered
- * simultaneously with a much stronger fundamental.
+ * Fits an optimal phase-aligned quantization grid across 24 sub-step phases so
+ * recurring rhythmic patterns & phrases lock tightly to musical columns (instead of
+ * anchoring naively to a noisy first transient).
  */
-function suppressHarmonicGhosts(events: DetectedNoteEvent[]): DetectedNoteEvent[] {
-  const kept: DetectedNoteEvent[] = [];
-  for (let i = 0; i < events.length; i++) {
-    const ev = events[i];
-    let isGhost = false;
-    for (let j = 0; j < events.length; j++) {
-      if (i === j) continue;
-      const other = events[j];
-      const diff = ev.midi - other.midi;
-      if (diff !== 12 && diff !== 19) continue;
-      const nearOnset = Math.abs(other.startSec - ev.startSec) <= 0.095;
-      const duringSustain = ev.startSec >= other.startSec - 0.06 && ev.startSec <= other.endSec + 0.04;
-      if ((nearOnset && ev.confidence < other.confidence * 0.86) || (duringSustain && ev.confidence < other.confidence * 0.72)) {
-        isGhost = true;
-        break;
+function fitOptimalBeatGrid(
+  events: DetectedNoteEvent[],
+  stepSec: number
+): { anchorSec: number; phaseAlignment: number } {
+  if (events.length === 0) return { anchorSec: 0, phaseAlignment: 0 };
+
+  const phaseBins = 24;
+  const sigma = Math.max(0.012, stepSec * 0.22);
+  const twoSigmaSq = 2 * sigma * sigma;
+
+  let bestPhi = 0;
+  let bestScore = -1;
+  let totalWeight = 0;
+
+  for (const ev of events) {
+    totalWeight += ev.confidence * (1 + Math.min(0.6, ev.endSec - ev.startSec));
+  }
+
+  for (let b = 0; b < phaseBins; b++) {
+    const phi = (b / phaseBins) * stepSec;
+    let score = 0;
+    for (const ev of events) {
+      const shifted = (ev.startSec - phi) / stepSec;
+      const dist = Math.abs(shifted - Math.round(shifted)) * stepSec;
+      const w = ev.confidence * (1 + Math.min(0.6, ev.endSec - ev.startSec));
+      score += w * Math.exp(-(dist * dist) / twoSigmaSq);
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestPhi = phi;
+    }
+  }
+
+  // Anchor grid so the first confident musical event lands cleanly on column 0
+  const firstStrong = events.find((e) => e.confidence >= 0.45) ?? events[0];
+  const firstGridIndex = Math.round((firstStrong.startSec - bestPhi) / stepSec);
+  const anchorSec = bestPhi + firstGridIndex * stepSec;
+
+  return {
+    anchorSec,
+    phaseAlignment: totalWeight > 0 ? bestScore / totalWeight : 0,
+  };
+}
+
+/**
+ * Viterbi dynamic programming melodic contour tracker + musical voice selector.
+ * Tracks a smooth, recognizable singing melody across beats (preventing erratic octave/bass jumps),
+ * then layers bass root & harmonic inner voices cleanly according to musicalMode.
+ */
+function selectMusicalVoices(
+  columnMap: Map<number, Map<number, { confidence: number; duration: number }>>,
+  totalCols: number,
+  musicalMode: MusicalMode,
+  maxPolyphony: 1 | 2 | 3 | 4,
+  scalePcs: Set<number>
+): Array<Array<{ midi: number; confidence: number }>> {
+  const result: Array<Array<{ midi: number; confidence: number }>> = Array.from(
+    { length: totalCols },
+    () => []
+  );
+
+  // Collect active columns with candidate notes sorted low -> high
+  const activeCols: Array<{
+    col: number;
+    entries: Array<{ midi: number; confidence: number; duration: number }>;
+  }> = [];
+
+  for (let col = 0; col < totalCols; col++) {
+    const pitchMap = columnMap.get(col);
+    if (!pitchMap || pitchMap.size === 0) continue;
+    const entries = Array.from(pitchMap.entries())
+      .map(([midi, meta]) => ({ midi, confidence: meta.confidence, duration: meta.duration }))
+      .sort((a, b) => a.midi - b.midi);
+    activeCols.push({ col, entries });
+  }
+
+  if (activeCols.length === 0) return result;
+
+  // Viterbi DP to trace the primary singing melody line across active beats
+  const dpScore: number[][] = activeCols.map((b) => new Array(b.entries.length).fill(-Infinity));
+  const dpPrev: number[][] = activeCols.map((b) => new Array(b.entries.length).fill(0));
+
+  const melodyEmission = (
+    entry: { midi: number; confidence: number; duration: number },
+    idx: number,
+    totalInBeat: number
+  ): number => {
+    const isTop = idx === totalInBeat - 1;
+    const isSecondTop = idx === totalInBeat - 2;
+    const inScale = scalePcs.has(((entry.midi % 12) + 12) % 12);
+    // Favor upper singing register (MIDI 55..79) and top voice of chords
+    const registerScore =
+      entry.midi >= 55 && entry.midi <= 79
+        ? 0.42
+        : entry.midi >= 50 && entry.midi < 55
+          ? 0.16
+          : entry.midi > 79
+            ? 0.24
+            : -0.18;
+    const voiceRankBonus = isTop ? 0.55 : isSecondTop ? 0.2 : 0;
+    const sustainBonus = Math.min(0.24, entry.duration * 0.35);
+    const scaleBonus = inScale ? 0.14 : -0.06;
+    return entry.confidence * 1.45 + registerScore + voiceRankBonus + sustainBonus + scaleBonus;
+  };
+
+  for (let c = 0; c < activeCols[0].entries.length; c++) {
+    dpScore[0][c] = melodyEmission(activeCols[0].entries[c], c, activeCols[0].entries.length);
+  }
+
+  for (let t = 1; t < activeCols.length; t++) {
+    const prevBeat = activeCols[t - 1];
+    const curBeat = activeCols[t];
+    const colGap = Math.max(1, curBeat.col - prevBeat.col);
+    // Larger rest gap relaxes leap penalty (new phrase can start higher/lower)
+    const leapScale = colGap >= 5 ? 0.35 : colGap >= 3 ? 0.65 : 1.0;
+
+    for (let c = 0; c < curBeat.entries.length; c++) {
+      const curNote = curBeat.entries[c];
+      const emit = melodyEmission(curNote, c, curBeat.entries.length);
+      let bestPrev = -Infinity;
+      let bestPrevIdx = 0;
+
+      for (let p = 0; p < prevBeat.entries.length; p++) {
+        const prevNote = prevBeat.entries[p];
+        const interval = Math.abs(curNote.midi - prevNote.midi);
+        let trans = 0;
+        if (interval <= 2) trans = 0.24; // stepwise vocal motion
+        else if (interval <= 4) trans = 0.16; // thirds
+        else if (interval <= 7) trans = 0.06; // fourths / fifths
+        else if (interval <= 12) trans = -0.07 * (interval - 7) * leapScale;
+        else trans = (-0.38 - (interval - 12) * 0.11) * leapScale;
+
+        const cand = dpScore[t - 1][p] + trans + emit;
+        if (cand > bestPrev) {
+          bestPrev = cand;
+          bestPrevIdx = p;
+        }
+      }
+
+      dpScore[t][c] = bestPrev;
+      dpPrev[t][c] = bestPrevIdx;
+    }
+  }
+
+  // Backtrack optimal melody note index for each active beat
+  const melodyIndices = new Array<number>(activeCols.length).fill(0);
+  const lastT = activeCols.length - 1;
+  let bestLastIdx = 0;
+  let bestLastScore = -Infinity;
+  for (let c = 0; c < activeCols[lastT].entries.length; c++) {
+    if (dpScore[lastT][c] > bestLastScore) {
+      bestLastScore = dpScore[lastT][c];
+      bestLastIdx = c;
+    }
+  }
+  melodyIndices[lastT] = bestLastIdx;
+  for (let t = lastT; t > 0; t--) {
+    melodyIndices[t - 1] = dpPrev[t][melodyIndices[t]];
+  }
+
+  // Build final voice assignment per beat according to musicalMode
+  const effectiveMaxVoices =
+    musicalMode === 'melodia'
+      ? 1
+      : musicalMode === 'melodia-bajo'
+        ? 2
+        : musicalMode === 'arpegio'
+          ? Math.min(3, Math.max(2, maxPolyphony))
+          : maxPolyphony;
+
+  for (let t = 0; t < activeCols.length; t++) {
+    const { col, entries } = activeCols[t];
+    const melEntry = entries[melodyIndices[t]];
+
+    if (effectiveMaxVoices === 1 || entries.length === 1) {
+      result[col] = [{ midi: melEntry.midi, confidence: melEntry.confidence }];
+      continue;
+    }
+
+    const picked = new Map<number, { midi: number; confidence: number }>();
+    picked.set(melEntry.midi, { midi: melEntry.midi, confidence: melEntry.confidence });
+
+    // Pick cleanest supporting bass note (at least 5 semitones below melody so it never muddies)
+    const bassCandidates = entries.filter(
+      (e) => e.midi <= melEntry.midi - 5 && e.confidence >= 0.34
+    );
+    if (bassCandidates.length > 0) {
+      // Favor lowest confident bass root
+      const bestBass = [...bassCandidates].sort(
+        (a, b) =>
+          (b.confidence + (b.midi <= 55 ? 0.25 : 0) - b.midi * 0.008) -
+          (a.confidence + (a.midi <= 55 ? 0.25 : 0) - a.midi * 0.008)
+      )[0];
+      picked.set(bestBass.midi, { midi: bestBass.midi, confidence: bestBass.confidence });
+    }
+
+    // Add inner harmonic voices for 'arpegio' and 'completo' modes, avoiding muddy 1-semitone clusters
+    if (effectiveMaxVoices > picked.size) {
+      const remaining = entries
+        .filter((e) => !picked.has(e.midi))
+        .sort((a, b) => b.confidence - a.confidence);
+      for (const rem of remaining) {
+        if (picked.size >= effectiveMaxVoices) break;
+        let hasSemitoneClash = false;
+        for (const existingMidi of picked.keys()) {
+          if (Math.abs(existingMidi - rem.midi) === 1 && rem.confidence < 0.72) {
+            hasSemitoneClash = true;
+            break;
+          }
+        }
+        if (hasSemitoneClash) continue;
+        picked.set(rem.midi, { midi: rem.midi, confidence: rem.confidence });
       }
     }
-    if (!isGhost) kept.push(ev);
+
+    result[col] = Array.from(picked.values()).sort((a, b) => a.midi - b.midi);
   }
-  return kept;
+
+  return result;
 }
 
 /**
@@ -1596,14 +2198,61 @@ export function buildGuitarTabFromAnalysis(
   analysis: RawTranscriptionAnalysis,
   options: TabBuildOptions
 ): BuiltGuitarTab {
-  const columns = options.columnsPerStave ?? CUSTOM_COLUMNS;
+  const pattern = analysis.detectedPattern ?? {
+    meter: '4/4' as DetectedMeter,
+    recommendedSubdivision: 2 as const,
+    recommendedColumns: 16,
+    label: 'Melodía y arpegio (4/4)',
+    confidence: 0.5,
+  };
+
+  const stepsPerBeat: 1 | 2 | 3 =
+    options.gridResolution === 'auto'
+      ? pattern.recommendedSubdivision
+      : options.gridResolution === 'tresillo'
+        ? 3
+        : options.gridResolution === 'rapida'
+          ? 2
+          : 1;
+
+  const meter: DetectedMeter =
+    options.gridResolution === 'tresillo' ? '6/8' : pattern.meter;
+
+  const columns =
+    options.columnsPerStave ??
+    (stepsPerBeat === 3 || meter === '3/4' || meter === '6/8' ? 18 : 16);
+
   const maxStaves = options.maxStaves ?? 28;
   const maxColumns = maxStaves * columns;
   const capo = Math.max(0, Math.min(7, Math.round(options.capo)));
   const bpm = Math.max(30, Math.min(800, Math.round(options.bpm || analysis.detectedBpm)));
+  const effectivePlaybackBpm = Math.max(30, Math.min(800, Math.round(bpm * stepsPerBeat)));
+
+  const musicalMode: MusicalMode =
+    options.musicalMode ??
+    (options.maxPolyphony === 1
+      ? 'melodia'
+      : options.maxPolyphony === 2
+        ? 'melodia-bajo'
+        : options.maxPolyphony === 3
+          ? 'arpegio'
+          : 'completo');
+
+  const quantizeToScale = options.quantizeToScale ?? true;
 
   const rawEvents = extractNoteEvents(analysis, options.sensitivity);
-  const cleanedEvents = suppressHarmonicGhosts(rawEvents);
+  const cleanedEvents = cleanNoteEvents(rawEvents, analysis, quantizeToScale);
+
+  const modeLabel =
+    musicalMode === 'melodia'
+      ? 'Solo melodía'
+      : musicalMode === 'melodia-bajo'
+        ? 'Melodía + bajo'
+        : musicalMode === 'arpegio'
+          ? 'Arpegio'
+          : 'Acordes completos';
+  const subdivLabel = stepsPerBeat === 3 ? 'Tresillos / 6/8' : stepsPerBeat === 2 ? 'Corcheas' : 'Pulsos';
+  const patternSummary = `${meter} · ${subdivLabel} · ${modeLabel}`;
 
   if (cleanedEvents.length === 0) {
     const emptyScore: StoredScore = {
@@ -1625,14 +2274,23 @@ export function buildGuitarTabFromAnalysis(
       maxFret: 0,
       fretHeatmap: Array.from({ length: STRINGS_COUNT }, () => new Array(MAX_FRET + 1).fill(0)),
       truncated: false,
+      effectivePlaybackBpm,
+      stepsPerBeat,
+      meter,
+      patternSummary,
+      melodyCoveragePct: 0,
     };
   }
 
-  const stepSec = (60 / bpm) / (options.gridResolution === 'rapida' ? 2 : 1);
-  const anchorSec = cleanedEvents[0].startSec;
+  // Fit phase-aligned beat grid to lock repeating musical motifs cleanly onto columns
+  const stepSec = (60 / bpm) / stepsPerBeat;
+  const { anchorSec } = fitOptimalBeatGrid(cleanedEvents, stepSec);
 
-  // Group events into quantized beat columns
-  const columnMap = new Map<number, Map<number, number>>();
+  // Pick one consistent phrase-coherent octave shift before folding rare outliers
+  const globalOctaveShift = computeOptimalOctaveShift(cleanedEvents, options.transpose, capo);
+
+  // Group events into phase-aligned quantized beat columns
+  const columnMap = new Map<number, Map<number, { confidence: number; duration: number }>>();
   let maxColSeen = 0;
   let truncated = false;
 
@@ -1643,49 +2301,33 @@ export function buildGuitarTabFromAnalysis(
       continue;
     }
     if (col > maxColSeen) maxColSeen = col;
-    const transposed = foldMidiToGuitarRange(ev.midi + options.transpose, capo);
+    const shifted = ev.midi + options.transpose + globalOctaveShift;
+    const transposed = foldMidiToGuitarRange(shifted, capo);
     let pitchConf = columnMap.get(col);
     if (!pitchConf) {
       pitchConf = new Map();
       columnMap.set(col, pitchConf);
     }
-    const prev = pitchConf.get(transposed) ?? 0;
-    if (ev.confidence > prev) pitchConf.set(transposed, ev.confidence);
+    const dur = Math.max(0.04, ev.endSec - ev.startSec);
+    const prev = pitchConf.get(transposed);
+    if (!prev || ev.confidence > prev.confidence) {
+      pitchConf.set(transposed, {
+        confidence: ev.confidence,
+        duration: prev ? Math.max(prev.duration, dur) : dur,
+      });
+    }
   }
 
   const totalCols = Math.min(maxColumns, maxColSeen + 1);
-  const beatChords: Array<Array<{ midi: number; confidence: number }>> = Array.from(
-    { length: totalCols },
-    (_, col) => {
-      const pitchMap = columnMap.get(col);
-      if (!pitchMap || pitchMap.size === 0) return [];
-      const entries = Array.from(pitchMap.entries()).map(([midi, confidence]) => ({ midi, confidence }));
-      if (entries.length <= options.maxPolyphony) {
-        return entries.sort((a, b) => a.midi - b.midi);
-      }
-      // Smart polyphony reduction: keep highest melody + lowest bass (if poly >= 2) + strongest middle notes
-      const byPitch = [...entries].sort((a, b) => a.midi - b.midi);
-      const picked = new Map<number, { midi: number; confidence: number }>();
-      const highest = byPitch[byPitch.length - 1];
-      const lowest = byPitch[0];
-      if (options.maxPolyphony === 1) {
-        // For melody mode, favor upper/strongest voice
-        const best = [...entries].sort(
-          (a, b) => (b.confidence + (b.midi >= 55 ? 0.14 : 0)) - (a.confidence + (a.midi >= 55 ? 0.14 : 0))
-        )[0];
-        return [best];
-      }
-      picked.set(highest.midi, highest);
-      picked.set(lowest.midi, lowest);
-      const remaining = entries
-        .filter((e) => !picked.has(e.midi))
-        .sort((a, b) => b.confidence - a.confidence);
-      for (const rem of remaining) {
-        if (picked.size >= options.maxPolyphony) break;
-        picked.set(rem.midi, rem);
-      }
-      return Array.from(picked.values()).sort((a, b) => a.midi - b.midi);
-    }
+  const scalePcs = buildScalePitchClasses(analysis.detectedScale);
+
+  // Viterbi melodic contour tracking + voice-role separation
+  const beatChords = selectMusicalVoices(
+    columnMap,
+    totalCols,
+    musicalMode,
+    options.maxPolyphony,
+    scalePcs
   );
 
   // Optimize fretboard placement globally with Viterbi DP
@@ -1697,6 +2339,7 @@ export function buildGuitarTabFromAnalysis(
     new Array(MAX_FRET + 1).fill(0)
   );
   let noteCount = 0;
+  let inScaleNotes = 0;
   let chordBeatCount = 0;
   let minFret = Infinity;
   let maxFret = 0;
@@ -1712,9 +2355,12 @@ export function buildGuitarTabFromAnalysis(
         fretHeatmap[p.string][p.fret]++;
       }
       noteCount++;
+      const playedMidi = OPEN_STRING_MIDI[p.string] + capo + p.fret;
+      const origPc = (((playedMidi - options.transpose) % 12) + 12) % 12;
+      if (scalePcs.has(origPc)) inScaleNotes++;
       if (p.fret < minFret) minFret = p.fret;
       if (p.fret > maxFret) maxFret = p.fret;
-      return OPEN_STRING_MIDI[p.string] + capo + p.fret;
+      return playedMidi;
     });
   });
 
@@ -1744,5 +2390,10 @@ export function buildGuitarTabFromAnalysis(
     maxFret,
     fretHeatmap,
     truncated,
+    effectivePlaybackBpm,
+    stepsPerBeat,
+    meter,
+    patternSummary,
+    melodyCoveragePct: noteCount > 0 ? Math.round((inScaleNotes / noteCount) * 100) : 0,
   };
 }

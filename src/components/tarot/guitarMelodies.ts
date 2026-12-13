@@ -14,6 +14,7 @@ export type StoredScore = {
   frets: Record<number, string>;
   marks: ScoreMark[];
   capo?: number;
+  presetVersion?: number;
 };
 
 export type MelodyGroup = 'clasica' | 'baladas' | 'arpegios' | 'tremolo';
@@ -27,6 +28,7 @@ export interface MelodyPreset {
   tempo: number;
   columns: number;
   staveCount: number;
+  version?: number;
   sectionHeadings?: Record<number, string>;
   build: () => StoredScore;
 }
@@ -38,6 +40,7 @@ export interface CustomMelodyEntry {
   tempo: number;
   subtitle?: string;
   staveCount?: number;
+  columns?: number;
 }
 
 export interface GuitarScaleDef {
@@ -305,14 +308,21 @@ function storageKeyForMelody(melodyId: string): string {
 export function loadMelodyScore(
   melodyId: string,
   preset?: MelodyPreset,
-  fallbackTitle = 'Mi partitura'
+  fallbackTitle = 'Mi partitura',
+  customColumns?: number
 ): StoredScore {
   const defaultStaveCount = preset ? preset.staveCount : CUSTOM_STAVE_COUNT;
-  const columns = preset ? preset.columns : CUSTOM_COLUMNS;
+  const columns = preset ? preset.columns : (customColumns ?? CUSTOM_COLUMNS);
   const defaultLineCount = defaultStaveCount * STRINGS_COUNT;
 
   try {
     const value = JSON.parse(localStorage.getItem(storageKeyForMelody(melodyId)) ?? 'null');
+    const requiredPresetVersion = preset?.version ?? 1;
+    const storedPresetVersion = typeof value?.presetVersion === 'number' ? value.presetVersion : 1;
+    if (preset && storedPresetVersion !== requiredPresetVersion) {
+      const fresh = preset.build();
+      return { ...fresh, presetVersion: requiredPresetVersion };
+    }
     const lines = Array.isArray(value) ? value : value?.lines;
     const isValidCustomMultiStave =
       !preset &&
@@ -376,13 +386,18 @@ export function loadMelodyScore(
         frets,
         marks: Array.isArray(value?.marks) ? value.marks : [],
         ...(capo ? { capo } : {}),
+        ...(preset ? { presetVersion: requiredPresetVersion } : {}),
       };
     }
   } catch {
     // Fallback to preset/empty
   }
 
-  return preset ? preset.build() : createEmptyCustomScore(fallbackTitle);
+  if (preset) {
+    const built = preset.build();
+    return preset.version ? { ...built, presetVersion: preset.version } : built;
+  }
+  return createEmptyCustomScore(fallbackTitle);
 }
 
 export function saveMelodyScore(melodyId: string, score: StoredScore): boolean {
