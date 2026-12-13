@@ -1,12 +1,11 @@
 /**
- * Studio Neural Spanish Text-to-Speech Reader Engine ("Voz del Tarot").
- * - Uses local neural VITS voices via `@mintplex-labs/piper-tts-web` (ONNX Runtime Web)
- *   defaulting to `es_MX-ald-medium` — a warm, calm, natural Latin American Spanish male
- *   voice matching the serene tone of the Tarot narrator, cached offline in OPFS after first use.
- * - Pre-synthesizes the next sentence chunk while the current chunk plays for seamless flow,
- *   supporting real-time speed adjustment, instant Pause/Resume, Restart, and Time-Bar Scrubbing.
- * - Gracefully falls back to `window.speechSynthesis` (preferring natural voices over robotic
- *   legacy Eloquence voices) if offline before first model cache or if WebAssembly is unavailable.
+ * Studio Neural Castilian Spanish Text-to-Speech Reader Engine ("Voz del Tarot").
+ * - Uses local neural VITS voice `es_ES-davefx-medium` via `@mintplex-labs/piper-tts-web`
+ *   (warm, smooth, fluid Castilian Spanish male narrator, cached offline in OPFS after first use).
+ * - Trims dead leading/trailing WAV silence and pre-synthesizes 2 chunks ahead for seamless,
+ *   continuous audiobook-like fluidity, with instant Pause/Resume, Restart, Speed, and Scrubbing.
+ * - Gracefully falls back to `window.speechSynthesis` (strictly prioritizing Castilian `es-ES`
+ *   natural male voices) if offline before first model cache or if WebAssembly is unavailable.
  */
 
 export type ReaderStatus = 'idle' | 'playing' | 'paused' | 'ended';
@@ -39,7 +38,7 @@ export interface TextReaderState {
 
 type Listener = (state: TextReaderState) => void;
 
-type PiperVoiceId = 'es_MX-ald-medium';
+type PiperVoiceId = 'es_ES-davefx-medium';
 
 interface NeuralVoicePreset {
   voiceURI: string;
@@ -49,12 +48,12 @@ interface NeuralVoicePreset {
   isMale: boolean;
 }
 
-/** Sole default voice across the entire app: warm, calm Latin American male Fortune Teller / Tarot voice */
+/** Sole default voice across the entire app: smooth, warm, fluid Castilian Spanish male narrator */
 const FORTUNE_TELLER_VOICE: NeuralVoicePreset = {
-  voiceURI: 'piper:es_MX-ald-medium',
-  piperId: 'es_MX-ald-medium',
+  voiceURI: 'piper:es_ES-davefx-medium',
+  piperId: 'es_ES-davefx-medium',
   label: 'Voz del Tarot',
-  lang: 'es-MX',
+  lang: 'es-ES',
   isMale: true,
 };
 
@@ -67,6 +66,7 @@ const FORTUNE_TELLER_VOICE_OPTION: VoiceOption = {
 };
 
 const DEFAULT_NEURAL_URI = FORTUNE_TELLER_VOICE.voiceURI;
+const LOCAL_ORT_WASM_BASE = '/ort/';
 const ORT_WASM_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
 
 /** Tier 1: Natural / Studio / Neural adult male Spanish OS voices */
@@ -209,20 +209,22 @@ function classifySpanishVoice(voice: SpeechSynthesisVoice): {
     return { score: -500, isSpanish: true, isMale: false, tier: 'other' };
   }
 
-  let score = PAN_LATIN_LOCALES.has(lang)
-    ? 170
-    : lang === 'es-es'
-      ? 108
-      : lang === 'es-mx'
-        ? 96
-        : 115;
+  let score =
+    lang === 'es-es'
+      ? 260
+      : PAN_LATIN_LOCALES.has(lang)
+        ? 140
+        : lang === 'es-mx'
+          ? 40
+          : 110;
   const isNaturalMale = NATURAL_MALE_VOICE_NAMES.some((m) => name.includes(m));
   const isNaturalFemale = NATURAL_FEMALE_OS_NAMES.some((f) => name.includes(f));
   const isEloquence = LEGACY_ELOQUENCE_NAMES.some((e) => name.includes(e));
 
   if (isNaturalMale) {
     score += 460;
-    if (/natural|neural|premium|enhanced|online|siri/i.test(name)) score += 70;
+    if (/natural|neural|premium|enhanced|online|siri/i.test(name)) score += 80;
+    if (name.includes('jorge') || name.includes('alvaro') || name.includes('álvaro')) score += 45;
     return { score, isSpanish: true, isMale: true, tier: 'natural-male' };
   }
 
@@ -243,13 +245,13 @@ function classifySpanishVoice(voice: SpeechSynthesisVoice): {
 function getPreferredPitchForTier(tier: VoiceTier): number {
   switch (tier) {
     case 'natural-male':
-      return 0.95;
+      return 0.98;
     case 'natural-os':
-      return 0.9;
-    case 'eloquence':
-      return 0.88;
-    default:
       return 0.94;
+    case 'eloquence':
+      return 0.9;
+    default:
+      return 0.97;
   }
 }
 
@@ -285,8 +287,27 @@ interface TextChunk {
 }
 
 /**
- * Splits text into natural, conversational chunks (<= 220 chars) on sentence/clause/word
- * boundaries while preserving exact global character offsets.
+ * Normalizes prose for smooth, fluid VITS / TTS phrasing: removes decorative symbols
+ * that cause stutters, smooths dashes/bullets into gentle breath commas, and preserves
+ * natural sentence rhythm.
+ */
+function normalizeForFluidSpeech(raw: string): string {
+  return raw
+    .replace(/[*_`~#✦✧★☆♪♫𝄞]+/g, ' ')
+    .replace(/[•·]+/g, ', ')
+    .replace(/\s*[—–]\s*/g, ', ')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{2,}/g, '. ')
+    .replace(/\n/g, ' ')
+    .replace(/,\s*,+/g, ', ')
+    .replace(/\.\s*\.+/g, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Splits text into fluid full-sentence chunks (<= 360 chars) on natural sentence boundaries
+ * while preserving exact global character offsets, so neural prosody flows seamlessly.
  */
 function buildReadingChunks(fullText: string, startChar: number): TextChunk[] {
   const chunks: TextChunk[] = [];
@@ -295,7 +316,7 @@ function buildReadingChunks(fullText: string, startChar: number): TextChunk[] {
 
   while (pos < len && /\s/.test(fullText[pos])) pos++;
 
-  const MAX_CHUNK = 220;
+  const MAX_CHUNK = 360;
   while (pos < len) {
     const remaining = len - pos;
     if (remaining <= MAX_CHUNK) {
@@ -313,7 +334,7 @@ function buildReadingChunks(fullText: string, startChar: number): TextChunk[] {
     const sentenceMatches = [...windowStr.matchAll(/[.!?\n]+(?:\s+|$)/g)];
     if (sentenceMatches.length > 0) {
       const last = sentenceMatches[sentenceMatches.length - 1];
-      if ((last.index ?? 0) >= 35) {
+      if ((last.index ?? 0) >= 60) {
         cut = (last.index ?? 0) + last[0].length;
       }
     }
@@ -321,14 +342,14 @@ function buildReadingChunks(fullText: string, startChar: number): TextChunk[] {
       const clauseMatches = [...windowStr.matchAll(/[,;:]\s+/g)];
       if (clauseMatches.length > 0) {
         const last = clauseMatches[clauseMatches.length - 1];
-        if ((last.index ?? 0) >= 45) {
+        if ((last.index ?? 0) >= 80) {
           cut = (last.index ?? 0) + last[0].length;
         }
       }
     }
     if (cut === -1) {
       const lastSpace = windowStr.lastIndexOf(' ');
-      cut = lastSpace > 20 ? lastSpace + 1 : MAX_CHUNK;
+      cut = lastSpace > 30 ? lastSpace + 1 : MAX_CHUNK;
     }
 
     const rawSlice = fullText.slice(pos, pos + cut);
@@ -340,6 +361,109 @@ function buildReadingChunks(fullText: string, startChar: number): TextChunk[] {
   }
 
   return chunks;
+}
+
+/**
+ * Trims dead digital silence at the start & end of Piper's 16-bit PCM WAV output, leaving
+ * a crisp, natural micro-breath and 10ms cosine fades so consecutive chunks flow seamlessly
+ * like a single continuous audiobook narration.
+ */
+async function trimWavBlobSilence(blob: Blob, endsSentence: boolean): Promise<Blob> {
+  try {
+    const buf = await blob.arrayBuffer();
+    if (buf.byteLength < 64) return blob;
+    const view = new DataView(buf);
+    // Verify RIFF / WAVE 16-bit PCM header
+    if (
+      view.getUint32(0, false) !== 0x52494646 ||
+      view.getUint32(8, false) !== 0x57415645 ||
+      view.getUint16(34, true) !== 16
+    ) {
+      return blob;
+    }
+
+    const numChannels = Math.max(1, view.getUint16(22, true));
+    const sampleRate = view.getUint32(24, true) || 22050;
+    const bytesPerSample = 2 * numChannels;
+    // Locate 'data' chunk robustly
+    let offset = 12;
+    let dataOffset = -1;
+    let dataSize = 0;
+    while (offset + 8 <= buf.byteLength) {
+      const id = view.getUint32(offset, false);
+      const sz = view.getUint32(offset + 4, true);
+      if (id === 0x64617461) {
+        dataOffset = offset + 8;
+        dataSize = Math.min(sz, buf.byteLength - dataOffset);
+        break;
+      }
+      offset += 8 + sz + (sz % 2);
+    }
+    if (dataOffset < 0 || dataSize < bytesPerSample * 16) return blob;
+
+    const totalFrames = Math.floor(dataSize / bytesPerSample);
+    const threshold = 240; // ~-42 dB silence floor
+    let firstActive = 0;
+    while (firstActive < totalFrames) {
+      const s = Math.abs(view.getInt16(dataOffset + firstActive * bytesPerSample, true));
+      if (s > threshold) break;
+      firstActive++;
+    }
+    if (firstActive >= totalFrames) return blob;
+
+    let lastActive = totalFrames - 1;
+    while (lastActive > firstActive) {
+      const s = Math.abs(view.getInt16(dataOffset + lastActive * bytesPerSample, true));
+      if (s > threshold) break;
+      lastActive--;
+    }
+
+    const leadFrames = Math.round(sampleRate * 0.016); // 16ms crisp onset
+    const trailFrames = Math.round(sampleRate * (endsSentence ? 0.13 : 0.065)); // natural breath
+    const startFrame = Math.max(0, firstActive - leadFrames);
+    const endFrame = Math.min(totalFrames, lastActive + trailFrames);
+    const outFrames = endFrame - startFrame;
+    if (outFrames <= 0 || outFrames >= totalFrames - Math.round(sampleRate * 0.04)) {
+      return blob;
+    }
+
+    const outDataBytes = outFrames * bytesPerSample;
+    const outBuf = new ArrayBuffer(44 + outDataBytes);
+    const outView = new DataView(outBuf);
+    const srcBytes = new Uint8Array(buf, dataOffset + startFrame * bytesPerSample, outDataBytes);
+
+    // Write clean canonical 44-byte WAV header
+    outView.setUint32(0, 0x52494646, false); // RIFF
+    outView.setUint32(4, 36 + outDataBytes, true);
+    outView.setUint32(8, 0x57415645, false); // WAVE
+    outView.setUint32(12, 0x666d7420, false); // fmt 
+    outView.setUint32(16, 16, true);
+    outView.setUint16(20, 1, true); // PCM
+    outView.setUint16(22, numChannels, true);
+    outView.setUint32(24, sampleRate, true);
+    outView.setUint32(28, sampleRate * bytesPerSample, true);
+    outView.setUint16(32, bytesPerSample, true);
+    outView.setUint16(34, 16, true);
+    outView.setUint32(36, 0x64617461, false); // data
+    outView.setUint32(40, outDataBytes, true);
+    new Uint8Array(outBuf, 44).set(srcBytes);
+
+    // Apply gentle 10ms cosine fade-in/out to prevent any boundary click
+    const fadeFrames = Math.min(Math.round(sampleRate * 0.01), Math.floor(outFrames / 4));
+    for (let i = 0; i < fadeFrames; i++) {
+      const gain = 0.5 * (1 - Math.cos((Math.PI * i) / fadeFrames));
+      for (let c = 0; c < numChannels; c++) {
+        const pIn = 44 + (i * numChannels + c) * 2;
+        outView.setInt16(pIn, Math.round(outView.getInt16(pIn, true) * gain), true);
+        const pOut = 44 + ((outFrames - 1 - i) * numChannels + c) * 2;
+        outView.setInt16(pOut, Math.round(outView.getInt16(pOut, true) * gain), true);
+      }
+    }
+
+    return new Blob([outBuf], { type: 'audio/wav' });
+  } catch {
+    return blob;
+  }
 }
 
 function snapToWordStart(text: string, approxIndex: number): number {
@@ -394,14 +518,18 @@ async function getPiperSession(
       piperModulePromise = import('@mintplex-labs/piper-tts-web');
     }
     const mod = await piperModulePromise;
-    // Align onnxruntime-web WASM files with our installed onnxruntime-web@1.21.0
-    mod.TtsSession.WASM_LOCATIONS.onnxWasm = ORT_WASM_CDN_BASE;
+    // Prefer bundled local /ort/ WASM runtime so neural TTS initializes fast & offline
+    const onnxWasmPath =
+      typeof window !== 'undefined' && window.location.protocol !== 'file:'
+        ? LOCAL_ORT_WASM_BASE
+        : ORT_WASM_CDN_BASE;
+    mod.TtsSession.WASM_LOCATIONS.onnxWasm = onnxWasmPath;
     mod.TtsSession._instance = null;
 
     const session = await mod.TtsSession.create({
       voiceId: piperId as Parameters<typeof mod.TtsSession.create>[0]['voiceId'],
       wasmPaths: {
-        onnxWasm: ORT_WASM_CDN_BASE,
+        onnxWasm: onnxWasmPath,
         piperData: mod.TtsSession.WASM_LOCATIONS.piperData,
         piperWasm: mod.TtsSession.WASM_LOCATIONS.piperWasm,
       },
@@ -432,12 +560,15 @@ async function synthesizePiperChunk(
   text: string,
   onProgress?: (pct: number | null) => void
 ): Promise<Blob> {
-  const key = `${piperId}|${text}`;
+  const spokenText = normalizeForFluidSpeech(text);
+  const key = `${piperId}|${spokenText}`;
   const cached = neuralAudioBlobCache.get(key);
   if (cached) return cached;
 
   const session = await getPiperSession(piperId, onProgress);
-  const blob = await session.predict(text);
+  const rawBlob = await session.predict(spokenText);
+  const endsSentence = /[.!?…]$/.test(spokenText);
+  const blob = await trimWavBlobSilence(rawBlob, endsSentence);
   if (neuralAudioBlobCache.size >= MAX_NEURAL_CACHE) {
     const firstKey = neuralAudioBlobCache.keys().next().value;
     if (firstKey) neuralAudioBlobCache.delete(firstKey);
@@ -778,7 +909,7 @@ class TextReaderEngine {
     };
     this.emit();
     if (this.activeAudio) {
-      this.activeAudio.playbackRate = nextRate;
+      this.activeAudio.playbackRate = Number((nextRate * 1.02).toFixed(2));
       return;
     }
     if (this.state.active && wasPlaying) {
@@ -876,11 +1007,12 @@ class TextReaderEngine {
         if (token !== this.playbackToken) return;
         setLoading(null);
 
-        // Kick off synthesis of the next chunk while this one plays
+        // Pre-synthesize the next 2 chunks ahead so narration flows seamlessly with zero pauses
         if (i + 1 < chunks.length) {
-          void getChunkBlob(i + 1).catch(() => {
-            // handled when loop reaches i + 1
-          });
+          void getChunkBlob(i + 1).catch(() => {});
+        }
+        if (i + 2 < chunks.length) {
+          void getChunkBlob(i + 2).catch(() => {});
         }
 
         const chunk = chunks[i];
@@ -931,8 +1063,8 @@ class TextReaderEngine {
       this.stopActiveAudio();
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
-      // Warm serene pacing slightly matching the Tarot narrator
-      audio.playbackRate = Number((this.state.rate * 0.96).toFixed(2));
+      // Natural fluid Castilian pacing
+      audio.playbackRate = Number((this.state.rate * 1.02).toFixed(2));
       this.activeObjectUrl = url;
       this.activeAudio = audio;
 
@@ -999,15 +1131,15 @@ class TextReaderEngine {
         }
 
         const chunk = chunks[idx];
-        const utt = new SpeechSynthesisUtterance(chunk.text);
+        const utt = new SpeechSynthesisUtterance(normalizeForFluidSpeech(chunk.text));
         if (this.selectedVoice) {
           utt.voice = this.selectedVoice;
-          utt.lang = this.selectedVoice.lang || 'es-MX';
+          utt.lang = this.selectedVoice.lang || 'es-ES';
         } else {
-          utt.lang = 'es-MX';
+          utt.lang = 'es-ES';
         }
 
-        const baseRate = this.selectedVoiceTier === 'natural-male' ? 0.96 : 0.94;
+        const baseRate = this.selectedVoiceTier === 'natural-male' ? 1.0 : 0.98;
         utt.rate = Number((baseRate * this.state.rate).toFixed(2));
         utt.pitch = getPreferredPitchForTier(this.selectedVoiceTier);
         utt.volume = 1;
