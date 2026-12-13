@@ -226,7 +226,7 @@ function easeFlight(start: number, end: number, time: number) {
 
 const DESK_WIDTH = 1376;
 const DESK_HEIGHT = 768;
-const CYCLE_DURATION = 20;
+const CYCLE_DURATION = 22;
 const STITCH_PATHS = [
   'M 758 133 C 743 92 750 52 779 29 C 803 11 830 11 855 15',
   'M 1175 14 C 1214 9 1247 13 1256 42 C 1266 72 1251 95 1263 126',
@@ -235,6 +235,67 @@ const STITCH_PATHS = [
 ];
 const FAIRY_SCALE = 1.25;
 const THREAD_COLORS = ['#f4ce85', '#eab98e', '#dc9da7', '#f7d8a6'];
+const SPARKLE_COUNT = 14;
+
+/** Playful frolic waypoints across the desk (lamp glow, turntable swirl, yarn spool, leather book, garden air) */
+const FROLIC_ARCS: Array<Array<[number, number]>> = [
+  [
+    [820, 175],
+    [520, 118],
+    [290, 260],
+    [470, 420],
+    [215, 515],
+  ],
+  [
+    [1190, 170],
+    [940, 290],
+    [610, 145],
+    [350, 340],
+    [215, 515],
+  ],
+  [
+    [810, 580],
+    [590, 390],
+    [410, 175],
+    [260, 360],
+    [215, 515],
+  ],
+  [
+    [1180, 595],
+    [910, 460],
+    [640, 210],
+    [390, 310],
+    [215, 515],
+  ],
+];
+
+function evalCatmullRom(pts: Array<[number, number]>, u: number): [number, number] {
+  const n = pts.length;
+  if (n === 0) return [688, 384];
+  if (n === 1) return pts[0];
+  const scaled = clamp(u, 0, 1) * (n - 1);
+  const seg = Math.min(n - 2, Math.floor(scaled));
+  const t = scaled - seg;
+  const p0 = pts[Math.max(0, seg - 1)];
+  const p1 = pts[seg];
+  const p2 = pts[Math.min(n - 1, seg + 1)];
+  const p3 = pts[Math.min(n - 1, seg + 2)];
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const x =
+    0.5 *
+    (2 * p1[0] +
+      (-p0[0] + p2[0]) * t +
+      (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
+      (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+  const y =
+    0.5 *
+    (2 * p1[1] +
+      (-p0[1] + p2[1]) * t +
+      (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+      (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+  return [x, y];
+}
 
 const WING_SIZE = 116;
 const WING_HINGE_X = WING_SIZE * .166;
@@ -293,6 +354,19 @@ export function CoverMagicFairy({ isFlying }: { isFlying: boolean }) {
   const threadRef = useRef<SVGPathElement>(null);
   const wingRefs = useRef<(SVGImageElement | null)[]>([]);
   const stitchRefs = useRef<(SVGPathElement | null)[]>([]);
+  const sparkleRefs = useRef<(SVGCircleElement | null)[]>([]);
+  const sparkleState = useRef(
+    Array.from({ length: SPARKLE_COUNT }, (_, idx) => ({
+      x: 688,
+      y: 300,
+      vx: 0,
+      vy: 0,
+      age: (idx / SPARKLE_COUNT) * 1.4,
+      life: 1.1 + (idx % 4) * 0.22,
+      r: 1.6 + (idx % 3) * 0.9,
+    }))
+  );
+  const prevPosRef = useRef({ x: 835, y: 152, smoothHeading: 0 });
   const clock = useRef(0);
   const wingPhase = useRef(0);
   const [wings, setWings] = useState<ReturnType<typeof extractSplitGossamerWings> | null>(null);
@@ -329,15 +403,22 @@ export function CoverMagicFairy({ isFlying }: { isFlying: boolean }) {
       const sequence = Math.floor(clock.current / CYCLE_DURATION);
       const index = sequence % STITCH_PATHS.length;
       const phase = clock.current % CYCLE_DURATION;
-      const weaving = smoothstep(0, .65, phase) * (1 - smoothstep(7.35, 8, phase));
-      const outwardLift = smoothstep(8, 9.4, phase) * (1 - smoothstep(11.1, 12.5, phase));
-      const inwardLift = smoothstep(15, 16.4, phase) * (1 - smoothstep(18.6, CYCLE_DURATION, phase));
-      const lift = outwardLift + inwardLift;
+
+      // Playful frolic schedule inside each 22s cycle:
+      // 0..5.2s: Quick joyful stitching hover & dance near the book corner
+      // 5.2..13.0s: Playful looping frolic & figure-8 swoops across the desk toward the yarn spool
+      // 13.0..15.0s: Playful dip to pinch fresh golden thread at the yarn spool
+      // 15.0..22.0s: Swooping acrobatic arc with mid-air twirl back to the next corner
+      const weaving = smoothstep(0, .55, phase) * (1 - smoothstep(4.65, 5.25, phase));
+      const outwardLift = smoothstep(5.1, 6.2, phase) * (1 - smoothstep(11.9, 13.0, phase));
+      const inwardLift = smoothstep(15.0, 16.2, phase) * (1 - smoothstep(20.8, CYCLE_DURATION, phase));
+      const lift = clamp(outwardLift + inwardLift, 0, 1);
+
       const leftEdge = (DESK_WIDTH - visibleWidth) / 2;
       const edgePadding = Math.min(108 * FAIRY_SCALE, visibleWidth / 2);
       const keepInView = (x: number) => clamp(x, leftEdge + edgePadding, DESK_WIDTH - leftEdge - edgePadding);
       const stitch = stitchRefs.current[index];
-      const progress = smoothstep(.2, 7.7, phase);
+      const progress = smoothstep(.15, 4.9, phase);
       const point = stitch?.getPointAtLength((stitchLengths[index] ?? 0) * progress);
       const workX = keepInView((point?.x ?? 890) - 38);
       const workY = clamp((point?.y ?? 140) + 67, 144, 645);
@@ -345,33 +426,76 @@ export function CoverMagicFairy({ isFlying }: { isFlying: boolean }) {
       const nextX = keepInView((next?.x ?? 890) - 38);
       const nextY = clamp((next?.y ?? 140) + 67, 144, 645);
       const spoolX = keepInView(198);
+      const spoolY = 515;
+
       let x = workX;
       let y = workY;
-      let bank = Math.sin(clock.current * 3.2) * 1.1 * weaving;
-      const reach = easeFlight(12.5, 13.15, phase) * (1 - easeFlight(13.75, 14.45, phase));
-      const pinch = easeFlight(13.05, 13.46, phase) * (1 - easeFlight(14.08, 14.58, phase));
-      const faceLeft = easeFlight(7.2, 8.55, phase) * (1 - easeFlight(13.9, 14.85, phase));
-      const faceRight = easeFlight(14.95, 16.15, phase) * (1 - easeFlight(18.9, 19.95, phase));
-      const front = 1 - faceLeft - faceRight;
-      const heading = faceRight - faceLeft - reach * (1 - faceLeft);
+      const reach = easeFlight(13.0, 13.55, phase) * (1 - easeFlight(14.25, 14.9, phase));
+      const pinch = easeFlight(13.45, 13.85, phase) * (1 - easeFlight(14.4, 14.95, phase));
 
-      if (phase >= 8 && phase < 12.5) {
-        const flight = easeFlight(8, 12.5, phase);
-        x = workX + (spoolX - workX) * flight;
-        y = workY + (515 - workY) * flight - Math.sin(flight * Math.PI) * 192;
-        bank = -7 * Math.sin(flight * Math.PI);
-      } else if (phase >= 12.5) {
-        const flight = easeFlight(15, CYCLE_DURATION, phase);
-        x = spoolX + (nextX - spoolX) * flight + reach * 14;
-        y = 515 + (nextY - 515) * flight - Math.sin(flight * Math.PI) * 175;
-        y += reach * 8 - pinch * 14;
-        bank = 7 * Math.sin(flight * Math.PI) - reach * 5 + pinch * 2;
+      if (phase < 5.2) {
+        // Playful hovering dance while stitching (gentle little figure-8 swirl!)
+        x = workX + Math.sin(clock.current * 2.4) * 14;
+        y = workY + Math.sin(clock.current * 4.8) * 7;
+      } else if (phase < 13.0) {
+        // Joyful looping frolic across the workshop desk (Catmull-Rom curve + airy figure-8 flutter)
+        const u = easeFlight(5.2, 13.0, phase);
+        const rawArc = FROLIC_ARCS[index];
+        const pts: Array<[number, number]> = [
+          [workX, workY],
+          [keepInView(rawArc[1][0]), rawArc[1][1]],
+          [keepInView(rawArc[2][0]), rawArc[2][1]],
+          [keepInView(rawArc[3][0]), rawArc[3][1]],
+          [spoolX, spoolY],
+        ];
+        const [cx, cy] = evalCatmullRom(pts, u);
+        const frolicAmp = Math.sin(u * Math.PI);
+        x = keepInView(cx + Math.sin(u * Math.PI * 3) * 34 * frolicAmp);
+        y = clamp(cy - Math.sin(u * Math.PI * 4) * 26 * frolicAmp, 128, 648);
+      } else if (phase < 15.0) {
+        // Playful playful hover + reach at the yarn spool
+        x = spoolX + reach * 14 + Math.sin(clock.current * 4.2) * 5;
+        y = spoolY + reach * 8 - pinch * 14 + Math.cos(clock.current * 3.8) * 5;
+      } else {
+        // Joyful soaring return with a mid-air swoop over the turntable & notebook
+        const u = easeFlight(15.0, CYCLE_DURATION, phase);
+        const returnPts: Array<[number, number]> = [
+          [spoolX, spoolY],
+          [keepInView(460), 210],
+          [keepInView(740), 430],
+          [keepInView((740 + nextX) * 0.5), clamp(nextY - 120, 140, 520)],
+          [nextX, nextY],
+        ];
+        const [cx, cy] = evalCatmullRom(returnPts, u);
+        const swoopAmp = Math.sin(u * Math.PI);
+        x = keepInView(cx + Math.cos(u * Math.PI * 3) * 24 * swoopAmp);
+        y = clamp(cy - Math.sin(u * Math.PI * 2) * 32 * swoopAmp, 128, 648);
       }
 
-      const bob = (1.4 + lift * 2.6) * Math.sin(clock.current * 2.7);
-      const stretch = 1 + .012 * Math.sin(clock.current * 3.3) + lift * .012;
-      const legDrift = -heading * lift * .1 + Math.sin(clock.current * 5.6) * (.013 + lift * .016);
-      const stitchGesture = Math.sin(clock.current * 7.4) * 1.35 * weaving;
+      // Derive smooth organic facing heading & playful banking from actual velocity
+      const prev = prevPosRef.current;
+      const vx = dt > 0.0001 ? (x - prev.x) / dt : 0;
+      prev.x = x;
+      prev.y = y;
+      const targetHeading =
+        reach > 0.25
+          ? -1
+          : weaving > 0.35
+            ? clamp(Math.sin(clock.current * 1.4) * 0.28, -0.35, 0.35)
+            : clamp(vx / 135, -1, 1);
+      prev.smoothHeading += (targetHeading - prev.smoothHeading) * (1 - Math.exp(-dt * 6.5));
+      const heading = prev.smoothHeading;
+
+      const faceRight = clamp(heading, 0, 1);
+      const faceLeft = clamp(-heading, 0, 1);
+      const front = clamp(1 - faceLeft - faceRight, 0, 1);
+      const bank = clamp(heading * (6.5 + lift * 6.5) + Math.sin(clock.current * 4.1) * (1.8 + lift * 2.2), -16, 16) - reach * 5 + pinch * 2;
+
+      const bob = (3.2 + lift * 4.5) * Math.sin(clock.current * 3.8);
+      const stretch = 1 + .018 * Math.sin(clock.current * 4.1) + lift * .016;
+      const legDrift = -heading * (0.04 + lift * .12) + Math.sin(clock.current * 6.8) * (.02 + lift * .022);
+      const stitchGesture = Math.sin(clock.current * 7.8) * 1.6 * weaving + Math.sin(clock.current * 4.6) * 2.1 * lift;
+
       fairyRef.current?.setAttribute('transform', `translate(${x} ${y + bob}) rotate(${bank}) scale(${FAIRY_SCALE})`);
       bodyRef.current?.setAttribute('transform', `scale(1 ${stretch}) rotate(${stitchGesture} 0 -15)`);
       const weights = [front * (1 - reach), faceLeft * (1 - reach), faceRight * (1 - reach), reach];
@@ -384,16 +508,43 @@ export function CoverMagicFairy({ isFlying }: { isFlying: boolean }) {
       shadowRef.current?.setAttribute('cy', String(Math.min(748, y + 75 * FAIRY_SCALE)));
       shadowRef.current?.setAttribute('opacity', String(clamp(y / 1900, .08, .28)));
 
-      wingPhase.current = (wingPhase.current + dt * (19 + lift * 10)) % (Math.PI * 2);
+      // Lively emerald dragonfly/gossamer wingbeats (faster when darting & frolicking)
+      wingPhase.current = (wingPhase.current + dt * (23 + lift * 13)) % (Math.PI * 2);
       wingRefs.current.forEach((wing, wingIndex) => {
         if (!wing) return;
         const side = wingIndex < 2 ? -1 : 1;
         const lower = wingIndex % 2 === 1;
         wing.setAttribute('transform', wingTransform(wingIndex, heading, lift, wingPhase.current, reach));
-        // The farther wing is partially hidden behind the nearer wing and torso in profile.
         const farSide = Math.max(0, side * heading);
-        wing.setAttribute('opacity', String((lower ? .74 : .9) * (1 - farSide * .62)));
+        wing.setAttribute('opacity', String((lower ? .76 : .92) * (1 - farSide * .62)));
       });
+
+      // Shimmering golden-emerald fairy dust trail behind the frolicking wings
+      const sparkles = sparkleState.current;
+      for (let i = 0; i < sparkles.length; i++) {
+        const sp = sparkles[i];
+        sp.age += dt;
+        if (sp.age >= sp.life) {
+          sp.age = 0;
+          sp.x = x - heading * 26 + (Math.sin(clock.current * 9 + i * 2.1) * 18);
+          sp.y = y + bob - 18 + (Math.cos(clock.current * 7 + i * 1.7) * 18);
+          sp.vx = -heading * 22 + Math.sin(i * 4.3 + clock.current) * 14;
+          sp.vy = 10 + (i % 3) * 7;
+        } else {
+          sp.x += sp.vx * dt;
+          sp.y += sp.vy * dt;
+        }
+        const el = sparkleRefs.current[i];
+        if (el) {
+          const lifeFrac = sp.age / sp.life;
+          const twinkle = 0.55 + 0.45 * Math.sin(clock.current * 14 + i * 1.9);
+          const op = Math.sin(lifeFrac * Math.PI) * (0.45 + lift * 0.45) * twinkle;
+          el.setAttribute('cx', sp.x.toFixed(1));
+          el.setAttribute('cy', sp.y.toFixed(1));
+          el.setAttribute('r', (sp.r * (1 - lifeFrac * 0.45)).toFixed(2));
+          el.setAttribute('opacity', clamp(op, 0, 0.92).toFixed(3));
+        }
+      }
 
       stitchRefs.current.forEach((path, stitchIndex) => {
         path?.style.setProperty('--stitch-completion', String(stitchIndex === index && sequence < STITCH_PATHS.length
@@ -480,6 +631,21 @@ export function CoverMagicFairy({ isFlying }: { isFlying: boolean }) {
           <path d={loops} stroke="#fff2c3" strokeWidth=".65" opacity=".72" transform="translate(0 -.55)" />
         </g>
       ))}
+      <g aria-hidden="true">
+        {Array.from({ length: SPARKLE_COUNT }, (_, idx) => (
+          <circle
+            key={idx}
+            ref={(node) => {
+              sparkleRefs.current[idx] = node;
+            }}
+            cx="688"
+            cy="300"
+            r="2"
+            fill={idx % 3 === 0 ? '#a8ffd0' : '#ffe9a8'}
+            opacity="0"
+          />
+        ))}
+      </g>
       <ellipse ref={shadowRef} cx="835" cy="246" rx={49 * FAIRY_SCALE} ry={15 * FAIRY_SCALE} fill="url(#weaver-shadow)" opacity=".18" />
       <g ref={fairyRef} transform={`translate(835 152) scale(${FAIRY_SCALE})`}>
         <g ref={bodyRef}>

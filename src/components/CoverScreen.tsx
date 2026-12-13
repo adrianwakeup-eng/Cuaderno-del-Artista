@@ -1,13 +1,11 @@
 import React, { Suspense, lazy, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
-  BookOpen,
   Check,
   Edit3,
+  Feather,
   Plus,
   Trash2,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import crochetArtistDeskImg from '../assets/images/desk_turntable_tarot.webp';
 import coverStar from './tarot/cartas/2.webp';
@@ -19,7 +17,7 @@ import './coverTarot.css';
 import type { DeskNoteItem } from '../types/crochet';
 import { audioEngine } from '../utils/audioEngine';
 import { requestConfirm } from '../utils/confirmDialog';
-import { ButterflyWingsIcon, CoverMagicFairy } from './CoverMagicFairy';
+import { CoverMagicFairy } from './CoverMagicFairy';
 import { CoverTurntable } from './CoverTurntable';
 
 const TarotView = lazy(() =>
@@ -70,9 +68,17 @@ const NOTE_TONE_STYLES: Record<
   },
 };
 
+const NOTE_TONE_SWATCH: Record<DeskNoteItem['tone'], { label: string; dot: string }> = {
+  cream: { label: 'Crema', dot: '#f5e2ba' },
+  ochre: { label: 'Ocre', dot: '#e9c273' },
+  sage: { label: 'Salvia', dot: '#bfd4a7' },
+  rose: { label: 'Rosa', dot: '#eab6bd' },
+  linen: { label: 'Lino', dot: '#dfcca9' },
+};
+
+const NOTE_TONE_LIST: DeskNoteItem['tone'][] = ['cream', 'ochre', 'sage', 'rose', 'linen'];
+
 export const CoverScreen: React.FC<CoverScreenProps> = ({
-  sfxEnabled,
-  onToggleSfx,
   deskNotes,
   onChangeDeskNotes,
   onOpenBook,
@@ -82,7 +88,6 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
   const coverTarotGesture = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [coverTarotDrag, setCoverTarotDrag] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
-  const [magicActive, setMagicActive] = useState(true);
   const [dragProgress, setDragProgress] = useState(0);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
@@ -107,7 +112,6 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
     if (editingNoteId) {
       saveEditingNote(editingNoteId);
     }
-    setMagicActive(false);
     setIsOpening(true);
     onOpenBook();
   };
@@ -215,28 +219,82 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
       onChangeDeskNotes(
         deskNotes.map((n) => (n.id === noteId ? { ...n, text: trimmed } : n))
       );
+    } else {
+      const existing = deskNotes.find((n) => n.id === noteId);
+      if (existing && !existing.text.trim()) {
+        onChangeDeskNotes(deskNotes.filter((n) => n.id !== noteId));
+      }
     }
     setEditingNoteId(null);
   };
 
-  const handleAddDeskNote = () => {
+  const handleAddDeskNote = (atPct?: { x: number; y: number }) => {
+    if (editingNoteId) {
+      saveEditingNote(editingNoteId);
+    }
     audioEngine.playRetroPop(2);
-    const tones: DeskNoteItem['tone'][] = ['cream', 'ochre', 'sage', 'rose', 'linen'];
     const newId = `desk-note-${Date.now()}`;
-    const randomX = 4 + ((deskNotes.length * 19) % 62);
-    const randomY = 8 + ((deskNotes.length * 17) % 68);
-    const randomRot = ((deskNotes.length % 5) - 2) * 3;
+
+    // Pick a smart non-overlapping spot on the wooden desk unless exact double-click coords were provided
+    let targetX = 16 + ((deskNotes.length * 18) % 52);
+    let targetY = 12 + ((deskNotes.length * 16) % 58);
+    if (atPct) {
+      targetX = Math.max(3, Math.min(72, atPct.x));
+      targetY = Math.max(6, Math.min(76, atPct.y));
+    } else if (deskNotes.length > 0) {
+      const candidates: Array<[number, number]> = [
+        [18, 10],
+        [44, 14],
+        [14, 34],
+        [42, 36],
+        [24, 54],
+        [52, 24],
+        [8, 56],
+        [46, 56],
+      ];
+      let bestScore = -1;
+      for (const [cx, cy] of candidates) {
+        const minDist = deskNotes.reduce(
+          (best, n) => Math.min(best, Math.hypot(n.x - cx, n.y - cy)),
+          999
+        );
+        if (minDist > bestScore) {
+          bestScore = minDist;
+          targetX = cx;
+          targetY = cy;
+        }
+      }
+    }
+
+    const randomRot = ((deskNotes.length % 5) - 2) * 2.5;
     const newNote: DeskNoteItem = {
       id: newId,
-      text: 'Escribe aquí tu frase motivadora...',
-      x: randomX,
-      y: randomY,
+      text: '',
+      x: targetX,
+      y: targetY,
       rotation: randomRot,
-      tone: tones[deskNotes.length % tones.length],
+      tone: NOTE_TONE_LIST[deskNotes.length % NOTE_TONE_LIST.length],
     };
     onChangeDeskNotes([...deskNotes, newNote]);
     setEditingNoteId(newId);
-    setDraftText(newNote.text);
+    setDraftText('');
+  };
+
+  const handleSetNoteTone = (noteId: string, tone: DeskNoteItem['tone']) => {
+    audioEngine.playStitchClick();
+    onChangeDeskNotes(deskNotes.map((n) => (n.id === noteId ? { ...n, tone } : n)));
+  };
+
+  const handleDeskDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
+    // Only pin a new note when double-clicking empty wood inside the left desk zone
+    if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.deskBackdrop) return;
+    const zone = notesZoneRef.current;
+    if (!zone) return;
+    const rect = zone.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right) return;
+    const xPct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100 - 11;
+    const yPct = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100 - 7;
+    handleAddDeskNote({ x: xPct, y: yPct });
   };
 
   const handleDeleteDeskNote = async (id: string) => {
@@ -263,84 +321,7 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
       onPointerUp={handleStagePointerUp}
       onPointerCancel={handleStagePointerUp}
     >
-      {/* Top Desktop Studio Bar on Cover (only SFX & note creation, zero music) */}
-      <header className="relative z-20 w-full shrink-0 flex items-center justify-between gap-3 px-4 py-2 leather-surface border-b border-[#d6a25e]/35">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#7c2029] border border-[#e3b978]/60 shadow shrink-0">
-            <BookOpen className="w-3.5 h-3.5 text-[#f7e2b9]" />
-          </span>
-          <span className="font-display text-sm sm:text-base tracking-wide text-[#f6e2be] truncate">
-            Cuaderno del Artista · Estudio de Crochet
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-
-          <button
-            type="button"
-            onClick={() => {
-              const next = !magicActive;
-              setMagicActive(next);
-              audioEngine.playMagicChime(next);
-            }}
-            aria-pressed={magicActive}
-            title={
-              magicActive
-                ? 'Pausar tejido del hada'
-                : 'Reanudar tejido del hada'
-            }
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold tracking-wide transition-all cursor-pointer whitespace-nowrap ${
-              magicActive
-                ? 'border-[#8dffb0]/85 bg-gradient-to-b from-[#236b3c] to-[#134224] text-[#eaffef] shadow-[0_0_16px_rgba(92,240,140,0.45)]'
-                : 'border-[#7ec991]/55 bg-[#1b3622]/90 hover:bg-[#244a2e] text-[#d6f7df]'
-            }`}
-          >
-            <ButterflyWingsIcon
-              className={`w-4 h-4 ${magicActive ? 'text-[#a2ffbf]' : 'text-[#84e39e]'}`}
-            />
-            <span>MAGIA</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleAddDeskNote}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#d6a25e]/45 bg-[#2d180c]/90 hover:bg-[#412312] text-xs font-medium text-[#f4dfb9] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#eab86a]" />
-            <span>Nueva Nota</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (!sfxEnabled) {
-                window.setTimeout(() => audioEngine.playToggleChime(true), 20);
-              }
-              onToggleSfx();
-            }}
-            title={
-              sfxEnabled
-                ? 'Efectos de sonido para botones activos'
-                : 'Efectos de sonido silenciados'
-            }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#d6a25e]/45 bg-[#2d180c]/90 hover:bg-[#412312] text-xs font-medium text-[#f4dfb9] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {sfxEnabled ? (
-              <>
-                <Volume2 className="w-3.5 h-3.5 text-[#eab86a]" />
-                <span className="hidden sm:inline">Sonidos: Activos</span>
-              </>
-            ) : (
-              <>
-                <VolumeX className="w-3.5 h-3.5 text-[#b8976c]" />
-                <span className="hidden sm:inline">Sonidos: Silencio</span>
-              </>
-            )}
-          </button>
-        </div>
-      </header>
-
-      {/* Main Cover Stage: Crochet Artist Workshop Desk + Unchanged Leather Book */}
+      {/* Main Full-Bleed Cover Stage: Crochet Artist Workshop Desk + Unchanged Leather Book */}
       <main
         ref={stageRef}
         onPointerDown={() => {
@@ -348,19 +329,21 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
             saveEditingNote(editingNoteId);
           }
         }}
+        onDoubleClick={handleDeskDoubleClick}
         className="relative z-10 flex-1 min-h-0 w-full overflow-hidden book-stage [container-type:size]"
       >
         {/* Crochet Artist Desk Background Photo with Clean Wood Surface for the Luxury Gold Turntable */}
         <img
           src={crochetArtistDeskImg}
           alt="Escritorio de artista del crochet con ovillos, agujas, tijeras, tocadiscos dorado, cartas de tarot y cuaderno de cuero"
+          data-desk-backdrop="true"
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover select-none"
           draggable={false}
         />
 
         {/* Luxury 24k Gold Interactive Turntable + Classical Sheet Music Voice-Notes & MP3 Player */}
-        <CoverTurntable stageRef={stageRef} onOpen={() => setMagicActive(false)} />
+        <CoverTurntable stageRef={stageRef} />
         <div className="pointer-events-none absolute inset-0 z-[29] [container-type:size]">
           <button
             type="button"
@@ -390,7 +373,6 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
               const dragged = coverTarotGesture.current?.moved;
               coverTarotGesture.current = null;
               if ((dragged && event.detail > 0) || isOpening || !tarotDialog.current) return;
-              setMagicActive(false);
               tarotDialog.current.showModal();
               setTarotOpen(true);
             }}
@@ -459,6 +441,49 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
           ref={notesZoneRef}
           className="absolute inset-y-0 left-0 w-[56.5%] z-20 pointer-events-none"
         >
+          {/* Organic Tactile Parchment Notepad Stack resting on the top-left corner of the wooden desk */}
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleAddDeskNote();
+            }}
+            aria-label="Despegar una nueva nota de pergamino en el escritorio"
+            title="Clic para despegar una nota nueva (o doble clic en cualquier lugar de la mesa)"
+            className="group pointer-events-auto absolute top-3.5 left-3.5 z-30 select-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f5d598] rounded-md"
+          >
+            {/* Bottom stacked sheets giving real tactile paper-block depth */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-md border border-[#b48947]/80 bg-[#e6cf9f] translate-x-[4px] translate-y-[4px] rotate-[-4.5deg] shadow-[0_8px_18px_rgba(12,5,2,0.58)]"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-md border border-[#be9350]/85 bg-[#f0ddB4] translate-x-[2px] translate-y-[2px] rotate-[-2deg]"
+            />
+            {/* Top peelable parchment note sheet */}
+            <span className="relative flex flex-col items-center justify-center gap-0.5 w-[66px] h-[64px] rounded-md border border-[#c89e58] bg-[linear-gradient(145deg,#fffbf0_0%,#f7e8c9_62%,#ebd4a5_100%)] text-[#4b270e] shadow-[0_6px_14px_rgba(18,8,2,0.45),inset_0_1px_0_rgba(255,255,255,0.75)] transition-transform duration-200 -rotate-[2.5deg] group-hover:rotate-0 group-hover:-translate-y-1 group-hover:scale-[1.05] group-active:scale-[0.97]">
+              {/* Top craft tape binding strip */}
+              <span
+                aria-hidden="true"
+                className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-7 h-2.5 rounded-xs border border-[#b0833d]/65 bg-[#e5c282]/90"
+              />
+              <span className="inline-flex items-center gap-0.5 text-[#7a3f15]">
+                <Feather className="w-3.5 h-3.5" />
+                <Plus className="w-3 h-3" strokeWidth={2.8} />
+              </span>
+              <span className="font-hand text-[13px] leading-none font-semibold text-[#47240d]">
+                Nota
+              </span>
+              {/* Subtle lifted bottom-right paper curl */}
+              <span
+                aria-hidden="true"
+                className="absolute right-0 bottom-0 w-3 h-3 rounded-tl-sm bg-gradient-to-tl from-[#c79a52]/55 to-transparent"
+              />
+            </span>
+          </button>
+
           {deskNotes.map((note) => {
             const style = NOTE_TONE_STYLES[note.tone] || NOTE_TONE_STYLES.cream;
             const isEditing = editingNoteId === note.id;
@@ -506,6 +531,7 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
                     <textarea
                       autoFocus
                       rows={3}
+                      placeholder="Escribe tu nota o frase..."
                       value={draftText}
                       onChange={(e) => setDraftText(e.target.value)}
                       onKeyDown={(e) => {
@@ -518,26 +544,40 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
                       className={`w-full resize-none rounded bg-white/60 border border-[#b98d4b]/45 px-1.5 py-1 font-hand text-sm sm:text-base leading-snug focus:outline-none focus:border-[#7a202a] ${style.ink}`}
                     />
                     <div className="flex items-center justify-between gap-1">
-                      {deskNotes.length > 1 ? (
+                      <div className="flex items-center gap-1">
+                        {NOTE_TONE_LIST.map((toneKey) => (
+                          <button
+                            key={toneKey}
+                            type="button"
+                            onClick={() => handleSetNoteTone(note.id, toneKey)}
+                            title={`Papel ${NOTE_TONE_SWATCH[toneKey].label}`}
+                            style={{ backgroundColor: NOTE_TONE_SWATCH[toneKey].dot }}
+                            className={`h-3.5 w-3.5 rounded-full border transition-transform cursor-pointer ${
+                              note.tone === toneKey
+                                ? 'border-[#5a2b0c] scale-115 ring-1 ring-[#7a3f15]/50'
+                                : 'border-[#8f6a37]/60 hover:scale-110'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => handleDeleteDeskNote(note.id)}
+                          onClick={() => void handleDeleteDeskNote(note.id)}
                           title="Eliminar nota"
                           className="p-1 rounded text-[#7a202a] hover:bg-[#7a202a]/10 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      ) : (
-                        <span />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => saveEditingNote(note.id)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#6b3a1c] hover:bg-[#824722] text-[11px] font-medium text-[#fff6e3] cursor-pointer shadow-xs"
-                      >
-                        <Check className="w-3 h-3" />
-                        <span>Guardar</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => saveEditingNote(note.id)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#6b3a1c] hover:bg-[#824722] text-[11px] font-medium text-[#fff6e3] cursor-pointer shadow-xs"
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>Guardar</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ) : (
@@ -595,8 +635,8 @@ export const CoverScreen: React.FC<CoverScreenProps> = ({
           </div>
         </motion.div>
 
-        {/* Male Forest Fairy on the Cover Screen */}
-        <CoverMagicFairy isFlying={magicActive} />
+        {/* Playful Forest Fairy always frolicking across the Cover Desk */}
+        <CoverMagicFairy isFlying={!tarotOpen && !isOpening} />
       </main>
       <dialog
         ref={tarotDialog}
