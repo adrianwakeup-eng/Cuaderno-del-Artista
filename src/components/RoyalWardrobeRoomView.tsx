@@ -81,18 +81,18 @@ export const RoyalWardrobeRoomView: React.FC<RoyalWardrobeRoomViewProps> = ({
         <div className="hidden sm:flex items-center gap-2 px-4 py-1 rounded-full border border-[#d6a352]/45 bg-[#241207]/80 text-[#f5dfb4] shadow-inner">
           <Sparkles className="w-3.5 h-3.5 text-[#ffd978]" />
           <span className="font-editorial italic text-xs tracking-wide">
-            Elige una puerta para entrar al Atelier de esa estación
+            Armario Victoriano Clásico · Toca una puerta para entrar al Vestidor Dorado
           </span>
         </div>
 
         <span className="text-[11px] font-display tracking-[0.2em] uppercase text-[#d8b16a]/85 hidden md:inline">
-          Vestidor Real
+          Vestidor Victoriano
         </span>
       </header>
 
-      {/* FULL-SCREEN BAROQUE 4-SEASON ROYAL WARDROBE */}
+      {/* FULL-SCREEN CLASSIC VICTORIAN ANTIQUE 2-DOOR WARDROBE */}
       <main className="relative z-10 flex-1 min-h-0 w-full flex items-center justify-center px-3 sm:px-6 lg:px-10 pb-4 pt-1">
-        <div className="w-full max-w-[1440px] h-full max-h-[860px] flex items-stretch justify-center">
+        <div className="w-full max-w-[920px] h-full max-h-[880px] flex items-stretch justify-center">
           <CrochetWardrobe3D
             onEnterDressingRoom={(season) => onSelectSeason(season ?? 'primavera')}
             className="w-full h-full"
