@@ -96,6 +96,7 @@ const FILE_WORD_MAP: Record<string, number> = {
   h: 7,
   hache: 7,
   ache: 7,
+  hacha: 7,
   hotel: 7,
 };
 
@@ -172,7 +173,11 @@ function normalizeSpanish(raw: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\[unk\]/g, ' ')
     .replace(/[.,;:!?¡¿()"'→\-_/]+/g, ' ')
+    .replace(/\bal\s+fin\b/g, 'alfil')
+    .replace(/\ben\s+roque\b/g, 'enroque')
+    .replace(/\bpe\s+on\b/g, 'peon')
     .replace(/\b(b|be)\s+(grande|larga)\b/g, 'be')
     .replace(/\b(v|ve)\s+(corta|chica)\b/g, 'be')
     .replace(/\bcasilla\b|\bcuadro\b|\bcolumna\b|\bfila\b/g, ' ')
@@ -557,18 +562,28 @@ export function parseSpanishChessCommand(
     return null;
   }
 
-  // 6. Case A: User named BOTH origin and destination (e.g. "peon e2 a e4", "b1 c3", "caballo g1 f3", or "peon de e2 a 4")
+  // 6. Case A: User named BOTH origin and destination
+  //    e.g. "peon d3 mover d4", "peon de tres mover de cuatro", "peon e2 a e4", "d3 mover d4", "peon de e2 a 4"
   if (squares.length >= 2) {
     const fromSq = squares[0];
     const lastCoord = coords[coords.length - 1];
     const toSq = lastCoord.sq;
     let matches = legalMoves.filter((m) => m.from === fromSq && m.to === toSq);
     if (matches.length === 0 && lastCoord.usedPrepWord && tokens[lastCoord.startIdx] === 'a') {
-      // "peon de e2 a 4" -> "a" was preposition, rank 4 applies to origin file (e4)
+      // "peon de e2 a 4" or "peon d3 mover a 4" -> "a" was preposition, rank applies to origin file
       const [toRow] = sqToRc(toSq);
       const [, fromCol] = sqToRc(fromSq);
       const inferredDest = rcToSq(toRow, fromCol);
       matches = legalMoves.filter((m) => m.from === fromSq && m.to === inferredDest);
+    }
+    // Also check any pair of extracted coordinates in order (handles 3+ accidental words/numbers gracefully)
+    if (matches.length === 0 && squares.length > 2) {
+      for (let i = 0; i < squares.length - 1 && matches.length === 0; i++) {
+        for (let j = squares.length - 1; j > i && matches.length === 0; j--) {
+          const pairMatches = legalMoves.filter((m) => m.from === squares[i] && m.to === squares[j]);
+          if (pairMatches.length > 0) matches = pairMatches;
+        }
+      }
     }
     if (spokenPiece && matches.length > 0) {
       const typed = matches.filter((m) => m.piece.type === spokenPiece);

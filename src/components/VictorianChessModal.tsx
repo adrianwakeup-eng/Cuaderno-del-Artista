@@ -42,6 +42,10 @@ import {
   type ChessVoiceCommandResult,
 } from '../utils/chessVoiceParser';
 import {
+  startOfflineChessVoiceSession,
+  type OfflineChessVoiceSession,
+} from '../utils/chessOfflineSpeech';
+import {
   VictorianChess3DScene,
   type ChessCameraPreset,
   type ChessVisualTheme,
@@ -148,6 +152,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
   // Fluid Spanish voice & guided dictation state
   const [voiceOpen, setVoiceOpen] = useState<boolean>(false);
   const [isListening, setIsListening] = useState<boolean>(false);
+  const [isLoadingVoiceModel, setIsLoadingVoiceModel] = useState<boolean>(false);
   const [voiceEchoEnabled, setVoiceEchoEnabled] = useState<boolean>(false);
   const [voiceFeedback, setVoiceFeedback] = useState<string>('');
   const [voiceFeedbackTone, setVoiceFeedbackTone] = useState<'neutral' | 'ok' | 'warn'>('neutral');
@@ -159,6 +164,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
   const [micLevel, setMicLevel] = useState<number>(0);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const offlineVoiceRef = useRef<OfflineChessVoiceSession | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const keepListeningRef = useRef<boolean>(false);
   const nativeVoiceActiveRef = useRef<boolean>(false);
@@ -349,9 +355,20 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
   const stopVoiceListening = useCallback(() => {
     keepListeningRef.current = false;
     clearInterimExecTimer();
+    setIsLoadingVoiceModel(false);
     setIsListening(false);
     setVoiceLiveTranscript('');
     stopMicMeter();
+
+    if (offlineVoiceRef.current) {
+      try {
+        offlineVoiceRef.current.stop();
+      } catch {
+        // ignore
+      }
+      offlineVoiceRef.current = null;
+    }
+
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -685,20 +702,27 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
       }
 
       // FLUID INTERIM MODE:
-      // 1) If interim speech already matches a high-confidence move or utility action,
-      //    execute smoothly after a short 360ms stability window instead of waiting 2-3s for Web Speech isFinal!
+      // Show immediate 3D board feedback as the user speaks, and allow enough breath (680ms)
+      // so full phrases like "peón d3 mover d4" finish cleanly before executing!
       if (resolved.result.kind === 'move' && resolved.result.confidence === 'high') {
         clearInterimExecTimer();
         setVoiceFeedbackTone('ok');
-        setVoiceFeedback(`Listo: ${resolved.result.summary}…`);
+        setVoiceFeedback(`Escuchado: ${resolved.result.summary}…`);
         const capturedResult = resolved.result;
         const capturedText = resolved.transcript;
         interimExecTimerRef.current = window.setTimeout(() => {
           interimExecTimerRef.current = null;
           applyParsedCommand(capturedResult, capturedText);
-        }, 360);
+        }, 680);
+      } else if (resolved.result.kind === 'select_square') {
+        clearInterimExecTimer();
+        setSelectedSquare(resolved.result.square);
+        setActivePieceFilter(gameState.board[resolved.result.square]?.type ?? null);
+        setVoiceFeedbackTone('neutral');
+        setVoiceFeedback(resolved.result.summary);
       } else if (resolved.result.kind === 'select_piece') {
-        // Instantly light up the piece & destination pills as soon as the user says "Caballo..."!
+        // Instantly light up the piece & destination pills as soon as the user says "Caballo..." or "Peón..."
+        clearInterimExecTimer();
         setActivePieceFilter(resolved.result.pieceType);
         setVoiceFeedbackTone('neutral');
         setVoiceFeedback(resolved.result.summary);
@@ -719,17 +743,66 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
   processAlternativesRef.current = processAlternatives;
 
   const startVoiceListening = useCallback(async () => {
+    stopVoiceListening();
     setVoiceOpen(true);
     setVoiceFeedbackTone('neutral');
 
-    // Layer 1: Windows 100% offline native SpeechRecognitionEngine via Electron IPC
+    // Layer 1 (PRIMARY — 100% OFFLINE on macOS, Windows, Linux & Android):
+    // Embedded Vosk WebAssembly Spanish ASR with constrained Spanish Chess Kaldi Grammar.
+    // Stays open continuously until you manually stop it!
+    try {
+      setIsLoadingVoiceModel(true);
+      const session = await startOfflineChessVoiceSession({
+        onLoading: (msg) => {
+          setVoiceFeedbackTone('neutral');
+          setVoiceFeedback(msg);
+        },
+        onListening: () => {
+          setIsLoadingVoiceModel(false);
+          setIsListening(true);
+          setVoiceFeedbackTone('ok');
+          setVoiceFeedback('Escuchando continuo · Di ej. «Peón D3 mover D4», «Caballo F3» o «Peón 4 E»');
+        },
+        onPartial: (partialText) => {
+          setVoiceLiveTranscript(partialText);
+          processAlternativesRef.current([partialText], false);
+        },
+        onResult: (finalText) => {
+          setVoiceLiveTranscript('');
+          processAlternativesRef.current([finalText], true);
+        },
+        onLevel: (lvl) => {
+          setMicLevel(lvl);
+        },
+      });
+      offlineVoiceRef.current = session;
+      return;
+    } catch (err) {
+      setIsLoadingVoiceModel(false);
+      const errName = (err as { name?: string })?.name || String(err);
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setIsListening(false);
+        setVoiceFeedbackTone('warn');
+        setVoiceFeedback('Permite el micrófono en tu sistema o usa el dictado rápido / pieza → casilla');
+        return;
+      }
+      if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        setIsListening(false);
+        setVoiceFeedbackTone('warn');
+        setVoiceFeedback('Sin micrófono detectado · Usa el dictado rápido por texto o pieza → casilla');
+        return;
+      }
+      // Fall through cleanly to native Windows / browser fallback if Vosk model failed to initialize
+    }
+
+    // Layer 2: Windows 100% offline native SpeechRecognitionEngine via Electron IPC
     const api = (window as unknown as { electronAPI?: ElectronChessVoiceAPI }).electronAPI;
     if (api?.startNativeChessVoice && api?.onNativeChessVoiceTranscript) {
       const nativeRes = await api.startNativeChessVoice().catch(() => ({ started: false }));
       if (nativeRes.started) {
         nativeVoiceActiveRef.current = true;
         setIsListening(true);
-        setVoiceFeedback('Micrófono offline activo · Di «Caballo F3», «Peón 4 E» o solo la pieza');
+        setVoiceFeedback('Micrófono offline activo · Di «Peón D3 mover D4», «Caballo F3» o «Peón 4 E»');
         void startMicMeter();
         nativeUnsubRef.current?.();
         nativeUnsubRef.current = api.onNativeChessVoiceTranscript((text) => {
@@ -740,7 +813,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
       }
     }
 
-    // Layer 2: Browser / Android Web Speech API with multi-alternative & fluid interim execution
+    // Layer 3: Browser / WebView SpeechRecognition fallback
     const win = window as unknown as {
       SpeechRecognition?: SpeechRecognitionCtor;
       webkitSpeechRecognition?: SpeechRecognitionCtor;
@@ -753,12 +826,6 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
       return;
     }
 
-    try {
-      recognitionRef.current?.abort();
-    } catch {
-      // ignore
-    }
-
     const rec = new SpeechCtor();
     rec.lang = 'es-ES';
     rec.continuous = true;
@@ -769,7 +836,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
 
     rec.onstart = () => {
       setIsListening(true);
-      setVoiceFeedback('Escuchando… Di «Caballo F3», «Peón 4 E» o primero la pieza');
+      setVoiceFeedback('Escuchando… Di «Peón D3 mover D4», «Caballo F3» o «Peón 4 E»');
       void startMicMeter();
     };
 
@@ -806,14 +873,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
       keepListeningRef.current = false;
       setIsListening(false);
       stopMicMeter();
-      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        setVoiceFeedback('Dictado guiado activo · Escribe (o usa dictado del teclado) o toca pieza → casilla');
-      } else if (ev.error === 'audio-capture') {
-        setVoiceFeedback('Sin micrófono detectado · Usa el dictado rápido por texto o pieza → casilla');
-      } else {
-        // Offline Chromium Electron fallback — friendly, never mentions internet/network!
-        setVoiceFeedback('Dictado rápido listo · Usa dictado del sistema, escribe o toca pieza → casilla');
-      }
+      setVoiceFeedback('Dictado guiado listo · Escribe tu jugada o toca pieza → casilla');
     };
 
     rec.onend = () => {
@@ -840,9 +900,9 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
       keepListeningRef.current = false;
       setIsListening(false);
       stopMicMeter();
-      setVoiceFeedback('Dictado rápido listo · Escribe tu jugada o toca pieza → casilla');
+      setVoiceFeedback('Dictado guiado listo · Escribe tu jugada o toca pieza → casilla');
     }
-  }, [startMicMeter, stopMicMeter]);
+  }, [stopVoiceListening, startMicMeter, stopMicMeter]);
 
   const handleToggleVoice = useCallback(() => {
     audioEngine.playToggleChime(!voiceOpen);
@@ -1194,15 +1254,27 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => (isListening ? stopVoiceListening() : void startVoiceListening())}
-                    title={isListening ? 'Pausar micrófono' : 'Escuchar con micrófono'}
+                    onClick={() => (isListening || isLoadingVoiceModel ? stopVoiceListening() : void startVoiceListening())}
+                    title={
+                      isLoadingVoiceModel
+                        ? 'Preparando reconocimiento offline…'
+                        : isListening
+                          ? 'Pausar micrófono'
+                          : 'Escuchar con micrófono'
+                    }
                     className={`relative w-8 h-8 rounded-full flex items-center justify-center border shrink-0 cursor-pointer transition-all ${
                       isListening
                         ? 'bg-[#2dbd74] border-[#c8ffdf] text-[#072415] shadow-[0_0_12px_rgba(72,224,148,0.65)]'
-                        : 'bg-[#264734] border-[#84e8b4]/50 text-[#d8ffea] hover:bg-[#315d44]'
+                        : isLoadingVoiceModel
+                          ? 'bg-[#d99b24] border-[#fff0b3] text-[#2a1204] animate-pulse'
+                          : 'bg-[#264734] border-[#84e8b4]/50 text-[#d8ffea] hover:bg-[#315d44]'
                     }`}
                   >
-                    {isListening ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                    {isListening || isLoadingVoiceModel ? (
+                      <Mic className="w-3.5 h-3.5" />
+                    ) : (
+                      <MicOff className="w-3.5 h-3.5" />
+                    )}
                     {isListening && (
                       <span
                         className="absolute inset-0 rounded-full border-2 border-[#a8ffd0] pointer-events-none transition-transform duration-75"
@@ -1271,8 +1343,8 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
                         }}
                         placeholder={
                           activePieceFilter
-                            ? `Destino para ${PIECE_NAMES_ES[activePieceFilter]}… ej. «F3» o «4 E»`
-                            : 'Dicta o escribe: «Caballo F3», «Peón 4 E», «Enroque»…'
+                            ? `Destino para ${PIECE_NAMES_ES[activePieceFilter]}… ej. «D4», «F3» o «4 E»`
+                            : 'Dicta o escribe: «Peón D3 mover D4», «Caballo F3», «Peón 4 E»…'
                         }
                         aria-label="Dictado de jugada de ajedrez"
                         className="w-full h-8 pl-3 pr-24 rounded-full bg-black/38 border border-[#8ce6b7]/45 focus:border-[#c6ffe0] text-[12px] font-medium text-[#f2fff8] placeholder:text-[#a2dec0]/75 outline-none transition-colors"

@@ -58,8 +58,9 @@ export default defineConfig(() => {
             '**/models/**',
             '**/tesseract-core*',
             '**/ort-wasm*',
+            '**/vosk-*',
           ],
-          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

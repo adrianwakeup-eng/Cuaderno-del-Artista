@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, protocol, session, shell, systemPreferences } = require('electron');
 const { execFile, spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -557,13 +557,30 @@ app.setAppUserModelId('com.cuadernodelartista.crochet');
 app.whenReady().then(() => {
   // Automatically allow microphone/audioCapture for our offline local app origin
   try {
+    const isLocalOrigin = (url) =>
+      typeof url === 'string' &&
+      (url.startsWith(`${APP_SCHEME}://`) ||
+        url.startsWith('http://localhost:') ||
+        url.startsWith('http://127.0.0.1:'));
+
+    session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+      const url = requestingOrigin || webContents?.getURL?.() || '';
+      if (isLocalOrigin(url) && (permission === 'media' || permission === 'audioCapture' || permission === 'speech-recognition')) {
+        return true;
+      }
+      return false;
+    });
+
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
       const url = webContents?.getURL?.() || '';
-      const isAppOrigin =
-        url.startsWith(`${APP_SCHEME}://`) ||
-        url.startsWith('http://localhost:') ||
-        url.startsWith('http://127.0.0.1:');
-      if (isAppOrigin && (permission === 'media' || permission === 'audioCapture' || permission === 'speech-recognition')) {
+      if (isLocalOrigin(url) && (permission === 'media' || permission === 'audioCapture' || permission === 'speech-recognition')) {
+        if (process.platform === 'darwin' && typeof systemPreferences?.askForMediaAccess === 'function') {
+          systemPreferences
+            .askForMediaAccess('microphone')
+            .then((granted) => callback(Boolean(granted)))
+            .catch(() => callback(true));
+          return;
+        }
         callback(true);
         return;
       }
