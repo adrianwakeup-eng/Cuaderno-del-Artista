@@ -44,7 +44,7 @@ import { StageMacrameCurtains, StageVintageSewingMachine } from './VestidorDecor
 export interface PhotographicAvatarViewerHandle {
   captureSnapshot: (options?: { clean?: boolean }) => string | null;
   exportTransparentModelWithRug: (options?: {
-    resolution?: '4k' | '8k';
+    resolution?: 'hd' | '2k';
   }) => Promise<TransparentModelWithRugResult | null>;
   getCurrentFrameInfo: () => { src: string; label: string; angleDeg: number };
   setTargetYaw: (rad: number) => void;
@@ -580,13 +580,13 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       return () => window.cancelAnimationFrame(rafId);
     }, [isAnimatingPose, reducedMotion]);
 
-    // Super-rendered 8K PNG snapshot reproducing the sunlit blush-cream studio, wood floor & circular crochet rug
+    // Super-rendered 2K PNG snapshot reproducing the sunlit blush-cream studio, wood floor & circular crochet rug
     const captureSnapshot = useCallback(
       (options?: { clean?: boolean }): string | null => {
         const img = activeImgRef.current;
         if (!img || !img.complete || img.naturalWidth === 0) return null;
 
-        const safe = fitSafeCanvasSize(5420, 7680);
+        const safe = fitSafeCanvasSize(1806, 2560);
         const W = safe.width;
         const H = safe.height;
         const unit = H / 1360;
@@ -727,7 +727,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
     );
 
     const exportTransparentModelWithRug = useCallback(
-      async (options?: { resolution?: '4k' | '8k' }) => {
+      async (options?: { resolution?: 'hd' | '2k' }) => {
         const modelSrc = displayedSrc || targetDisplaySrc || resolved.activeFrame.src;
         if (!modelSrc) return null;
         return composeTransparentModelWithRug({
@@ -735,7 +735,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           rugSrc: '/vestidor/artisan/crochet-rug.webp',
           flipX: Boolean(static2DMode && activePose2D?.flipX),
           includeRug: true,
-          resolution: options?.resolution ?? '8k',
+          resolution: options?.resolution ?? '2k',
         });
       },
       [displayedSrc, targetDisplaySrc, resolved.activeFrame.src, static2DMode, activePose2D?.flipX]

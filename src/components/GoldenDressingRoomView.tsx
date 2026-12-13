@@ -424,7 +424,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     setCopyingTransparent(true);
     try {
       // Kick off render synchronously inside the click gesture so Safari/Chrome ClipboardItem stays authorized
-      const renderPromise = viewer.exportTransparentModelWithRug({ resolution: '4k' });
+      const renderPromise = viewer.exportTransparentModelWithRug({ resolution: 'hd' });
       const copied = await copyPngBlobToClipboard(
         renderPromise.then((r) => r?.blob ?? null)
       );
@@ -437,13 +437,13 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
       if (copied) {
         setJustCopiedTransparent(true);
         window.setTimeout(() => setJustCopiedTransparent(false), 2200);
-        onNotify('¡Copiado en Ultra-HD! Figura + alfombra en PNG transparente listo para pegar (Ctrl+V)');
+        onNotify('¡Copiado en 2K HD! Figura + alfombra en PNG transparente listo para pegar (Ctrl+V)');
       } else {
         const a = document.createElement('a');
         a.href = res.dataUrl;
-        a.download = 'Modelo-Alfombra-UltraHD-Transparente.png';
+        a.download = 'Modelo-Alfombra-2K-Transparente.png';
         a.click();
-        onNotify('PNG Ultra-HD transparente descargado');
+        onNotify('PNG 2K HD transparente descargado');
       }
     } finally {
       setCopyingTransparent(false);
@@ -493,9 +493,9 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     if (copyingTransparent) return;
     setCopyingTransparent(true);
     try {
-      const res = await viewer3DRef.current?.exportTransparentModelWithRug({ resolution: '8k' });
+      const res = await viewer3DRef.current?.exportTransparentModelWithRug({ resolution: '2k' });
       if (!res) {
-        onNotify('No se pudo exportar el PNG 8K transparente');
+        onNotify('No se pudo exportar el PNG 2K transparente');
         return;
       }
       const a = document.createElement('a');
@@ -503,13 +503,13 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
       const slug = (selectedTop?.name || selectedBottom?.name || 'Modelo-Oficial')
         .replace(/[^a-zA-Z0-9áéíóúñÁÉÍÓÚÑ-]+/g, '-')
         .slice(0, 42);
-      a.download = `${slug}-8K-Transparente.png`;
+      a.download = `${slug}-2K-Transparente.png`;
       a.click();
       window.setTimeout(() => {
         if (res.dataUrl.startsWith('blob:')) URL.revokeObjectURL(res.dataUrl);
       }, 4000);
       playSfx('save');
-      onNotify('PNG 8K Ultra-HD (solo figura + alfombra sin pixelar) descargado');
+      onNotify('PNG 2K HD (solo figura + alfombra, ligero y nítido) descargado');
     } finally {
       setCopyingTransparent(false);
     }
@@ -984,7 +984,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
   }, [wornGarment]);
 
   const currentFrameInfo = viewer3DRef.current?.getCurrentFrameInfo() ?? {
-    src: '/vestidor/modelo-oficial/frente.png?v=uhd7',
+    src: '/vestidor/modelo-oficial/frente.webp?v=2k8',
     label: 'Frente (0°)',
     angleDeg: yawDeg,
   };
@@ -1401,9 +1401,9 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                 )}
                 <span>
                   {justCopiedTransparent
-                    ? '¡Copiado Ultra-HD!'
+                    ? '¡Copiado 2K!'
                     : copyingTransparent
-                      ? 'Renderizando 8K...'
+                      ? 'Renderizando 2K...'
                       : 'Copiar figura + alfombra (sin fondo)'}
                 </span>
               </button>
@@ -1412,11 +1412,11 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                 type="button"
                 disabled={copyingTransparent}
                 onClick={() => void handleDownloadTransparentModelWithRug()}
-                title="Descargar PNG 8K Ultra-HD super-renderizado con fondo transparente (solo el modelo y la alfombra)"
+                title="Descargar PNG 2K HD (2560 px) ligero y nítido con fondo transparente (solo el modelo y la alfombra)"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#fff6e6]/95 hover:bg-white border-2 border-[#cfa16a] text-[#4f260e] text-xs font-bold shadow-sm cursor-pointer transition-colors disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Descargar 8K</span>
+                <span>Descargar 2K</span>
               </button>
 
               {(selectedTop || selectedBottom) && (

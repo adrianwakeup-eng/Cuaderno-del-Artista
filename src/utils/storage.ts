@@ -485,14 +485,13 @@ export function exportWorkspaceJson(data: NotebookWorkspaceData): void {
 
 export async function compressImageFile(
   file: File,
-  maxDimension = 2400,
+  maxDimension = 2048,
   preserveAlpha = false
 ): Promise<string> {
-  // Automatically transforms EVERY added image to higher visual quality, sharper detail
-  // and Ultra-HD resolution (upscaling low-res imports cleanly and preserving up to 4K master).
+  // Automatically enhances EVERY added image to crisp 2K HD detail while keeping files lightweight.
   const enhanced = await enhanceUploadedImageToUltraHD(file, {
-    minLongEdge: Math.max(2400, maxDimension),
-    maxLongEdge: Math.max(3840, maxDimension),
+    minLongEdge: Math.min(1600, maxDimension),
+    maxLongEdge: Math.min(2560, Math.max(2048, maxDimension)),
     preserveAlpha,
   });
   return enhanced.dataUrl;

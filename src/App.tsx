@@ -900,11 +900,11 @@ export default function App() {
   };
 
   const handleNotebookImageFile = async (file: File) => {
-    showToast('Mejorando imagen a Ultra-HD con mayor detalle...');
+    showToast('Optimizando imagen en 2K HD con mayor nitidez...');
     const { enhanceUploadedImageToUltraHD } = await import('./utils/ultraHdImageEngine');
     const enhanced = await enhanceUploadedImageToUltraHD(file, {
-      minLongEdge: 2400,
-      maxLongEdge: 3840,
+      minLongEdge: 1600,
+      maxLongEdge: 2560,
       preserveAlpha: file.type === 'image/png' || file.type === 'image/webp',
     });
     insertElementOnCurrentSpread({
@@ -919,23 +919,23 @@ export default function App() {
       frameStyle: 'polaroid',
     });
     showToast(
-      `Imagen transformada a Ultra-HD (${enhanced.outputWidth}×${enhanced.outputHeight} px) y añadida`
+      `Imagen optimizada en 2K HD (${enhanced.outputWidth}×${enhanced.outputHeight} px) y añadida`
     );
   };
 
   const handleExportCurrentSpread8K = async () => {
     const target = getActiveEditableSpread();
     if (!target) {
-      showToast('Abre una hoja editable para exportar en 8K');
+      showToast('Abre una hoja editable para exportar en 2K');
       return;
     }
-    showToast('Super-renderizando hoja en 8K Ultra-HD (sin pixelar)...');
+    showToast('Renderizando hoja en 2K HD ligero (alta definición)...');
     try {
-      const { exportNotebookSpreadAt8K } = await import('./utils/ultraHdImageEngine');
-      const res = await exportNotebookSpreadAt8K(target);
-      showToast(`Hoja guardada en 8K Ultra-HD (${res.width}×${res.height} px)`);
+      const { exportNotebookSpreadAt2K } = await import('./utils/ultraHdImageEngine');
+      const res = await exportNotebookSpreadAt2K(target);
+      showToast(`Hoja guardada en 2K HD (${res.width}×${res.height} px)`);
     } catch {
-      showToast('No se pudo exportar la hoja en 8K');
+      showToast('No se pudo exportar la hoja en 2K');
     }
   };
 
@@ -1495,13 +1495,13 @@ export default function App() {
                   showToast(`Marco colocado en la hoja: ${frame.name}`);
                 }}
                 onInsertFramedPhotoFile={async (file, frame) => {
-                  showToast(`Mejorando foto en Ultra-HD y enmarcando con ${frame.name}...`);
+                  showToast(`Optimizando foto en 2K HD y enmarcando con ${frame.name}...`);
                   const { enhanceUploadedImageToUltraHD } = await import(
                     './utils/ultraHdImageEngine'
                   );
                   const enhanced = await enhanceUploadedImageToUltraHD(file, {
-                    minLongEdge: 2400,
-                    maxLongEdge: 3840,
+                    minLongEdge: 1600,
+                    maxLongEdge: 2560,
                     preserveAlpha: file.type === 'image/png' || file.type === 'image/webp',
                   });
                   insertElementOnCurrentSpread({

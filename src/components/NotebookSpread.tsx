@@ -96,7 +96,7 @@ import { extractFigureMatting } from '../utils/aiImageMatting';
 import {
   downloadImageAsVectorSvg,
   enhanceUploadedImageToUltraHD,
-  exportImageAt8K,
+  exportImageAt2K,
 } from '../utils/ultraHdImageEngine';
 import {
   createStrokeState,
@@ -1795,10 +1795,10 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       audioEngine.playStitchClick();
       try {
         const res = await enhanceUploadedImageToUltraHD(el.content, {
-          minLongEdge: 3200,
-          maxLongEdge: 3840,
+          minLongEdge: 1800,
+          maxLongEdge: 2560,
           preserveAlpha: true,
-          sharpness: 0.92,
+          sharpness: 0.9,
           clarity: 0.1,
           vibrance: 0.08,
         });
@@ -1808,7 +1808,7 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
         });
         audioEngine.playSaveChime();
         onNotify?.(
-          `Imagen mejorada en Ultra-HD (${res.outputWidth}×${res.outputHeight} px, mayor detalle y nitidez)`
+          `Imagen mejorada en 2K HD (${res.outputWidth}×${res.outputHeight} px, nítida y ligera)`
         );
       } catch {
         onNotify?.('No se pudo mejorar esta imagen');
@@ -1825,11 +1825,11 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
       setUhdBusyElementId(el.id);
       audioEngine.playStitchClick();
       try {
-        const out = await exportImageAt8K(el.content, el.title || 'Imagen-Cuaderno');
+        const out = await exportImageAt2K(el.content, el.title || 'Imagen-Cuaderno');
         audioEngine.playSaveChime();
-        onNotify?.(`Imagen guardada en 8K Ultra-HD (${out.width}×${out.height} px, sin pixelar)`);
+        onNotify?.(`Imagen guardada en 2K HD (${out.width}×${out.height} px, nítida y ligera)`);
       } catch {
-        onNotify?.('No se pudo guardar la imagen en 8K');
+        onNotify?.('No se pudo guardar la imagen en 2K');
       } finally {
         setUhdBusyElementId(null);
       }
@@ -2585,14 +2585,14 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                     disabled={Boolean(uhdBusyElementId)}
                     onClick={() => void handleEnhanceElementUltraHD(selectedElement)}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-b from-[#d99b38] to-[#9c6112] hover:brightness-110 border border-[#ffe08a]/55 text-xs font-semibold text-[#fff9e8] cursor-pointer shadow disabled:opacity-60"
-                    title="Transformar a mayor resolución, nitidez y detalle Ultra-HD"
+                    title="Optimizar nitidez y detalle en 2K HD ligero"
                   >
                     {uhdBusyElementId === selectedElement.id ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <Sparkles className="w-3.5 h-3.5" />
                     )}
-                    <span>Mejorar HD</span>
+                    <span>Mejorar 2K</span>
                   </button>
 
                   <button
@@ -2600,10 +2600,10 @@ export const NotebookSpread: React.FC<NotebookSpreadProps> = ({
                     disabled={Boolean(uhdBusyElementId)}
                     onClick={() => void handleSaveElement8K(selectedElement)}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2c4f3d] hover:bg-[#38654e] border border-[#8ce0b8]/45 text-xs font-semibold text-[#eafff2] cursor-pointer shadow disabled:opacity-60"
-                    title="Guardar esta imagen super-renderizada en 8K PNG (7680 px) sin pixelar"
+                    title="Guardar esta imagen en 2K PNG (2560 px) ligera y con gran nitidez al hacer zoom"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>8K PNG</span>
+                    <span>2K PNG</span>
                   </button>
 
                   <button

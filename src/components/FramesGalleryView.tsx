@@ -64,7 +64,7 @@ export const FramesGalleryView: React.FC<FramesGalleryViewProps> = ({
               </div>
               <p className="text-xs text-[#dfc397] mt-1">
                 Coloca un marco transparente sobre dibujos, caligrafías o patrones, o sube una
-                fotografía para enmarcarla en Ultra-HD 8K como obra de exhibición.
+                fotografía para enmarcarla en alta definición 2K como obra de exhibición.
               </p>
             </div>
             <button

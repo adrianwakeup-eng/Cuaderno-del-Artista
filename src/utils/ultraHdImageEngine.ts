@@ -8,10 +8,11 @@ import { FONT_CSS_MAP } from '../data/calligraphyFonts';
 import { getMuseumFrameById } from '../data/museumFrames';
 import { waitForCalligraphyFont } from './calligraphyFontLoader';
 
-export const TARGET_8K_LONG_EDGE = 7680;
-export const UPLOAD_MIN_ULTRAHD_EDGE = 2880;
-export const UPLOAD_MAX_ULTRAHD_EDGE = 4096;
-const SAFE_MAX_CANVAS_PIXELS = 46_000_000; // Safe across macOS Safari, Chrome, Edge & Firefox
+export const TARGET_2K_LONG_EDGE = 2560;
+export const TARGET_8K_LONG_EDGE = TARGET_2K_LONG_EDGE;
+export const UPLOAD_MIN_ULTRAHD_EDGE = 1600;
+export const UPLOAD_MAX_ULTRAHD_EDGE = 2560;
+const SAFE_MAX_CANVAS_PIXELS = 12_000_000; // Crisp 2K ceiling — fast & lightweight across Desktop and Android
 
 export interface UltraHDEnhanceOptions {
   minLongEdge?: number;
@@ -242,10 +243,9 @@ export function applyDetailSuperResolutionPass(
 }
 
 /**
- * Super-resolves any source image to target dimensions (up to true 8K 7680px):
- * 1) Progressively upscales to a 4K intermediate master (<= 3840px)
- * 2) Applies adaptive edge-preserving micro-detail sharpening + clarity at 4K
- * 3) Progressively finishes cleanly to full 8K without jagged edges or amplified noise
+ * Super-resolves any source image to target dimensions (crisp 2K 2560px default):
+ * 1) Progressively scales in smooth steps to eliminate stair-stepping & blur
+ * 2) Applies adaptive edge-preserving micro-detail sharpening + clarity so zoom stays razor sharp
  */
 export function superRenderImageToCanvas(
   source: HTMLImageElement | HTMLCanvasElement,
@@ -260,18 +260,18 @@ export function superRenderImageToCanvas(
   const safe = fitSafeCanvasSize(targetW, targetH);
   const longEdge = Math.max(safe.width, safe.height);
 
-  if (longEdge <= 3840) {
+  if (longEdge <= 2560) {
     const canvas = progressiveScaleToCanvas(source, safe.width, safe.height);
     applyDetailSuperResolutionPass(canvas, {
-      sharpness: options?.sharpness ?? 0.74,
+      sharpness: options?.sharpness ?? 0.78,
       clarity: options?.clarity ?? 0.07,
       vibrance: options?.vibrance ?? 0.05,
     });
     return canvas;
   }
 
-  // Stage 1: Build crisp 4K detail-restored intermediate master
-  const midScale = 3840 / longEdge;
+  // Stage 1: Build crisp 2K detail-restored intermediate master
+  const midScale = 2560 / longEdge;
   const midW = Math.max(1, Math.round(safe.width * midScale));
   const midH = Math.max(1, Math.round(safe.height * midScale));
   const midCanvas = progressiveScaleToCanvas(source, midW, midH);
@@ -281,13 +281,13 @@ export function superRenderImageToCanvas(
     vibrance: options?.vibrance ?? 0.05,
   });
 
-  // Stage 2: Smooth progressive super-render to full 8K (zero pixelation)
+  // Stage 2: Smooth progressive finish
   return progressiveScaleToCanvas(midCanvas, safe.width, safe.height);
 }
 
 /**
- * Automatically upgrades ANY added/uploaded image to higher visual quality,
- * sharper micro-detail, richer clarity and higher resolution (up to 4K master in workspace).
+ * Automatically upgrades ANY added/uploaded image to crisp 2K HD detail
+ * while keeping file size lightweight for fast loading and smooth zoom.
  */
 export async function enhanceUploadedImageToUltraHD(
   source: File | string,
@@ -335,15 +335,15 @@ export async function enhanceUploadedImageToUltraHD(
     if (options?.preferPng) {
       dataUrl = canvas.toDataURL('image/png');
     } else if (wantsAlpha) {
-      const webpAlpha = canvas.toDataURL('image/webp', 0.96);
+      const webpAlpha = canvas.toDataURL('image/webp', 0.92);
       dataUrl = webpAlpha.startsWith('data:image/webp')
         ? webpAlpha
         : canvas.toDataURL('image/png');
     } else {
-      const webp = canvas.toDataURL('image/webp', 0.94);
+      const webp = canvas.toDataURL('image/webp', 0.9);
       dataUrl = webp.startsWith('data:image/webp')
         ? webp
-        : canvas.toDataURL('image/jpeg', 0.95);
+        : canvas.toDataURL('image/jpeg', 0.92);
     }
 
     return {
@@ -375,13 +375,13 @@ export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null>
 }
 
 /**
- * Exports any image (photo, drawing, cutout) as a super-rendered 8K PNG (7680px long edge)
- * with progressive upscaling and edge-preserving micro-detail enhancement.
+ * Exports any image (photo, drawing, cutout) as a super-rendered 2K PNG (2560px long edge)
+ * with progressive scaling and edge-preserving micro-detail enhancement — sharp on zoom & lightweight.
  */
-export async function exportImageAt8K(
+export async function exportImageAt2K(
   src: string,
-  filenameBase = 'Cuaderno-del-Artista-8K',
-  targetLongEdge = TARGET_8K_LONG_EDGE
+  filenameBase = 'Cuaderno-del-Artista-2K',
+  targetLongEdge = TARGET_2K_LONG_EDGE
 ): Promise<{ width: number; height: number }> {
   const img = await loadImageElement(src);
   const origW = Math.max(1, img.naturalWidth || img.width);
@@ -398,7 +398,7 @@ export async function exportImageAt8K(
 
   const blob = await canvasToPngBlob(canvas);
   const cleanName = filenameBase.replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_-]+/g, '-').slice(0, 64);
-  const filename = `${cleanName || 'imagen'}-8K-${canvas.width}x${canvas.height}.png`;
+  const filename = `${cleanName || 'imagen'}-2K-${canvas.width}x${canvas.height}.png`;
   if (blob) {
     triggerBlobDownload(blob, filename);
   } else {
@@ -409,6 +409,8 @@ export async function exportImageAt8K(
   }
   return { width: canvas.width, height: canvas.height };
 }
+
+export const exportImageAt8K = exportImageAt2K;
 
 /* ============================================================================
    TRUE VECTORIZATION (SVG INFINITE RESOLUTION) + 8K NOTEBOOK SHEET RENDERER
@@ -449,8 +451,8 @@ export async function vectorizeImageToSvgString(
   const viewW = origW >= origH ? 2400 : Math.round(2400 * aspect);
   const viewH = origH > origW ? 2400 : Math.round(2400 / aspect);
 
-  // Build crisp 4K detail-enhanced master for hybrid infinite-precision SVG
-  const sharpLong = Math.min(3840, Math.max(2400, Math.max(origW, origH)));
+  // Build crisp 2K detail-enhanced master for hybrid infinite-precision SVG (lightweight WebP)
+  const sharpLong = Math.min(2048, Math.max(1600, Math.max(origW, origH)));
   const sharpScale = sharpLong / Math.max(origW, origH);
   const sharpCanvas = superRenderImageToCanvas(
     img,
@@ -458,7 +460,10 @@ export async function vectorizeImageToSvgString(
     Math.round(origH * sharpScale),
     { sharpness: 0.85, clarity: 0.08, vibrance: 0.05 }
   );
-  const sharpDataUrl = sharpCanvas.toDataURL('image/png');
+  const webpCandidate = sharpCanvas.toDataURL('image/webp', 0.92);
+  const sharpDataUrl = webpCandidate.startsWith('data:image/webp')
+    ? webpCandidate
+    : sharpCanvas.toDataURL('image/png');
 
   // Extract crisp smooth vector highlight/edge contour paths via Sobel edge + contour clustering
   const analysisMax = options?.maxAnalysisDim ?? 180;
@@ -665,14 +670,14 @@ function drawWrappedTextVector(
 }
 
 /**
- * Super-renders an entire editable NotebookSpread directly at native 8K resolution (7680 × 5008):
- * - Cutting-mat background, grid/dots & cm rulers rendered as mathematical 8K vectors
+ * Super-renders an entire editable NotebookSpread directly at native 2K resolution (2560 × 1670):
+ * - Cutting-mat background, grid/dots & cm rulers rendered as mathematical 2K vectors
  * - Hand-drawn canvases super-resolved with edge-preserving sharpness
- * - All images, frames, shapes & typography rendered natively at 8K without pixelation
+ * - All images, frames, shapes & typography rendered natively at 2K — crisp on zoom & lightweight
  */
-export async function exportNotebookSpreadAt8K(
+export async function exportNotebookSpreadAt2K(
   spread: NotebookSpread,
-  targetWidth = TARGET_8K_LONG_EDGE
+  targetWidth = TARGET_2K_LONG_EDGE
 ): Promise<{ width: number; height: number }> {
   const aspect = SHEET_LOGICAL_H / SHEET_LOGICAL_W;
   const safe = fitSafeCanvasSize(targetWidth, Math.round(targetWidth * aspect));
@@ -684,7 +689,7 @@ export async function exportNotebookSpreadAt8K(
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('No se pudo crear el lienzo 8K.');
+  if (!ctx) throw new Error('No se pudo crear el lienzo 2K.');
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
@@ -972,7 +977,7 @@ export async function exportNotebookSpreadAt8K(
   const slug = (spread.title || 'Hoja-Cuaderno')
     .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_-]+/g, '-')
     .slice(0, 56);
-  const filename = `${slug}-8K-${W}x${H}.png`;
+  const filename = `${slug}-2K-${W}x${H}.png`;
   if (blob) {
     triggerBlobDownload(blob, filename);
   } else {
@@ -983,6 +988,8 @@ export async function exportNotebookSpreadAt8K(
   }
   return { width: W, height: H };
 }
+
+export const exportNotebookSpreadAt8K = exportNotebookSpreadAt2K;
 
 /**
  * Exports an editable NotebookSpread as a true infinitely scalable Vector SVG (1840×1200 viewBox)

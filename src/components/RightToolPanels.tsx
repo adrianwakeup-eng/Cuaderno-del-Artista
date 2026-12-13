@@ -1400,11 +1400,11 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
                       onExportImage8K();
                       setOpenDrawer(null);
                     }}
-                    title="Guardar la hoja actual super-renderizada en 8K PNG (7680×5008 px) sin pixelación"
+                    title="Guardar la hoja actual en 2K PNG (2560×1670 px) ligera y con alta definición al hacer zoom"
                     className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-gradient-to-b from-[#d89b38] to-[#9b5f12] hover:brightness-110 border border-[#ffe18c]/55 text-[11px] font-semibold text-[#fff9e8] cursor-pointer shadow"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#fff2b8]" />
-                    <span>Guardar Imagen 8K PNG</span>
+                    <span>Guardar Imagen 2K PNG</span>
                   </button>
                 )}
                 <div className="grid grid-cols-2 gap-1">

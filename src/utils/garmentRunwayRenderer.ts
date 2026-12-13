@@ -523,26 +523,26 @@ export interface TransparentModelWithRugResult {
 }
 
 /**
- * Exports a 100% transparent RGBA PNG at 8K Ultra-HD (5390×7680, or 4K for fast clipboard)
+ * Exports a 100% transparent RGBA PNG at crisp 2K HD (1796×2560, or 1920px HD for fast clipboard)
  * containing ONLY:
  * 1) The circular crochet rug super-rendered flat beneath the model's feet
  * 2) Soft natural foot contact shadows on the rug center medallion
  * 3) The crisp super-resolved 2D cut-out model figure standing flush on the rug
- * Zero studio walls, zero curtains, zero UI — zero pixelation.
+ * Zero studio walls, zero curtains, zero UI — sharp on zoom & lightweight.
  */
 export async function composeTransparentModelWithRug(options: {
   modelSrc: string;
   rugSrc?: string;
   flipX?: boolean;
   includeRug?: boolean;
-  resolution?: '4k' | '8k';
+  resolution?: 'hd' | '2k';
 }): Promise<TransparentModelWithRugResult | null> {
   const {
     modelSrc,
     rugSrc = '/vestidor/artisan/crochet-rug.webp',
     flipX = false,
     includeRug = true,
-    resolution = '8k',
+    resolution = '2k',
   } = options;
 
   try {
@@ -551,7 +551,7 @@ export async function composeTransparentModelWithRug(options: {
       includeRug ? loadCachedImage(rugSrc).catch(() => null) : Promise.resolve(null),
     ]);
 
-    const targetLong = resolution === '8k' ? 7680 : 3648;
+    const targetLong = resolution === '2k' ? 2560 : 1920;
     const baseAspect = 1600 / 2280;
     const safe = fitSafeCanvasSize(Math.round(targetLong * baseAspect), targetLong);
     const W = safe.width;
@@ -680,7 +680,7 @@ export async function composeTransparentModelWithRug(options: {
       canvas.toBlob((b) => resolve(b), 'image/png')
     );
     if (!blob) return null;
-    const dataUrl = resolution === '8k' ? URL.createObjectURL(blob) : canvas.toDataURL('image/png');
+    const dataUrl = resolution === '2k' ? URL.createObjectURL(blob) : canvas.toDataURL('image/png');
     return { blob, dataUrl };
   } catch {
     return null;
@@ -688,7 +688,7 @@ export async function composeTransparentModelWithRug(options: {
 }
 
 /**
- * Renders a crisp HD transparent PNG of any luxury Atelier crochet/lace/macramé curtain panel
+ * Renders a crisp 2K-capped transparent PNG of any luxury Atelier crochet/lace/macramé curtain panel
  * so the user can copy it directly to their clipboard and paste it onto notebook pages.
  */
 export async function composeTransparentCurtainImage(
@@ -696,7 +696,7 @@ export async function composeTransparentCurtainImage(
 ): Promise<TransparentModelWithRugResult | null> {
   try {
     const img = await loadCachedImage(curtainSrc);
-    const w = Math.max(720, Math.min(2048, img.naturalWidth * 2));
+    const w = Math.max(720, Math.min(1600, Math.round(img.naturalWidth * 1.5)));
     const h = Math.round((img.naturalHeight / Math.max(1, img.naturalWidth)) * w);
     const canvas = superRenderImageToCanvas(img, w, h, {
       sharpness: 0.72,

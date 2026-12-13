@@ -404,7 +404,7 @@ export const FontsView: React.FC<{
               </h2>
               <p className="text-xs text-[#dfc397] mt-0.5">
                 Caligrafías reales, románticas, de poeta antiguo y cientos de letras corridas listas
-                para escribir en tu cuaderno y exportar en 8K / Vector SVG.
+                para escribir en tu cuaderno y exportar en 2K / Vector SVG.
               </p>
             </div>
             {onWriteInNotebook && (
