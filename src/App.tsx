@@ -61,6 +61,9 @@ const MannequinsGalleryView = lazy(() =>
 const GoogleDriveModal = lazy(() =>
   import('./components/GoogleDriveModal').then((m) => ({ default: m.GoogleDriveModal }))
 );
+const VictorianChessModal = lazy(() =>
+  import('./components/VictorianChessModal').then((m) => ({ default: m.VictorianChessModal }))
+);
 import { DEFAULT_WORKSPACE, INITIAL_DESK_NOTES } from './data/seedData';
 import { CROCHET_ALPHABET } from './data/crochetAlphabet';
 import type {
@@ -205,6 +208,7 @@ export default function App() {
   const [driveNeedsAuth, setDriveNeedsAuth] = useState(true);
   const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [driveInitialTab, setDriveInitialTab] = useState<'backups' | 'images' | 'all'>('backups');
+  const [chessModalOpen, setChessModalOpen] = useState(false);
 
   useEffect(() => {
     if (!driveModalOpen) return;
@@ -1802,6 +1806,8 @@ export default function App() {
                     setRotateAllSignal({ id: Date.now(), mode, value })
                   }
                   onClearPageStrokes={handleClearPageStrokes}
+                  chessOpen={chessModalOpen}
+                  onOpenChess={() => setChessModalOpen((v) => !v)}
                 />
               </div>
 
@@ -1968,6 +1974,8 @@ export default function App() {
                           setRotateAllSignal({ id: Date.now(), mode, value })
                         }
                         onClearPageStrokes={handleClearPageStrokes}
+                        chessOpen={chessModalOpen}
+                        onOpenChess={() => setChessModalOpen((v) => !v)}
                         onCloseMobileDrawer={() => setShowMobileDock(false)}
                       />
                     </div>
@@ -2015,6 +2023,15 @@ export default function App() {
             active={vestidorTransitionActive}
             onRevealWardrobe={() => setActiveSection('armario')}
             onComplete={() => setVestidorTransitionActive(false)}
+          />
+        </Suspense>
+      )}
+
+      {chessModalOpen && (
+        <Suspense fallback={null}>
+          <VictorianChessModal
+            isOpen={chessModalOpen}
+            onClose={() => setChessModalOpen(false)}
           />
         </Suspense>
       )}

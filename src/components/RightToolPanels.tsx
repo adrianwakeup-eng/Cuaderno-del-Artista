@@ -215,6 +215,8 @@ export interface RightStudioDockProps {
   onUpdateSpreadTitle: (title: string) => void;
   onRotateAllElements: (mode: 'set' | 'delta' | 'reset', value: number) => void;
   onClearPageStrokes: () => void;
+  chessOpen?: boolean;
+  onOpenChess?: () => void;
   onCloseMobileDrawer?: () => void;
 }
 
@@ -948,6 +950,8 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
   onUpdateSpreadTitle,
   onRotateAllElements,
   onClearPageStrokes,
+  chessOpen = false,
+  onOpenChess,
   onCloseMobileDrawer,
 }) => {
   const [chalkMode, setChalkMode] = useState<'difuminados' | 'luz' | 'pinceles' | 'goma'>(
@@ -1595,26 +1599,59 @@ export const RightStudioDock: React.FC<RightStudioDockProps> = ({
               onCloseMobileDrawer?.();
             }}
           />
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.playToggleChime(true);
-              onGoToSection('marcos');
-              setOpenDrawer(null);
-              onCloseMobileDrawer?.();
-            }}
-            title="Galería de Marcos de Museo: Oro, Madera, Naturaleza y Puntillas Tejidas"
-            className={`col-span-3 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border transition-all cursor-pointer ${
-              activeSection === 'marcos'
-                ? 'bg-gradient-to-b from-[#d99d45] to-[#985c1d] border-[#ffe3a3] text-white font-semibold shadow-[0_0_12px_rgba(243,191,85,0.45)]'
-                : 'bg-[#211107]/90 hover:bg-[#361c0c] border-[#b98241]/45 hover:border-[#e6b868] text-[#f5dfb8]'
-            }`}
-          >
-            <Frame className="w-3.5 h-3.5 text-[#f6cc74]" />
-            <span className="text-[11px] font-medium tracking-wide">
-              Marcos · Oro, Madera y Puntillas
-            </span>
-          </button>
+          <div className="col-span-3 grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playToggleChime(true);
+                onGoToSection('marcos');
+                setOpenDrawer(null);
+                onCloseMobileDrawer?.();
+              }}
+              title="Galería de Marcos de Museo"
+              className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border transition-all cursor-pointer ${
+                activeSection === 'marcos'
+                  ? 'bg-gradient-to-b from-[#d99d45] to-[#985c1d] border-[#ffe3a3] text-white font-semibold shadow-[0_0_12px_rgba(243,191,85,0.45)]'
+                  : 'bg-[#211107]/90 hover:bg-[#361c0c] border-[#b98241]/45 hover:border-[#e6b868] text-[#f5dfb8]'
+              }`}
+            >
+              <Frame className="w-3.5 h-3.5 text-[#f6cc74]" />
+              <span className="text-[11px] font-medium tracking-wide">Marcos</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playToggleChime(!chessOpen);
+                onOpenChess?.();
+                setOpenDrawer(null);
+                onCloseMobileDrawer?.();
+              }}
+              title="Ajedrez Real 3D · Juega contra el programa (Dorado Brillante y Victoriano)"
+              className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border transition-all cursor-pointer ${
+                chessOpen
+                  ? 'bg-gradient-to-b from-[#f0be4d] to-[#a96b18] border-[#fff0b5] text-[#281104] font-bold shadow-[0_0_14px_rgba(247,204,96,0.55)]'
+                  : 'bg-[#211107]/90 hover:bg-[#361c0c] border-[#b98241]/45 hover:border-[#f0c766] text-[#f5dfb8]'
+              }`}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`w-3.5 h-3.5 ${chessOpen ? 'text-[#281104]' : 'text-[#f6cc74]'}`}
+                aria-hidden="true"
+              >
+                <path d="M5.5 20.5h13" />
+                <path d="M6.8 17.8h10.4l.8 2.7H6l.8-2.7Z" />
+                <path d="M8.4 17.8c.2-2.8 1.2-4.6 2.8-6.1-.8-.3-1.6-.2-2.6.4l-1.5-1.4c1.3-2.5 2.7-4.5 4.8-5.7L12.6 3l1.7 1.3c2.5.8 4 3 4 6.2 0 2.6-1.1 5-2.1 7.3" />
+                <circle cx="11.8" cy="7.6" r="0.65" fill="currentColor" stroke="none" />
+              </svg>
+              <span className="text-[11px] font-medium tracking-wide">Ajedrez</span>
+            </button>
+          </div>
         </div>
 
         {/* Inline Animated Drawer: Figuras */}
