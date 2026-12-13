@@ -40,8 +40,6 @@ import type {
 import {
   ATELIER_CURTAIN_DESIGNS,
   MODEL_SKIN_TONES,
-  YARN_BALL_COLORS,
-  type YarnBallColorOption,
 } from '../data/glbAssetManifest';
 import {
   PASARELAS_ALTA_MODA_CATALOG,
@@ -68,7 +66,6 @@ import {
   type VestidorManifestBundle,
 } from '../data/vestidorPhotoManifest';
 import { VitruvianMan3D, type VitruvianMan3DHandle } from './VitruvianMan3D';
-import { ArtisanYarnBallSwatch } from './ArtisanCrochetDecorations';
 import { DesignEditorModal, NEW_CATALOG_CATEGORIES } from './DesignEditorModal';
 import { CatalogDesignCard } from './CatalogPanelWidgets';
 import { OutfitComparisonModal } from './OutfitComparisonModal';
@@ -125,7 +122,6 @@ interface GoldenDressingRoomViewProps {
 
 export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
   activeSeason = 'primavera',
-  onSelectBrushColor,
   onPinGarmentToNotebook,
   onBackToNotebook,
   onBackToWardrobe,
@@ -133,7 +129,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
 }) => {
   const rootStageRef = useRef<HTMLDivElement>(null);
   const viewer3DRef = useRef<VitruvianMan3DHandle>(null);
-  const yarnScrollRef = useRef<HTMLDivElement>(null);
   const uploadStudioPhotoRef = useRef<HTMLInputElement>(null);
   const systemReducedMotion = useSystemReducedMotion();
 
@@ -184,7 +179,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
   const [showClothing, setShowClothing] = useState<boolean>(true);
   const [activeSkinToneId, setActiveSkinToneId] = useState<string>('natural');
 
-  const [activeYarnColorId, setActiveYarnColorId] = useState<string>('crema');
   const [topColorOverride, setTopColorOverride] = useState<string[] | null>(null);
   const [bottomColorOverride, setBottomColorOverride] = useState<string[] | null>(null);
 
@@ -605,9 +599,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
       setSelectedTopId(taggedSaved.id);
       setTopColorOverride(null);
     }
-    if (saved.availableColorIds?.[0]) {
-      setActiveYarnColorId(saved.availableColorIds[0]);
-    }
     onNotify(
       exists
         ? `Diseño actualizado: ${saved.name}`
@@ -979,33 +970,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     handleStepCatalogGarment,
   ]);
 
-  const handleSelectYarnBall = (option: YarnBallColorOption) => {
-    playSfx('pluck');
-    setActiveYarnColorId(option.id);
-    onSelectBrushColor(option.hex);
-
-    const activeGarment = selectedTop ?? selectedBottom;
-    if (!activeGarment) {
-      onNotify(`Color seleccionado: ${option.name}`);
-      return;
-    }
-
-    const isDefaultColor =
-      activeGarment.availableColorIds && activeGarment.availableColorIds[0] === option.id;
-
-    if (isDefaultColor) {
-      setTopColorOverride(null);
-      setBottomColorOverride(null);
-      onNotify(`Tono original activo: ${option.name}`);
-      return;
-    }
-
-    const nextPalette = [option.hex, option.trimHex, option.accentHex];
-    if (selectedTop) setTopColorOverride(nextPalette);
-    else if (selectedBottom) setBottomColorOverride(nextPalette);
-    onNotify(`Color consultado: ${option.name}`);
-  };
-
   const handleResetYarnColors = () => {
     playSfx('click');
     setTopColorOverride(null);
@@ -1096,12 +1060,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     setMeasurements(DEFAULT_MEASUREMENTS);
     onNotify('Vista restablecida');
   };
-
-  const wornGarment = selectedTop ?? selectedBottom;
-  const availableColorSet = useMemo(() => {
-    if (!wornGarment?.availableColorIds?.length) return null;
-    return new Set(wornGarment.availableColorIds);
-  }, [wornGarment]);
 
   const currentFrameInfo = viewer3DRef.current?.getCurrentFrameInfo() ?? {
     src: '/vestidor/modelo-oficial/frente.webp?v=2k8',
@@ -2134,64 +2092,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                   </div>
                 </div>
               )}
-
-              {/* BOTTOM PHOTOREALISTIC BRAIDED CROCHET «COLORES DISPONIBLES» TRAY */}
-              <div className="relative mt-2 pt-3 shrink-0">
-                <div className="absolute -top-0.5 inset-x-0 flex justify-center z-20 pointer-events-none">
-                  <span className="px-4 py-0.5 rounded-full bg-[#fdf3e3] border-2 border-[#d4a570] text-[11.5px] font-extrabold text-[#532910] shadow-sm">
-                    Colores disponibles
-                  </span>
-                </div>
-
-                <div className="relative flex items-center gap-1 px-5 sm:px-6 py-4 sm:py-5">
-                  <img
-                    src="/vestidor/artisan/colors-tray.png"
-                    alt=""
-                    aria-hidden="true"
-                    draggable={false}
-                    className="pointer-events-none select-none absolute inset-0 w-full h-full object-fill drop-shadow-[0_6px_12px_rgba(74,38,14,0.28)]"
-                  />
-
-                  <button
-                    type="button"
-                    aria-label="Desplazar ovillos a la izquierda"
-                    onClick={() => {
-                      playSfx('click');
-                      yarnScrollRef.current?.scrollBy({ left: -170, behavior: 'smooth' });
-                    }}
-                    className="relative z-10 w-7 h-7 rounded-full hover:bg-[#e5be84]/75 text-[#5a2f12] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                  >
-                    <ChevronLeft className="w-5 h-5" strokeWidth={2.8} />
-                  </button>
-
-                  <div
-                    ref={yarnScrollRef}
-                    className="relative z-10 flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 px-1"
-                  >
-                    {YARN_BALL_COLORS.map((color) => (
-                      <ArtisanYarnBallSwatch
-                        key={color.id}
-                        color={color}
-                        selected={activeYarnColorId === color.id}
-                        available={!availableColorSet || availableColorSet.has(color.id)}
-                        onClick={() => handleSelectYarnBall(color)}
-                      />
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    aria-label="Desplazar ovillos a la derecha"
-                    onClick={() => {
-                      playSfx('click');
-                      yarnScrollRef.current?.scrollBy({ left: 170, behavior: 'smooth' });
-                    }}
-                    className="relative z-10 w-7 h-7 rounded-full hover:bg-[#e5be84]/75 text-[#5a2f12] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                  >
-                    <ChevronRight className="w-5 h-5" strokeWidth={2.8} />
-                  </button>
-                </div>
-              </div>
             </div>
           </section>
         )}
