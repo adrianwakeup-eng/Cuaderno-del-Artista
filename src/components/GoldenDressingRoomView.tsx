@@ -262,7 +262,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
 
   useEffect(() => {
     let alive = true;
-    const SEED_FLAG = 'vestidor_pasarelas_2k_atelier15_v4';
+    const SEED_FLAG = 'vestidor_pasarelas_2k_encargo8_v5';
     void Promise.all([loadVestidorCatalog(), loadVestidorTrash(), loadVestidorDecorations()])
       .then(([items, trashed, savedDecor]) => {
         if (!alive) return;
