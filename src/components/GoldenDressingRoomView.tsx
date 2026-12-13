@@ -984,7 +984,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
   }, [wornGarment]);
 
   const currentFrameInfo = viewer3DRef.current?.getCurrentFrameInfo() ?? {
-    src: '/vestidor/modelo-oficial/frente.png?v=orig1',
+    src: '/vestidor/modelo-oficial/frente.png?v=uhd7',
     label: 'Frente (0°)',
     angleDeg: yawDeg,
   };
