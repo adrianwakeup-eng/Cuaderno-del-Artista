@@ -25,7 +25,6 @@ interface VictorianChess3DSceneProps {
 }
 
 const SQ_SIZE = 1.0;
-const BOARD_HALF = 4 * SQ_SIZE;
 
 function sqToWorld(sq: number): [number, number] {
   const [row, col] = sqToRc(sq);
@@ -35,10 +34,295 @@ function sqToWorld(sq: number): [number, number] {
 }
 
 // ============================================================================
-// PROCEDURAL LUXURY TEXTURES (100% OFFLINE — MARBLE, BRUSHED GOLD & MAHOGANY)
+// PROCEDURAL RENAISSANCE GALLERY ENVIRONMENT MAP (FOR REALISTIC GOLD & IVORY)
 // ============================================================================
 
-function createMarbleOrWoodTexture(kind: 'marbleLight' | 'goldDark' | 'mapleLight' | 'mahoganyDark'): THREE.CanvasTexture {
+function createRenaissanceEnvTexture(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm sunlit Florentine gallery dome gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0.0, '#fff7e0');
+  bg.addColorStop(0.24, '#f3d59c');
+  bg.addColorStop(0.48, '#7a4b25');
+  bg.addColorStop(0.54, '#361b0c');
+  bg.addColorStop(1.0, '#1a0c05');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Soft arched studio window & golden chandelier specular reflections
+  const drawGlow = (x: number, y: number, rx: number, ry: number, color: string) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+    g.addColorStop(0, color);
+    g.addColorStop(0.55, color.replace(/[\d.]+\)$/, '0.35)'));
+    g.addColorStop(1, 'rgba(255,245,210,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawGlow(w * 0.22, h * 0.28, 72, 46, 'rgba(255, 250, 228, 0.96)');
+  drawGlow(w * 0.52, h * 0.18, 86, 38, 'rgba(255, 234, 170, 0.92)');
+  drawGlow(w * 0.80, h * 0.30, 68, 44, 'rgba(255, 244, 206, 0.88)');
+  drawGlow(w * 0.36, h * 0.44, 42, 24, 'rgba(255, 208, 120, 0.65)');
+  drawGlow(w * 0.68, h * 0.44, 42, 24, 'rgba(255, 214, 132, 0.62)');
+
+  const eqTex = new THREE.CanvasTexture(canvas);
+  eqTex.mapping = THREE.EquirectangularReflectionMapping;
+  eqTex.colorSpace = THREE.SRGBColorSpace;
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envRT = pmrem.fromEquirectangular(eqTex);
+  eqTex.dispose();
+  pmrem.dispose();
+  return envRT.texture;
+}
+
+// ============================================================================
+// PROCEDURAL RENAISSANCE CARVED RELIEF MAPS (COLOR + BUMP + ROUGHNESS)
+// ============================================================================
+
+interface RenaissanceMaterialMaps {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+}
+
+function createRenaissancePieceMaps(
+  variant: 'gold24k' | 'obsidianBronze' | 'antiqueIvory' | 'victorianWalnut'
+): RenaissanceMaterialMaps {
+  const size = 512;
+
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cCtx = colorCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  const palettes = {
+    gold24k: {
+      baseTop: '#fae08a',
+      baseMid: '#e8b643',
+      baseLow: '#b97e18',
+      patina: 'rgba(84, 46, 8, 0.48)',
+      highlight: 'rgba(255, 250, 224, 0.52)',
+      roughBase: '#343434',
+      roughGroove: '#969696',
+    },
+    obsidianBronze: {
+      baseTop: '#423026',
+      baseMid: '#241914',
+      baseLow: '#140d0a',
+      patina: 'rgba(8, 4, 2, 0.62)',
+      highlight: 'rgba(218, 168, 86, 0.34)',
+      roughBase: '#3a3a3a',
+      roughGroove: '#9a9a9a',
+    },
+    antiqueIvory: {
+      baseTop: '#faf1dd',
+      baseMid: '#eddcc0',
+      baseLow: '#d7be96',
+      patina: 'rgba(122, 84, 42, 0.38)',
+      highlight: 'rgba(255, 253, 246, 0.48)',
+      roughBase: '#484848',
+      roughGroove: '#a8a8a8',
+    },
+    victorianWalnut: {
+      baseTop: '#562914',
+      baseMid: '#36170a',
+      baseLow: '#200c05',
+      patina: 'rgba(14, 5, 2, 0.56)',
+      highlight: 'rgba(184, 118, 62, 0.28)',
+      roughBase: '#424242',
+      roughGroove: '#a2a2a2',
+    },
+  }[variant];
+
+  // Base vertical gradient
+  const g = cCtx.createLinearGradient(0, 0, 0, size);
+  g.addColorStop(0, palettes.baseTop);
+  g.addColorStop(0.55, palettes.baseMid);
+  g.addColorStop(1, palettes.baseLow);
+  cCtx.fillStyle = g;
+  cCtx.fillRect(0, 0, size, size);
+
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  rCtx.fillStyle = palettes.roughBase;
+  rCtx.fillRect(0, 0, size, size);
+
+  // 1. Fine organic craft grain (hammered gold stipple / ivory striations / walnut wood grain)
+  for (let i = 0; i < 180; i++) {
+    const x = (i * 29) % size;
+    const y = (i * 53) % size;
+    if (variant === 'victorianWalnut' || variant === 'antiqueIvory') {
+      cCtx.strokeStyle = i % 2 === 0 ? palettes.patina : palettes.highlight;
+      cCtx.lineWidth = variant === 'victorianWalnut' ? 1.8 : 0.9;
+      cCtx.beginPath();
+      cCtx.moveTo(x, 0);
+      cCtx.bezierCurveTo(x + Math.sin(i) * 14, size * 0.35, x - Math.cos(i) * 14, size * 0.7, x, size);
+      cCtx.stroke();
+    } else {
+      cCtx.fillStyle = i % 2 === 0 ? palettes.highlight : palettes.patina;
+      cCtx.beginPath();
+      cCtx.arc(x, y, 1.8 + (i % 3), 0, Math.PI * 2);
+      cCtx.fill();
+      bCtx.fillStyle = i % 2 === 0 ? '#969696' : '#6c6c6c';
+      bCtx.beginPath();
+      bCtx.arc(x, y, 2.2, 0, Math.PI * 2);
+      bCtx.fill();
+    }
+  }
+
+  // 2. Classical Renaissance vertical fluting channels along the column shaft (middle band)
+  const fluteCount = 16;
+  const fluteStep = size / fluteCount;
+  for (let i = 0; i < fluteCount; i++) {
+    const cx = i * fluteStep + fluteStep * 0.5;
+    // Recessed channel
+    const fg = cCtx.createLinearGradient(cx - fluteStep * 0.38, 0, cx + fluteStep * 0.38, 0);
+    fg.addColorStop(0, palettes.highlight);
+    fg.addColorStop(0.5, palettes.patina);
+    fg.addColorStop(1, palettes.highlight);
+    cCtx.fillStyle = fg;
+    cCtx.fillRect(cx - fluteStep * 0.34, size * 0.28, fluteStep * 0.68, size * 0.42);
+
+    const bg = bCtx.createLinearGradient(cx - fluteStep * 0.38, 0, cx + fluteStep * 0.38, 0);
+    bg.addColorStop(0, '#cfcfcf');
+    bg.addColorStop(0.5, '#343434');
+    bg.addColorStop(1, '#cfcfcf');
+    bCtx.fillStyle = bg;
+    bCtx.fillRect(cx - fluteStep * 0.34, size * 0.28, fluteStep * 0.68, size * 0.42);
+
+    rCtx.fillStyle = palettes.roughGroove;
+    rCtx.fillRect(cx - fluteStep * 0.16, size * 0.28, fluteStep * 0.32, size * 0.42);
+  }
+
+  // 3. Carved Renaissance acanthus scrollwork & pearl-beading friezes (base, waist & crown bands)
+  const drawAcanthusBand = (bandY: number, bandH: number, repeats: number) => {
+    const step = size / repeats;
+    // Recessed frieze channel
+    cCtx.fillStyle = palettes.patina;
+    cCtx.fillRect(0, bandY - bandH * 0.52, size, bandH * 1.04);
+    bCtx.fillStyle = '#484848';
+    bCtx.fillRect(0, bandY - bandH * 0.52, size, bandH * 1.04);
+    rCtx.fillStyle = palettes.roughGroove;
+    rCtx.fillRect(0, bandY - bandH * 0.52, size, bandH * 1.04);
+
+    // Raised Renaissance vine-scrolls & carved medallions
+    for (let i = 0; i < repeats; i++) {
+      const x0 = i * step;
+      const mid = x0 + step * 0.5;
+
+      // S-scroll filigree
+      cCtx.strokeStyle = palettes.highlight;
+      cCtx.lineWidth = 3.2;
+      cCtx.beginPath();
+      cCtx.moveTo(x0 + 3, bandY + bandH * 0.22);
+      cCtx.bezierCurveTo(
+        x0 + step * 0.28,
+        bandY - bandH * 0.46,
+        x0 + step * 0.72,
+        bandY + bandH * 0.46,
+        x0 + step - 3,
+        bandY - bandH * 0.22
+      );
+      cCtx.stroke();
+
+      bCtx.strokeStyle = '#ececec';
+      bCtx.lineWidth = 4.2;
+      bCtx.beginPath();
+      bCtx.moveTo(x0 + 3, bandY + bandH * 0.22);
+      bCtx.bezierCurveTo(
+        x0 + step * 0.28,
+        bandY - bandH * 0.46,
+        x0 + step * 0.72,
+        bandY + bandH * 0.46,
+        x0 + step - 3,
+        bandY - bandH * 0.22
+      );
+      bCtx.stroke();
+
+      // Raised acanthus rosette pearl
+      cCtx.fillStyle = palettes.highlight;
+      cCtx.beginPath();
+      cCtx.arc(mid, bandY, bandH * 0.22, 0, Math.PI * 2);
+      cCtx.fill();
+
+      bCtx.fillStyle = '#ffffff';
+      bCtx.beginPath();
+      bCtx.arc(mid, bandY, bandH * 0.25, 0, Math.PI * 2);
+      bCtx.fill();
+
+      rCtx.fillStyle = '#242424';
+      rCtx.beginPath();
+      rCtx.arc(mid, bandY, bandH * 0.24, 0, Math.PI * 2);
+      rCtx.fill();
+    }
+
+    // Top & bottom raised pearl-beaded borders
+    for (const borderY of [bandY - bandH * 0.52, bandY + bandH * 0.52]) {
+      for (let bx = 6; bx < size; bx += 14) {
+        cCtx.fillStyle = palettes.highlight;
+        cCtx.beginPath();
+        cCtx.arc(bx, borderY, 3.2, 0, Math.PI * 2);
+        cCtx.fill();
+
+        bCtx.fillStyle = '#f5f5f5';
+        bCtx.beginPath();
+        bCtx.arc(bx, borderY, 3.6, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+    }
+  };
+
+  drawAcanthusBand(size * 0.14, 46, 12);
+  drawAcanthusBand(size * 0.74, 42, 10);
+  drawAcanthusBand(size * 0.89, 36, 14);
+
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 4;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = 4;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = 4;
+
+  return { map, bumpMap, roughnessMap };
+}
+
+function createMarbleOrWoodTexture(
+  kind: 'marbleLight' | 'goldDark' | 'mapleLight' | 'mahoganyDark'
+): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -48,14 +332,13 @@ function createMarbleOrWoodTexture(kind: 'marbleLight' | 'goldDark' | 'mapleLigh
   if (kind === 'marbleLight') {
     const grad = ctx.createLinearGradient(0, 0, size, size);
     grad.addColorStop(0, '#fdf8ec');
-    grad.addColorStop(0.5, '#f4ead3');
+    grad.addColorStop(0.5, '#f3e7ce');
     grad.addColorStop(1, '#faf2df');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Delicate golden-champagne marble veining
-    ctx.strokeStyle = 'rgba(196, 152, 68, 0.22)';
-    for (let i = 0; i < 9; i++) {
+    ctx.strokeStyle = 'rgba(198, 154, 66, 0.24)';
+    for (let i = 0; i < 10; i++) {
       ctx.beginPath();
       let x = (i * 37) % size;
       let y = 0;
@@ -65,19 +348,22 @@ function createMarbleOrWoodTexture(kind: 'marbleLight' | 'goldDark' | 'mapleLigh
         y += size / 8;
         ctx.lineTo(x, y);
       }
-      ctx.lineWidth = i % 3 === 0 ? 2.1 : 1.0;
+      ctx.lineWidth = i % 3 === 0 ? 2.2 : 1.0;
       ctx.stroke();
     }
   } else if (kind === 'goldDark') {
     const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, '#c9932c');
-    grad.addColorStop(0.45, '#a8741c');
-    grad.addColorStop(0.75, '#d5a33c');
-    grad.addColorStop(1, '#8c5d12');
+    grad.addColorStop(0, '#cf9930');
+    grad.addColorStop(0.45, '#a87219');
+    grad.addColorStop(0.75, '#dba840');
+    grad.addColorStop(1, '#8a5b11');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Fine brushed satin metallic striations
+    // Subtle Renaissance brocade diamond inlay on golden squares
+    ctx.strokeStyle = 'rgba(255, 240, 185, 0.16)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(12, 12, size - 24, size - 24);
     for (let y = 0; y < size; y += 2) {
       const alpha = 0.04 + (Math.sin(y * 0.45) * 0.5 + 0.5) * 0.06;
       ctx.fillStyle = y % 4 === 0 ? `rgba(255, 236, 175, ${alpha})` : `rgba(58, 30, 5, ${alpha})`;
@@ -96,7 +382,14 @@ function createMarbleOrWoodTexture(kind: 'marbleLight' | 'goldDark' | 'mapleLigh
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(0, y);
-      ctx.bezierCurveTo(size * 0.33, y + Math.sin(y * 0.09) * 4, size * 0.66, y - Math.cos(y * 0.07) * 4, size, y);
+      ctx.bezierCurveTo(
+        size * 0.33,
+        y + Math.sin(y * 0.09) * 4,
+        size * 0.66,
+        y - Math.cos(y * 0.07) * 4,
+        size,
+        y
+      );
       ctx.stroke();
     }
   } else {
@@ -108,12 +401,18 @@ function createMarbleOrWoodTexture(kind: 'marbleLight' | 'goldDark' | 'mapleLigh
     ctx.fillRect(0, 0, size, size);
 
     for (let y = 0; y < size; y += 3) {
-      ctx.strokeStyle =
-        y % 6 === 0 ? 'rgba(26, 9, 3, 0.24)' : 'rgba(138, 70, 32, 0.14)';
+      ctx.strokeStyle = y % 6 === 0 ? 'rgba(26, 9, 3, 0.24)' : 'rgba(138, 70, 32, 0.14)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(0, y);
-      ctx.bezierCurveTo(size * 0.3, y + Math.sin(y * 0.08) * 5, size * 0.7, y - Math.sin(y * 0.06) * 5, size, y);
+      ctx.bezierCurveTo(
+        size * 0.3,
+        y + Math.sin(y * 0.08) * 5,
+        size * 0.7,
+        y - Math.sin(y * 0.06) * 5,
+        size,
+        y
+      );
       ctx.stroke();
     }
   }
@@ -166,45 +465,46 @@ function createGlowRingTexture(innerColor: string, outerColor: string): THREE.Ca
 }
 
 // ============================================================================
-// SCULPTED 3D STAUNTON CHESS PIECES (VICTORIAN & 24K GOLD CRAFTSMANSHIP)
+// RENAISSANCE HAND-CARVED 3D STAUNTON SCULPTURE BANK
 // ============================================================================
 
-function latheFromProfile(points: [number, number][], segments = 32): THREE.LatheGeometry {
+function latheFromProfile(points: [number, number][], segments = 48): THREE.LatheGeometry {
   const vecs = points.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
   const geo = new THREE.LatheGeometry(vecs, segments);
   geo.computeVertexNormals();
   return geo;
 }
 
-function createKnightHeadGeometry(): THREE.BufferGeometry {
+function createRenaissanceKnightHeadGeometry(): THREE.BufferGeometry {
   const shape = new THREE.Shape();
-  shape.moveTo(-0.17, 0.0);
-  shape.quadraticCurveTo(-0.22, 0.18, -0.17, 0.42);
-  shape.quadraticCurveTo(-0.14, 0.62, -0.04, 0.74);
-  // Ears
-  shape.lineTo(-0.08, 0.85);
-  shape.lineTo(0.02, 0.78);
-  shape.lineTo(0.08, 0.85);
-  shape.lineTo(0.11, 0.72);
-  // Forehead & muzzle
-  shape.quadraticCurveTo(0.24, 0.62, 0.28, 0.48);
-  shape.quadraticCurveTo(0.28, 0.39, 0.19, 0.37);
-  shape.lineTo(0.12, 0.41);
-  // Jaw & arched chest
-  shape.quadraticCurveTo(0.08, 0.34, 0.14, 0.24);
-  shape.quadraticCurveTo(0.21, 0.12, 0.17, 0.0);
+  // Arched sculpted neck & flowing Renaissance mane curve
+  shape.moveTo(-0.18, 0.0);
+  shape.quadraticCurveTo(-0.26, 0.16, -0.22, 0.36);
+  shape.quadraticCurveTo(-0.20, 0.56, -0.07, 0.74);
+  // Sculpted ears
+  shape.lineTo(-0.10, 0.87);
+  shape.lineTo(0.01, 0.79);
+  shape.lineTo(0.08, 0.86);
+  shape.lineTo(0.11, 0.73);
+  // Noble curved brow, eye ridge & flared stallion muzzle
+  shape.quadraticCurveTo(0.24, 0.65, 0.31, 0.49);
+  shape.quadraticCurveTo(0.32, 0.40, 0.24, 0.36);
+  shape.quadraticCurveTo(0.19, 0.35, 0.16, 0.40);
+  shape.lineTo(0.11, 0.41);
+  // Jawline & muscular arched Renaissance chest
+  shape.quadraticCurveTo(0.08, 0.33, 0.15, 0.22);
+  shape.quadraticCurveTo(0.23, 0.11, 0.18, 0.0);
   shape.closePath();
 
   const extrude = new THREE.ExtrudeGeometry(shape, {
     depth: 0.18,
     bevelEnabled: true,
-    bevelThickness: 0.045,
-    bevelSize: 0.036,
-    bevelSegments: 4,
-    curveSegments: 16,
+    bevelThickness: 0.055,
+    bevelSize: 0.042,
+    bevelSegments: 5,
+    curveSegments: 22,
   });
   extrude.center();
-  // Rotate so horse looks forward along -Z (facing opponent for white; rotated PI for black)
   extrude.rotateY(Math.PI / 2);
   extrude.computeVertexNormals();
   return extrude;
@@ -213,117 +513,182 @@ function createKnightHeadGeometry(): THREE.BufferGeometry {
 interface PieceGeometryBank {
   lathe: Record<PieceType, THREE.BufferGeometry>;
   collarRing: THREE.BufferGeometry;
+  fineBead: THREE.BufferGeometry;
+  fluteRib: THREE.BufferGeometry;
   knightHead: THREE.BufferGeometry;
+  maneCrest: THREE.BufferGeometry;
   rookMerlon: THREE.BufferGeometry;
   queenSpike: THREE.BufferGeometry;
+  kingCrownArch: THREE.BufferGeometry;
   kingCrossV: THREE.BufferGeometry;
   kingCrossH: THREE.BufferGeometry;
   topOrb: THREE.BufferGeometry;
 }
 
 function createPieceGeometryBank(): PieceGeometryBank {
+  // Rich Renaissance multi-molding turned profiles (48 radial segments)
   const pawn = latheFromProfile([
     [0.01, 0.0],
-    [0.31, 0.0],
-    [0.32, 0.05],
-    [0.27, 0.11],
-    [0.24, 0.16],
-    [0.16, 0.25],
-    [0.11, 0.48],
-    [0.18, 0.54],
-    [0.11, 0.6],
-    [0.17, 0.72],
-    [0.16, 0.84],
-    [0.09, 0.91],
-    [0.01, 0.94],
+    [0.32, 0.0],
+    [0.33, 0.04],
+    [0.29, 0.08],
+    [0.30, 0.12],
+    [0.25, 0.17],
+    [0.22, 0.22],
+    [0.15, 0.32],
+    [0.115, 0.48],
+    [0.195, 0.54],
+    [0.13, 0.60],
+    [0.185, 0.72],
+    [0.175, 0.84],
+    [0.10, 0.92],
+    [0.01, 0.95],
   ]);
 
   const rook = latheFromProfile([
     [0.01, 0.0],
-    [0.35, 0.0],
-    [0.36, 0.06],
-    [0.3, 0.13],
-    [0.26, 0.2],
-    [0.2, 0.3],
-    [0.17, 0.68],
-    [0.24, 0.75],
-    [0.26, 0.88],
-    [0.26, 0.98],
-    [0.18, 0.98],
-    [0.18, 0.9],
-    [0.01, 0.9],
+    [0.36, 0.0],
+    [0.37, 0.05],
+    [0.32, 0.10],
+    [0.33, 0.14],
+    [0.27, 0.20],
+    [0.21, 0.30],
+    [0.18, 0.66],
+    [0.24, 0.73],
+    [0.22, 0.78],
+    [0.275, 0.87],
+    [0.275, 0.99],
+    [0.19, 0.99],
+    [0.19, 0.91],
+    [0.01, 0.91],
   ]);
 
   const knightBase = latheFromProfile([
     [0.01, 0.0],
-    [0.35, 0.0],
-    [0.36, 0.06],
-    [0.3, 0.14],
-    [0.25, 0.22],
-    [0.22, 0.34],
-    [0.24, 0.39],
-    [0.19, 0.43],
-    [0.01, 0.43],
+    [0.36, 0.0],
+    [0.37, 0.05],
+    [0.32, 0.10],
+    [0.33, 0.15],
+    [0.26, 0.22],
+    [0.22, 0.33],
+    [0.26, 0.39],
+    [0.20, 0.44],
+    [0.01, 0.44],
   ]);
 
   const bishop = latheFromProfile([
     [0.01, 0.0],
-    [0.35, 0.0],
-    [0.36, 0.06],
-    [0.29, 0.14],
-    [0.25, 0.22],
-    [0.16, 0.35],
-    [0.12, 0.74],
-    [0.22, 0.8],
-    [0.14, 0.86],
-    [0.22, 1.02],
-    [0.18, 1.18],
-    [0.09, 1.29],
-    [0.01, 1.33],
+    [0.36, 0.0],
+    [0.37, 0.05],
+    [0.32, 0.10],
+    [0.33, 0.14],
+    [0.26, 0.22],
+    [0.17, 0.34],
+    [0.125, 0.73],
+    [0.23, 0.79],
+    [0.14, 0.85],
+    [0.16, 0.90],
+    [0.235, 1.04],
+    [0.19, 1.21],
+    [0.095, 1.32],
+    [0.01, 1.36],
   ]);
 
   const queen = latheFromProfile([
     [0.01, 0.0],
-    [0.38, 0.0],
-    [0.39, 0.07],
-    [0.32, 0.15],
+    [0.39, 0.0],
+    [0.40, 0.06],
+    [0.34, 0.11],
+    [0.35, 0.16],
     [0.28, 0.24],
-    [0.18, 0.38],
-    [0.14, 0.88],
-    [0.25, 0.95],
-    [0.17, 1.03],
-    [0.27, 1.24],
-    [0.23, 1.32],
-    [0.14, 1.35],
-    [0.01, 1.37],
+    [0.19, 0.38],
+    [0.14, 0.86],
+    [0.265, 0.93],
+    [0.17, 1.01],
+    [0.20, 1.08],
+    [0.285, 1.25],
+    [0.245, 1.33],
+    [0.15, 1.37],
+    [0.01, 1.39],
   ]);
 
   const king = latheFromProfile([
     [0.01, 0.0],
-    [0.4, 0.0],
-    [0.41, 0.07],
-    [0.34, 0.16],
-    [0.29, 0.25],
-    [0.19, 0.4],
-    [0.15, 0.96],
-    [0.27, 1.04],
-    [0.18, 1.13],
-    [0.27, 1.38],
-    [0.22, 1.46],
-    [0.11, 1.5],
-    [0.01, 1.52],
+    [0.41, 0.0],
+    [0.42, 0.06],
+    [0.36, 0.12],
+    [0.37, 0.17],
+    [0.29, 0.26],
+    [0.20, 0.40],
+    [0.15, 0.94],
+    [0.285, 1.02],
+    [0.185, 1.11],
+    [0.22, 1.19],
+    [0.295, 1.37],
+    [0.25, 1.45],
+    [0.14, 1.49],
+    [0.01, 1.51],
   ]);
+
+  // Curved Renaissance imperial crown arch for the King
+  const archCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(-0.22, 1.39, 0),
+    new THREE.Vector3(0, 1.66, 0),
+    new THREE.Vector3(0.22, 1.39, 0)
+  );
+  const kingCrownArch = new THREE.TubeGeometry(archCurve, 16, 0.024, 10, false);
 
   return {
     lathe: { p: pawn, r: rook, n: knightBase, b: bishop, q: queen, k: king },
-    collarRing: new THREE.TorusGeometry(0.28, 0.028, 12, 32),
-    knightHead: createKnightHeadGeometry(),
-    rookMerlon: new THREE.BoxGeometry(0.11, 0.13, 0.09),
-    queenSpike: new THREE.ConeGeometry(0.045, 0.16, 10),
-    kingCrossV: new THREE.BoxGeometry(0.065, 0.28, 0.065),
-    kingCrossH: new THREE.BoxGeometry(0.2, 0.065, 0.065),
-    topOrb: new THREE.SphereGeometry(0.072, 18, 18),
+    collarRing: new THREE.TorusGeometry(0.28, 0.024, 14, 36),
+    fineBead: new THREE.SphereGeometry(0.032, 10, 10),
+    fluteRib: new THREE.CylinderGeometry(0.018, 0.026, 0.42, 8),
+    knightHead: createRenaissanceKnightHeadGeometry(),
+    maneCrest: new THREE.ConeGeometry(0.048, 0.15, 8),
+    rookMerlon: new THREE.BoxGeometry(0.095, 0.135, 0.088),
+    queenSpike: new THREE.ConeGeometry(0.038, 0.17, 10),
+    kingCrownArch,
+    kingCrossV: new THREE.BoxGeometry(0.062, 0.29, 0.062),
+    kingCrossH: new THREE.BoxGeometry(0.21, 0.062, 0.062),
+    topOrb: new THREE.SphereGeometry(0.072, 20, 20),
   };
+}
+
+function addPearlRing(
+  parent: THREE.Group,
+  beadGeo: THREE.BufferGeometry,
+  mat: THREE.MeshStandardMaterial,
+  radius: number,
+  y: number,
+  count: number,
+  beadScale = 1.0
+) {
+  for (let i = 0; i < count; i++) {
+    const ang = (i / count) * Math.PI * 2;
+    const bead = new THREE.Mesh(beadGeo, mat);
+    bead.position.set(Math.cos(ang) * radius, y, Math.sin(ang) * radius);
+    bead.scale.setScalar(beadScale);
+    parent.add(bead);
+  }
+}
+
+function addColumnFlutes(
+  parent: THREE.Group,
+  fluteGeo: THREE.BufferGeometry,
+  mat: THREE.MeshStandardMaterial,
+  radius: number,
+  yCenter: number,
+  heightScale: number,
+  count = 10
+) {
+  for (let i = 0; i < count; i++) {
+    const ang = (i / count) * Math.PI * 2;
+    const rib = new THREE.Mesh(fluteGeo, mat);
+    rib.position.set(Math.cos(ang) * radius, yCenter, Math.sin(ang) * radius);
+    rib.scale.set(1, heightScale, 1);
+    rib.castShadow = true;
+    parent.add(rib);
+  }
 }
 
 function buildPieceMesh(
@@ -340,67 +705,139 @@ function buildPieceMesh(
   body.receiveShadow = true;
   group.add(body);
 
-  // Gilded Victorian collar ring around pedestal base
-  const collar = new THREE.Mesh(bank.collarRing, accentMat);
-  collar.rotation.x = Math.PI / 2;
-  collar.position.y = 0.13;
+  // Ornate gilded base molding + Renaissance pearl beading around pedestal
+  const baseCollar = new THREE.Mesh(bank.collarRing, accentMat);
+  baseCollar.rotation.x = Math.PI / 2;
+  baseCollar.position.y = 0.13;
   const collarScale =
-    piece.type === 'k' ? 1.12 : piece.type === 'q' ? 1.06 : piece.type === 'p' ? 0.86 : 0.98;
-  collar.scale.set(collarScale, collarScale, 1);
-  group.add(collar);
+    piece.type === 'k' ? 1.24 : piece.type === 'q' ? 1.18 : piece.type === 'p' ? 0.96 : 1.08;
+  baseCollar.scale.set(collarScale, collarScale, 1);
+  group.add(baseCollar);
 
-  if (piece.type === 'r') {
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
+  if (piece.type === 'p') {
+    addPearlRing(group, bank.fineBead, accentMat, 0.195, 0.54, 12, 0.72);
+    const topPin = new THREE.Mesh(bank.fineBead, accentMat);
+    topPin.position.y = 0.965;
+    topPin.scale.setScalar(1.05);
+    group.add(topPin);
+  } else if (piece.type === 'r') {
+    // 10 carved Renaissance masonry pilasters + beaded corbel gallery + 8 battlements
+    addColumnFlutes(group, bank.fluteRib, bodyMat, 0.19, 0.48, 0.88, 10);
+    addPearlRing(group, bank.fineBead, accentMat, 0.245, 0.75, 14, 0.78);
+    const parapetRing = new THREE.Mesh(bank.collarRing, accentMat);
+    parapetRing.rotation.x = Math.PI / 2;
+    parapetRing.position.y = 0.86;
+    parapetRing.scale.set(0.96, 0.96, 0.85);
+    group.add(parapetRing);
+
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
       const merlon = new THREE.Mesh(bank.rookMerlon, bodyMat);
-      merlon.position.set(Math.cos(ang) * 0.21, 1.03, Math.sin(ang) * 0.21);
+      merlon.position.set(Math.cos(ang) * 0.225, 1.045, Math.sin(ang) * 0.225);
       merlon.rotation.y = -ang;
       merlon.castShadow = true;
       group.add(merlon);
     }
   } else if (piece.type === 'n') {
+    // Sculpted Renaissance warhorse + carved gilded mane crests + collar pearl ring
+    addPearlRing(group, bank.fineBead, accentMat, 0.255, 0.39, 14, 0.8);
     const head = new THREE.Mesh(bank.knightHead, bodyMat);
-    head.position.set(0, 0.78, 0.02);
+    head.position.set(0, 0.80, 0.02);
     head.castShadow = true;
     head.receiveShadow = true;
     group.add(head);
-    // Face toward opponent
+
+    // Sculpted gilded Renaissance mane plumes curving down the stallion's neck
+    for (let i = 0; i < 5; i++) {
+      const crest = new THREE.Mesh(bank.maneCrest, accentMat);
+      const t = i / 4;
+      crest.position.set(0, 1.07 - t * 0.42, 0.15 + Math.sin(t * Math.PI) * 0.07);
+      crest.rotation.x = 1.05 + t * 0.42;
+      crest.scale.set(0.85, 0.95 - t * 0.15, 0.85);
+      crest.castShadow = true;
+      group.add(crest);
+    }
+    // Gilded bridle collar ring
+    const bridle = new THREE.Mesh(bank.collarRing, accentMat);
+    bridle.rotation.x = Math.PI / 2 + 0.24;
+    bridle.position.set(0, 0.56, 0.01);
+    bridle.scale.set(0.62, 0.72, 0.7);
+    group.add(bridle);
+
     group.rotation.y = piece.color === 'w' ? 0 : Math.PI;
   } else if (piece.type === 'b') {
+    addColumnFlutes(group, bank.fluteRib, bodyMat, 0.15, 0.54, 0.95, 10);
+    addPearlRing(group, bank.fineBead, accentMat, 0.23, 0.79, 14, 0.8);
+    const miterBand = new THREE.Mesh(bank.collarRing, accentMat);
+    miterBand.rotation.x = Math.PI / 2;
+    miterBand.position.y = 0.91;
+    miterBand.scale.set(0.62, 0.62, 0.8);
+    group.add(miterBand);
+
     const finial = new THREE.Mesh(bank.topOrb, accentMat);
-    finial.scale.setScalar(0.85);
-    finial.position.y = 1.37;
+    finial.scale.setScalar(0.88);
+    finial.position.y = 1.40;
     finial.castShadow = true;
     group.add(finial);
   } else if (piece.type === 'q') {
-    for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2;
+    addColumnFlutes(group, bank.fluteRib, bodyMat, 0.165, 0.62, 1.15, 12);
+    addPearlRing(group, bank.fineBead, accentMat, 0.265, 0.93, 16, 0.85);
+    const crownBand = new THREE.Mesh(bank.collarRing, accentMat);
+    crownBand.rotation.x = Math.PI / 2;
+    crownBand.position.y = 1.24;
+    crownBand.scale.set(0.98, 0.98, 0.85);
+    group.add(crownBand);
+
+    // 10-point Renaissance Medici coronet with fleur spikes & pearls
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2;
       const spike = new THREE.Mesh(bank.queenSpike, accentMat);
-      spike.position.set(Math.cos(ang) * 0.21, 1.36, Math.sin(ang) * 0.21);
-      spike.rotation.z = -Math.cos(ang) * 0.25;
-      spike.rotation.x = Math.sin(ang) * 0.25;
+      spike.position.set(Math.cos(ang) * 0.225, 1.37, Math.sin(ang) * 0.225);
+      spike.rotation.z = -Math.cos(ang) * 0.26;
+      spike.rotation.x = Math.sin(ang) * 0.26;
       spike.castShadow = true;
       group.add(spike);
+
+      const tipPearl = new THREE.Mesh(bank.fineBead, accentMat);
+      tipPearl.position.set(Math.cos(ang) * 0.25, 1.45, Math.sin(ang) * 0.25);
+      tipPearl.scale.setScalar(0.75);
+      group.add(tipPearl);
     }
     const crownOrb = new THREE.Mesh(bank.topOrb, accentMat);
-    crownOrb.position.y = 1.44;
+    crownOrb.position.y = 1.46;
     crownOrb.castShadow = true;
     group.add(crownOrb);
   } else if (piece.type === 'k') {
+    addColumnFlutes(group, bank.fluteRib, bodyMat, 0.175, 0.67, 1.25, 12);
+    addPearlRing(group, bank.fineBead, accentMat, 0.285, 1.02, 16, 0.9);
+    addPearlRing(group, bank.fineBead, accentMat, 0.285, 1.36, 16, 0.85);
+
+    // Sculpted 4-arch Imperial Renaissance Crown
+    for (let i = 0; i < 2; i++) {
+      const arch = new THREE.Mesh(bank.kingCrownArch, accentMat);
+      arch.rotation.y = (i * Math.PI) / 2;
+      arch.castShadow = true;
+      group.add(arch);
+    }
+    const orb = new THREE.Mesh(bank.topOrb, accentMat);
+    orb.position.y = 1.56;
+    orb.scale.setScalar(0.92);
+    orb.castShadow = true;
+
     const crossV = new THREE.Mesh(bank.kingCrossV, accentMat);
-    crossV.position.y = 1.65;
+    crossV.position.y = 1.72;
     crossV.castShadow = true;
     const crossH = new THREE.Mesh(bank.kingCrossH, accentMat);
-    crossH.position.y = 1.68;
+    crossH.position.y = 1.75;
     crossH.castShadow = true;
-    group.add(crossV, crossH);
+    group.add(orb, crossV, crossH);
   }
 
   return group;
 }
 
 // ============================================================================
-// REACT THREE.JS INTERACTIVE COMPONENT
+// REACT THREE.JS INTERACTIVE COMPONENT (TRANSLUCENT ALPHA CANVAS)
 // ============================================================================
 
 interface ActivePieceAnim {
@@ -438,7 +875,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
 
-  // Imperative scene refs for reactive updates without rebuilding WebGL context
   const sceneCtxRef = useRef<{
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
@@ -464,6 +900,12 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       goldAccent: THREE.MeshStandardMaterial;
     };
     textures: Record<string, THREE.CanvasTexture>;
+    pieceMaps: {
+      gold24k: RenaissanceMaterialMaps;
+      obsidianBronze: RenaissanceMaterialMaps;
+      antiqueIvory: RenaissanceMaterialMaps;
+      victorianWalnut: RenaissanceMaterialMaps;
+    };
     lights: {
       ambient: THREE.AmbientLight;
       hemi: THREE.HemisphereLight;
@@ -483,14 +925,14 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     selectedSquare: number | null;
   } | null>(null);
 
-  // 1. Initialize Three.js WebGL scene once
+  // 1. Initialize Three.js WebGL scene once with transparent alpha canvas & Renaissance env map
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
-      39,
+      38,
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
       0.1,
       80
@@ -499,8 +941,10 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
+      premultipliedAlpha: true,
       powerPreference: 'high-performance',
     });
+    renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
     renderer.shadowMap.enabled = true;
@@ -510,10 +954,13 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Lighting rig (warm luxury gilded chandelier + crisp specular rim)
-    const ambient = new THREE.AmbientLight(0xfff1d6, 0.65);
-    const hemi = new THREE.HemisphereLight(0xfff7e6, 0x3b2110, 0.85);
-    const key = new THREE.DirectionalLight(0xfff5dc, 2.25);
+    // Rich Renaissance gallery chandelier reflection map for metallic gold & carved reliefs!
+    const envTex = createRenaissanceEnvTexture(renderer);
+    scene.environment = envTex;
+
+    const ambient = new THREE.AmbientLight(0xfff1d6, 0.55);
+    const hemi = new THREE.HemisphereLight(0xfff7e6, 0x3b2110, 0.72);
+    const key = new THREE.DirectionalLight(0xfff5dc, 2.35);
     key.position.set(6.5, 13.5, 7.5);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
@@ -525,15 +972,14 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     key.shadow.camera.bottom = -7;
     key.shadow.bias = -0.0004;
 
-    const fill = new THREE.PointLight(0xffd27a, 16, 26, 1.5);
+    const fill = new THREE.PointLight(0xffd27a, 18, 26, 1.5);
     fill.position.set(-7, 6.5, -5.5);
 
-    const rim = new THREE.PointLight(0xffe6a8, 12, 24, 1.5);
+    const rim = new THREE.PointLight(0xffe6a8, 14, 24, 1.5);
     rim.position.set(6.5, 5.5, -6.5);
 
     scene.add(ambient, hemi, key, fill, rim);
 
-    // Textures
     const textures = {
       marbleLight: createMarbleOrWoodTexture('marbleLight'),
       goldDark: createMarbleOrWoodTexture('goldDark'),
@@ -545,50 +991,85 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       ringCheck: createGlowRingTexture('rgba(255, 76, 76, 0.95)', 'rgba(186, 18, 28, 0.45)'),
     };
 
+    const pieceMaps = {
+      gold24k: createRenaissancePieceMaps('gold24k'),
+      obsidianBronze: createRenaissancePieceMaps('obsidianBronze'),
+      antiqueIvory: createRenaissancePieceMaps('antiqueIvory'),
+      victorianWalnut: createRenaissancePieceMaps('victorianWalnut'),
+    };
+
     const materials = {
       lightSq: new THREE.MeshStandardMaterial({
         map: textures.marbleLight,
-        roughness: 0.24,
-        metalness: 0.08,
+        bumpMap: textures.marbleLight,
+        bumpScale: 0.012,
+        roughness: 0.22,
+        metalness: 0.1,
+        envMapIntensity: 0.95,
       }),
       darkSq: new THREE.MeshStandardMaterial({
         map: textures.goldDark,
-        roughness: 0.26,
-        metalness: 0.58,
+        bumpMap: textures.goldDark,
+        bumpScale: 0.02,
+        roughness: 0.24,
+        metalness: 0.62,
+        envMapIntensity: 1.25,
       }),
       frameMain: new THREE.MeshStandardMaterial({
-        color: 0x4c2411,
-        roughness: 0.3,
+        map: pieceMaps.victorianWalnut.map,
+        bumpMap: pieceMaps.victorianWalnut.bumpMap,
+        bumpScale: 0.032,
+        color: 0xffffff,
+        roughness: 0.28,
         metalness: 0.25,
+        envMapIntensity: 1.0,
       }),
       frameAccent: new THREE.MeshStandardMaterial({
-        color: 0xf0be4d,
-        roughness: 0.2,
-        metalness: 0.85,
+        map: pieceMaps.gold24k.map,
+        bumpMap: pieceMaps.gold24k.bumpMap,
+        bumpScale: 0.035,
+        color: 0xffd76c,
+        roughness: 0.18,
+        metalness: 0.88,
+        envMapIntensity: 1.45,
       }),
       velvetTrim: new THREE.MeshStandardMaterial({
         color: 0x6b1724,
-        roughness: 0.82,
-        metalness: 0.05,
+        roughness: 0.78,
+        metalness: 0.08,
       }),
       whitePiece: new THREE.MeshStandardMaterial({
-        color: 0xf4ca5f,
-        roughness: 0.2,
-        metalness: 0.76,
+        map: pieceMaps.gold24k.map,
+        bumpMap: pieceMaps.gold24k.bumpMap,
+        bumpScale: 0.055,
+        roughnessMap: pieceMaps.gold24k.roughnessMap,
+        color: 0xffffff,
+        roughness: 0.24,
+        metalness: 0.84,
+        envMapIntensity: 1.5,
       }),
       blackPiece: new THREE.MeshStandardMaterial({
-        color: 0x261a14,
-        roughness: 0.24,
-        metalness: 0.62,
+        map: pieceMaps.obsidianBronze.map,
+        bumpMap: pieceMaps.obsidianBronze.bumpMap,
+        bumpScale: 0.055,
+        roughnessMap: pieceMaps.obsidianBronze.roughnessMap,
+        color: 0xffffff,
+        roughness: 0.26,
+        metalness: 0.68,
+        envMapIntensity: 1.35,
       }),
       goldAccent: new THREE.MeshStandardMaterial({
-        color: 0xffd56b,
-        roughness: 0.18,
-        metalness: 0.88,
+        map: pieceMaps.gold24k.map,
+        bumpMap: pieceMaps.gold24k.bumpMap,
+        bumpScale: 0.03,
+        color: 0xffe287,
+        roughness: 0.16,
+        metalness: 0.92,
+        envMapIntensity: 1.6,
       }),
     };
 
-    // Board base + ornate Victorian stepped frame
+    // Board base + ornate Renaissance carved plinth & gilded corner rosettes
     const frameGroup = new THREE.Group();
     const outerPlinth = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.48, 9.5), materials.frameMain);
     outerPlinth.position.y = -0.34;
@@ -596,12 +1077,11 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     outerPlinth.castShadow = true;
     frameGroup.add(outerPlinth);
 
-    const steppedBase = new THREE.Mesh(new THREE.BoxGeometry(9.88, 0.2, 9.88), materials.frameAccent);
+    const steppedBase = new THREE.Mesh(new THREE.BoxGeometry(9.92, 0.2, 9.92), materials.frameAccent);
     steppedBase.position.y = -0.56;
     steppedBase.receiveShadow = true;
     frameGroup.add(steppedBase);
 
-    // Gilded inner bevel rails around the 8x8 playing grid
     const railLong = new THREE.BoxGeometry(8.22, 0.14, 0.12);
     const railShort = new THREE.BoxGeometry(0.12, 0.14, 8.22);
     const rN = new THREE.Mesh(railLong, materials.frameAccent);
@@ -614,9 +1094,8 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     rE.position.set(4.06, -0.02, 0);
     frameGroup.add(rN, rS, rW, rE);
 
-    // Victorian burgundy velvet/gold outer border molding
-    const outerRailLong = new THREE.BoxGeometry(9.58, 0.08, 0.14);
-    const outerRailShort = new THREE.BoxGeometry(0.14, 0.08, 9.58);
+    const outerRailLong = new THREE.BoxGeometry(9.58, 0.09, 0.15);
+    const outerRailShort = new THREE.BoxGeometry(0.15, 0.09, 9.58);
     const oN = new THREE.Mesh(outerRailLong, materials.velvetTrim);
     oN.position.set(0, -0.08, -4.72);
     const oS = new THREE.Mesh(outerRailLong, materials.velvetTrim);
@@ -627,21 +1106,24 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     oE.position.set(4.72, -0.08, 0);
     frameGroup.add(oN, oS, oW, oE);
 
-    // 4 Carved Gilded Corner Rosettes
-    const rosetteGeo = new THREE.CylinderGeometry(0.24, 0.28, 0.1, 16);
-    const rosetteGemGeo = new THREE.SphereGeometry(0.11, 14, 14);
+    // Sculpted Renaissance Corner Medallions (stepped ring + carved central pearl)
+    const rosetteGeo = new THREE.CylinderGeometry(0.26, 0.31, 0.1, 24);
+    const rosetteRingGeo = new THREE.TorusGeometry(0.24, 0.032, 12, 24);
+    const rosetteGemGeo = new THREE.SphereGeometry(0.12, 16, 16);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const ros = new THREE.Mesh(rosetteGeo, materials.frameAccent);
         ros.position.set(sx * 4.42, -0.05, sz * 4.42);
+        const rRing = new THREE.Mesh(rosetteRingGeo, materials.goldAccent);
+        rRing.rotation.x = Math.PI / 2;
+        rRing.position.set(sx * 4.42, 0.01, sz * 4.42);
         const gem = new THREE.Mesh(rosetteGemGeo, materials.goldAccent);
-        gem.position.set(sx * 4.42, 0.02, sz * 4.42);
-        frameGroup.add(ros, gem);
+        gem.position.set(sx * 4.42, 0.04, sz * 4.42);
+        frameGroup.add(ros, rRing, gem);
       }
     }
     scene.add(frameGroup);
 
-    // 64 Interactive Board Squares
     const squareMeshes: THREE.Mesh[] = [];
     const sqGeo = new THREE.BoxGeometry(SQ_SIZE, 0.14, SQ_SIZE);
     for (let sq = 0; sq < 64; sq++) {
@@ -667,10 +1149,10 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     const cameraSpherical = {
       yaw: 0,
       pitch: 0.72,
-      dist: 12.8,
+      dist: 12.6,
       targetYaw: 0,
       targetPitch: 0.72,
-      targetDist: 12.8,
+      targetDist: 12.6,
     };
 
     const ctxObj = {
@@ -689,6 +1171,7 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       particles: [] as SparkParticle[],
       materials,
       textures,
+      pieceMaps,
       lights: { ambient, hemi, key, fill, rim },
       cameraSpherical,
       hoveredPieceId: null as string | null,
@@ -696,7 +1179,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     };
     sceneCtxRef.current = ctxObj;
 
-    // Pointer interaction: click to select/move, drag to orbit 3D camera, wheel to zoom
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let pointerDown = false;
@@ -713,7 +1195,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
 
-      // Check pieces first so tall pieces are super easy to click in 3D!
       const pieceHits = raycaster.intersectObjects(piecesGroup.children, true);
       if (pieceHits.length > 0) {
         let obj: THREE.Object3D | null = pieceHits[0].object;
@@ -763,7 +1244,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
         return;
       }
 
-      // Hover feedback on friendly movable pieces
       if (!interactiveRef.current) {
         ctxObj.hoveredPieceId = null;
         renderer.domElement.style.cursor = 'grab';
@@ -810,7 +1290,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     renderer.domElement.addEventListener('pointercancel', handlePointerUp);
     renderer.domElement.addEventListener('wheel', handleWheel, { passive: false });
 
-    // Responsive ResizeObserver so board stays razor-sharp when resized to any dimension
     const resizeObs = new ResizeObserver(() => {
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
@@ -820,12 +1299,10 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     });
     resizeObs.observe(container);
 
-    // Smooth 60fps render loop
     let rafId = 0;
     const animate = (now: number) => {
       rafId = window.requestAnimationFrame(animate);
 
-      // Smooth damped camera orbit
       const lerp = 0.12;
       cameraSpherical.yaw += (cameraSpherical.targetYaw - cameraSpherical.yaw) * lerp;
       cameraSpherical.pitch += (cameraSpherical.targetPitch - cameraSpherical.pitch) * lerp;
@@ -836,9 +1313,8 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       const camX = Math.sin(cameraSpherical.yaw) * rHoriz;
       const camZ = Math.cos(cameraSpherical.yaw) * rHoriz;
       camera.position.set(camX, camY, camZ);
-      camera.lookAt(0, 0.22, 0);
+      camera.lookAt(0, 0.24, 0);
 
-      // Piece glide & selection levitation
       ctxObj.pieceMeshes.forEach((entry, id) => {
         const anim = ctxObj.animations.get(id);
         if (anim) {
@@ -864,7 +1340,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
         }
       });
 
-      // Gentle pulse on highlight rings
       const pulse = 0.94 + Math.sin(now * 0.0055) * 0.06;
       highlightsGroup.children.forEach((child) => {
         if (child.userData?.pulse) {
@@ -872,7 +1347,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
         }
       });
 
-      // Golden capture sparkles
       for (let i = ctxObj.particles.length - 1; i >= 0; i--) {
         const pt = ctxObj.particles[i];
         const age = (now - pt.born) / pt.life;
@@ -903,114 +1377,158 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       renderer.domElement.removeEventListener('pointercancel', handlePointerUp);
       renderer.domElement.removeEventListener('wheel', handleWheel);
 
+      envTex.dispose();
       Object.values(bank.lathe).forEach((g) => g.dispose());
       bank.collarRing.dispose();
+      bank.fineBead.dispose();
+      bank.fluteRib.dispose();
       bank.knightHead.dispose();
+      bank.maneCrest.dispose();
       bank.rookMerlon.dispose();
       bank.queenSpike.dispose();
+      bank.kingCrownArch.dispose();
       bank.kingCrossV.dispose();
       bank.kingCrossH.dispose();
       bank.topOrb.dispose();
       sqGeo.dispose();
       rosetteGeo.dispose();
+      rosetteRingGeo.dispose();
       rosetteGemGeo.dispose();
       Object.values(textures).forEach((t) => t.dispose());
+      Object.values(pieceMaps).forEach((set) => {
+        set.map.dispose();
+        set.bumpMap.dispose();
+        set.roughnessMap.dispose();
+      });
       Object.values(materials).forEach((m) => m.dispose());
       renderer.dispose();
       sceneCtxRef.current = null;
     };
   }, []);
 
-  // 2. Apply theme materials & coordinate engravings dynamically
+  // 2. Apply Renaissance Carved Theme Materials (Dorado Brillante vs Victoriano Clásico)
   useEffect(() => {
     const ctx = sceneCtxRef.current;
     if (!ctx) return;
 
-    const { materials, textures, lights, coordGroup } = ctx;
+    const { materials, textures, pieceMaps, lights, coordGroup } = ctx;
     if (theme === 'gold') {
       materials.lightSq.map = textures.marbleLight;
-      materials.lightSq.color.setHex(0xffffff);
-      materials.lightSq.roughness = 0.22;
+      materials.lightSq.bumpMap = textures.marbleLight;
+      materials.lightSq.bumpScale = 0.012;
+      materials.lightSq.roughness = 0.2;
       materials.lightSq.metalness = 0.1;
 
       materials.darkSq.map = textures.goldDark;
-      materials.darkSq.color.setHex(0xffffff);
-      materials.darkSq.roughness = 0.24;
-      materials.darkSq.metalness = 0.62;
+      materials.darkSq.bumpMap = textures.goldDark;
+      materials.darkSq.bumpScale = 0.022;
+      materials.darkSq.roughness = 0.22;
+      materials.darkSq.metalness = 0.68;
 
-      materials.frameMain.color.setHex(0x522a0f);
-      materials.frameMain.roughness = 0.26;
-      materials.frameMain.metalness = 0.34;
+      materials.frameMain.map = pieceMaps.victorianWalnut.map;
+      materials.frameMain.bumpMap = pieceMaps.victorianWalnut.bumpMap;
+      materials.frameMain.color.setHex(0xd4a472);
+      materials.frameMain.roughness = 0.24;
+      materials.frameMain.metalness = 0.36;
 
-      materials.frameAccent.color.setHex(0xf6c954);
+      materials.frameAccent.color.setHex(0xffda6e);
       materials.frameAccent.roughness = 0.16;
-      materials.frameAccent.metalness = 0.9;
+      materials.frameAccent.metalness = 0.92;
 
-      materials.velvetTrim.color.setHex(0xb87b16);
-      materials.velvetTrim.roughness = 0.32;
-      materials.velvetTrim.metalness = 0.72;
+      materials.velvetTrim.color.setHex(0xc4861c);
+      materials.velvetTrim.roughness = 0.26;
+      materials.velvetTrim.metalness = 0.78;
 
-      materials.whitePiece.color.setHex(0xf7ce63);
-      materials.whitePiece.roughness = 0.18;
-      materials.whitePiece.metalness = 0.82;
+      // White pieces: Hand-carved Renaissance 24k Gold with engraved acanthus & flutes
+      materials.whitePiece.map = pieceMaps.gold24k.map;
+      materials.whitePiece.bumpMap = pieceMaps.gold24k.bumpMap;
+      materials.whitePiece.bumpScale = 0.06;
+      materials.whitePiece.roughnessMap = pieceMaps.gold24k.roughnessMap;
+      materials.whitePiece.color.setHex(0xffffff);
+      materials.whitePiece.roughness = 0.22;
+      materials.whitePiece.metalness = 0.86;
+      materials.whitePiece.envMapIntensity = 1.65;
 
-      materials.blackPiece.color.setHex(0x231915);
-      materials.blackPiece.roughness = 0.22;
-      materials.blackPiece.metalness = 0.68;
+      // Black pieces: Burnished Renaissance Obsidian-Bronze with engraved relief
+      materials.blackPiece.map = pieceMaps.obsidianBronze.map;
+      materials.blackPiece.bumpMap = pieceMaps.obsidianBronze.bumpMap;
+      materials.blackPiece.bumpScale = 0.06;
+      materials.blackPiece.roughnessMap = pieceMaps.obsidianBronze.roughnessMap;
+      materials.blackPiece.color.setHex(0xffffff);
+      materials.blackPiece.roughness = 0.24;
+      materials.blackPiece.metalness = 0.72;
+      materials.blackPiece.envMapIntensity = 1.45;
 
-      materials.goldAccent.color.setHex(0xffe184);
-      materials.goldAccent.roughness = 0.15;
-      materials.goldAccent.metalness = 0.92;
+      materials.goldAccent.color.setHex(0xffe58c);
+      materials.goldAccent.roughness = 0.14;
+      materials.goldAccent.metalness = 0.94;
+      materials.goldAccent.envMapIntensity = 1.75;
 
       lights.key.intensity = 2.45;
       lights.fill.color.setHex(0xffd97d);
-      lights.fill.intensity = 18;
+      lights.fill.intensity = 20;
     } else {
-      // Classic Victorian Mahogany, Royal Ivory & Antique Brass
+      // Classic Victorian Renaissance: Carved Royal Ivory & Aged Florentine Walnut + Antique Brass
       materials.lightSq.map = textures.mapleLight;
-      materials.lightSq.color.setHex(0xffffff);
-      materials.lightSq.roughness = 0.32;
-      materials.lightSq.metalness = 0.04;
+      materials.lightSq.bumpMap = textures.mapleLight;
+      materials.lightSq.bumpScale = 0.015;
+      materials.lightSq.roughness = 0.3;
+      materials.lightSq.metalness = 0.05;
 
       materials.darkSq.map = textures.mahoganyDark;
-      materials.darkSq.color.setHex(0xffffff);
-      materials.darkSq.roughness = 0.3;
-      materials.darkSq.metalness = 0.08;
+      materials.darkSq.bumpMap = textures.mahoganyDark;
+      materials.darkSq.bumpScale = 0.02;
+      materials.darkSq.roughness = 0.28;
+      materials.darkSq.metalness = 0.09;
 
-      materials.frameMain.color.setHex(0x3a180a);
-      materials.frameMain.roughness = 0.32;
+      materials.frameMain.map = pieceMaps.victorianWalnut.map;
+      materials.frameMain.bumpMap = pieceMaps.victorianWalnut.bumpMap;
+      materials.frameMain.color.setHex(0xffffff);
+      materials.frameMain.roughness = 0.3;
       materials.frameMain.metalness = 0.14;
 
-      materials.frameAccent.color.setHex(0xc89843);
-      materials.frameAccent.roughness = 0.28;
-      materials.frameAccent.metalness = 0.76;
+      materials.frameAccent.color.setHex(0xd4a24a);
+      materials.frameAccent.roughness = 0.24;
+      materials.frameAccent.metalness = 0.82;
 
       materials.velvetTrim.color.setHex(0x6e1423);
-      materials.velvetTrim.roughness = 0.84;
-      materials.velvetTrim.metalness = 0.04;
+      materials.velvetTrim.roughness = 0.82;
+      materials.velvetTrim.metalness = 0.05;
 
-      materials.whitePiece.color.setHex(0xf3e5c8);
-      materials.whitePiece.roughness = 0.26;
-      materials.whitePiece.metalness = 0.1;
+      // White pieces: Carved Antique Renaissance Ivory with warm crevice patina
+      materials.whitePiece.map = pieceMaps.antiqueIvory.map;
+      materials.whitePiece.bumpMap = pieceMaps.antiqueIvory.bumpMap;
+      materials.whitePiece.bumpScale = 0.06;
+      materials.whitePiece.roughnessMap = pieceMaps.antiqueIvory.roughnessMap;
+      materials.whitePiece.color.setHex(0xffffff);
+      materials.whitePiece.roughness = 0.32;
+      materials.whitePiece.metalness = 0.14;
+      materials.whitePiece.envMapIntensity = 1.1;
 
-      materials.blackPiece.color.setHex(0x30160b);
-      materials.blackPiece.roughness = 0.24;
-      materials.blackPiece.metalness = 0.18;
+      // Black pieces: Deep Carved Victorian Walnut & Rosewood with hand-rubbed lacquer sheen
+      materials.blackPiece.map = pieceMaps.victorianWalnut.map;
+      materials.blackPiece.bumpMap = pieceMaps.victorianWalnut.bumpMap;
+      materials.blackPiece.bumpScale = 0.065;
+      materials.blackPiece.roughnessMap = pieceMaps.victorianWalnut.roughnessMap;
+      materials.blackPiece.color.setHex(0xffffff);
+      materials.blackPiece.roughness = 0.3;
+      materials.blackPiece.metalness = 0.22;
+      materials.blackPiece.envMapIntensity = 1.15;
 
-      materials.goldAccent.color.setHex(0xd4a44a);
-      materials.goldAccent.roughness = 0.26;
-      materials.goldAccent.metalness = 0.8;
+      materials.goldAccent.color.setHex(0xdcb056);
+      materials.goldAccent.roughness = 0.22;
+      materials.goldAccent.metalness = 0.85;
+      materials.goldAccent.envMapIntensity = 1.4;
 
-      lights.key.intensity = 2.1;
+      lights.key.intensity = 2.2;
       lights.fill.color.setHex(0xffc978);
-      lights.fill.intensity = 15;
+      lights.fill.intensity = 17;
     }
 
     Object.values(materials).forEach((m) => {
       m.needsUpdate = true;
     });
 
-    // Rebuild engraved A-H / 1-8 coordinate decals on the wooden bezel
     while (coordGroup.children.length > 0) {
       const ch = coordGroup.children.pop() as THREE.Mesh;
       ch.geometry.dispose();
@@ -1049,14 +1567,14 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       ctx.cameraSpherical.targetDist = 12.6;
     } else if (cameraPreset === 'baja') {
       ctx.cameraSpherical.targetPitch = 0.44;
-      ctx.cameraSpherical.targetDist = 11.4;
+      ctx.cameraSpherical.targetDist = 11.2;
     } else {
       ctx.cameraSpherical.targetPitch = 1.44;
       ctx.cameraSpherical.targetDist = 13.0;
     }
   }, [cameraPreset, flipped]);
 
-  // 4. Sync 3D chess pieces with game state (smooth gliding + capture gold sparkles!)
+  // 4. Sync 3D chess pieces with game state
   useEffect(() => {
     const ctx = sceneCtxRef.current;
     if (!ctx) return;
@@ -1099,7 +1617,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       }
     }
 
-    // Remove captured pieces & spawn celebratory golden sparkle burst
     pieceMeshes.forEach((entry, id) => {
       if (!activeIds.has(id)) {
         const pos = entry.group.position.clone();
@@ -1109,7 +1626,7 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
 
         if (gameState.lastMove?.captured) {
           const sparkGeo = new THREE.OctahedronGeometry(0.065, 0);
-          for (let i = 0; i < 12; i++) {
+          for (let i = 0; i < 14; i++) {
             const mat = new THREE.MeshBasicMaterial({
               color: i % 2 === 0 ? 0xffe073 : 0xffaa33,
               transparent: true,
@@ -1117,14 +1634,18 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
             });
             const m = new THREE.Mesh(sparkGeo.clone(), mat);
             m.position.set(pos.x, 0.45, pos.z);
-            const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.4;
+            const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
             const speed = 1.4 + Math.random() * 1.4;
             particlesGroup.add(m);
             particles.push({
               mesh: m,
-              vel: new THREE.Vector3(Math.cos(ang) * speed, 2.2 + Math.random() * 1.4, Math.sin(ang) * speed),
+              vel: new THREE.Vector3(
+                Math.cos(ang) * speed,
+                2.2 + Math.random() * 1.4,
+                Math.sin(ang) * speed
+              ),
               born: now,
-              life: 520 + Math.random() * 180,
+              life: 540 + Math.random() * 180,
             });
           }
           sparkGeo.dispose();
@@ -1133,7 +1654,7 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
     });
   }, [gameState]);
 
-  // 5. Render luminous 3D square highlights (selected, legal moves, captures, last move, hint, check!)
+  // 5. Render luminous 3D square highlights
   useEffect(() => {
     const ctx = sceneCtxRef.current;
     if (!ctx) return;
@@ -1175,24 +1696,20 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       highlightsGroup.add(plane);
     };
 
-    // Last move subtle golden highlight
     if (gameState.lastMove) {
       addSquareOverlay(gameState.lastMove.from, { color: 0xf4c44e, opacity: 0.24, size: 0.96, y: 0.008 });
       addSquareOverlay(gameState.lastMove.to, { color: 0xf4c44e, opacity: 0.34, size: 0.96, y: 0.009 });
     }
 
-    // Hint move glowing emerald-gold rings
     if (hintMove) {
       addSquareOverlay(hintMove.from, { tex: textures.ringHint, opacity: 0.95, size: 0.96, y: 0.014, pulse: true });
       addSquareOverlay(hintMove.to, { tex: textures.ringHint, opacity: 1.0, size: 1.0, y: 0.015, pulse: true });
     }
 
-    // Selected square luminous gold ring
     if (selectedSquare !== null) {
       addSquareOverlay(selectedSquare, { tex: textures.ringGold, opacity: 1.0, size: 0.98, y: 0.016, pulse: true });
     }
 
-    // Legal destination markers (deduplicated for promotion squares)
     const seenTargets = new Set<number>();
     for (const m of legalMovesForSelected) {
       if (seenTargets.has(m.to)) continue;
@@ -1200,7 +1717,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       if (m.captured) {
         addSquareOverlay(m.to, { tex: textures.ringCapture, opacity: 0.98, size: 1.0, y: 0.017, pulse: true });
       } else {
-        // Soft floating golden jewel disc on empty legal square
         const [wx, wz] = sqToWorld(m.to);
         const discGeo = new THREE.CylinderGeometry(0.15, 0.17, 0.035, 22);
         const discMat = new THREE.MeshBasicMaterial({
@@ -1214,7 +1730,6 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
       }
     }
 
-    // King in check radiant crimson halo
     if (gameState.inCheck) {
       const kingSq = findKingSquare(gameState.board, gameState.turn);
       if (kingSq >= 0) {
@@ -1226,8 +1741,8 @@ export const VictorianChess3DScene: React.FC<VictorianChess3DSceneProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full min-h-[260px] select-none touch-none overflow-hidden"
-      aria-label="Tablero de ajedrez tridimensional interactivo"
+      className="relative w-full h-full min-h-[260px] select-none touch-none overflow-hidden bg-transparent"
+      aria-label="Tablero de ajedrez tridimensional renacentista interactivo"
     />
   );
 };

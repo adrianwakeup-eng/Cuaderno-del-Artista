@@ -378,24 +378,24 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
               ? { inset: '10px', width: 'calc(100vw - 20px)', height: 'calc(100vh - 20px)' }
               : { left: `${pos.x}px`, top: `${pos.y}px`, width: `${size.w}px`, height: `${size.h}px` }
           }
-          className={`fixed z-[85] flex flex-col rounded-[22px] overflow-hidden select-none shadow-[0_28px_72px_rgba(12,5,2,0.78)] ${
+          className={`fixed z-[85] flex flex-col rounded-[22px] overflow-hidden select-none shadow-[0_28px_72px_rgba(12,5,2,0.58)] backdrop-blur-md ${
             isGold
-              ? 'border-2 border-[#f7cf6a] bg-gradient-to-b from-[#331b0b] via-[#221107] to-[#170b04]'
-              : 'border-2 border-[#c89648] bg-gradient-to-b from-[#2b1409] via-[#1d0d06] to-[#130804]'
+              ? 'border-2 border-[#f7cf6a]/85 bg-[#1e1007]/32'
+              : 'border-2 border-[#c89648]/80 bg-[#1a0d06]/36'
           }`}
         >
-          {/* ORNATE VICTORIAN-GOLD DRAGGABLE HEADER */}
+          {/* ORNATE VICTORIAN-GOLD DRAGGABLE HEADER (Translucent Smoked Glass) */}
           <div
             onPointerDown={handleHeaderPointerDown}
             onPointerMove={handleHeaderPointerMove}
             onPointerUp={handleHeaderPointerUp}
             onPointerCancel={handleHeaderPointerUp}
-            className={`relative flex items-center justify-between gap-2 px-3.5 py-2 border-b shrink-0 ${
+            className={`relative flex items-center justify-between gap-2 px-3.5 py-2 border-b shrink-0 backdrop-blur-md ${
               isFullscreen ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
             } ${
               isGold
-                ? 'bg-gradient-to-r from-[#4b270e] via-[#6b3a12] to-[#4b270e] border-[#f4c75c]/55'
-                : 'bg-gradient-to-r from-[#3a190c] via-[#512311] to-[#3a190c] border-[#c99646]/45'
+                ? 'bg-gradient-to-r from-[#3f200b]/78 via-[#5d3110]/76 to-[#3f200b]/78 border-[#f4c75c]/50'
+                : 'bg-gradient-to-r from-[#32150a]/78 via-[#471f0f]/76 to-[#32150a]/78 border-[#c99646]/45'
             }`}
           >
             {/* Left Title & Emblem */}
@@ -513,7 +513,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
           </div>
 
           {/* INTUITIVE TOOLBAR: BOARD SIZE SLIDER + QUICK GAME & CAMERA BUTTONS */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-black/28 border-b border-[#d4a253]/25 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[#1b0e06]/52 backdrop-blur-sm border-b border-[#d4a253]/28 shrink-0">
             {/* Board Size Controller (Enlarge / Shrink freely at will!) */}
             <div
               title="Ajusta el tamaño del tablero de ajedrez a voluntad"
@@ -628,13 +628,13 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
             </div>
           </div>
 
-          {/* 3D INTERACTIVE BOARD VIEWPORT */}
+          {/* 3D INTERACTIVE BOARD VIEWPORT (Translucent Glass Aura) */}
           <div
             className="relative flex-1 min-h-0 overflow-hidden"
             style={{
               background: isGold
-                ? 'radial-gradient(ellipse 80% 75% at 50% 42%, #4a2a10 0%, #241207 58%, #120803 100%)'
-                : 'radial-gradient(ellipse 80% 75% at 50% 42%, #3f1d0f 0%, #200e07 60%, #100603 100%)',
+                ? 'radial-gradient(ellipse 76% 72% at 50% 46%, rgba(255, 214, 120, 0.14) 0%, rgba(36, 18, 7, 0.18) 62%, rgba(16, 8, 3, 0.28) 100%)'
+                : 'radial-gradient(ellipse 76% 72% at 50% 46%, rgba(224, 174, 98, 0.12) 0%, rgba(32, 14, 7, 0.20) 62%, rgba(14, 6, 3, 0.30) 100%)',
             }}
           >
             <VictorianChess3DScene
@@ -710,7 +710,7 @@ export const VictorianChessModal: React.FC<VictorianChessModalProps> = ({ isOpen
           </div>
 
           {/* ELEGANT BOTTOM STATUS & CAPTURED PIECES BAR */}
-          <div className="relative flex items-center justify-between gap-2 px-3.5 py-1.5 bg-black/40 border-t border-[#d4a253]/30 text-[11px] shrink-0">
+          <div className="relative flex items-center justify-between gap-2 px-3.5 py-1.5 bg-[#1b0e06]/58 backdrop-blur-sm border-t border-[#d4a253]/30 text-[11px] shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <span
                 className={`w-2.5 h-2.5 rounded-full shrink-0 ${
