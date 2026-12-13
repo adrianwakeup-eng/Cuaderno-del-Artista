@@ -842,6 +842,11 @@ export function AudioScoreImporter({
               <strong>Mástil:</strong> Trastes {builtTab.minFret}–{builtTab.maxFret}
               {capo > 0 ? ` (Cejilla ${capo})` : ''}
             </span>
+            {builtTab.detectedChords.length > 0 && (
+              <span className="tarot-audio-badge">
+                <strong>Progresión armónica:</strong> {builtTab.detectedChords.slice(0, 8).join(' → ')}
+              </span>
+            )}
           </div>
 
           <div className="tarot-audio-controls-grid">
