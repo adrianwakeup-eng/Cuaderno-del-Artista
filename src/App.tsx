@@ -11,7 +11,7 @@ import type {
   StackableLayerId,
 } from './components/RightToolPanels';
 import type { NotebookSpreadHandle } from './components/NotebookSpread';
-import { ElectronTitleBar, OfflineIndicator } from './components/WindowsDesktopControls';
+import { ElectronTitleBar } from './components/WindowsDesktopControls';
 import { GlobalConfirmDialog } from './components/GlobalConfirmDialog';
 import { requestConfirm } from './utils/confirmDialog';
 
@@ -207,6 +207,7 @@ export default function App() {
   const [driveInitialTab, setDriveInitialTab] = useState<'backups' | 'images' | 'all'>('backups');
 
   useEffect(() => {
+    if (!driveModalOpen) return;
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
     void import('./utils/googleDrive').then(({ initDriveAuth, getDriveAccessToken }) => {
@@ -225,7 +226,7 @@ export default function App() {
       cancelled = true;
       unsubscribe?.();
     };
-  }, []);
+  }, [driveModalOpen]);
 
   const totalRawCatalogSpreads = Math.ceil(
     (CROCHET_ALPHABET.length + workspace.patterns.length) / 8
@@ -2019,7 +2020,6 @@ export default function App() {
       )}
 
       {bookState !== 'cover' && <BackgroundTurntablePill />}
-      <OfflineIndicator />
       <GlobalConfirmDialog />
     </div>
   );

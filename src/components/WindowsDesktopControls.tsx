@@ -7,11 +7,9 @@ import {
   Monitor,
   Smartphone,
   Sparkles,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { audioEngine } from '../utils/audioEngine';
 
 function buildInstantWindowsExeInstallerScript(appOrigin: string): string {
@@ -490,22 +488,5 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         </div>
       )}
     </>
-  );
-};
-
-/* ---------- 3. Non-Intrusive Offline Status Indicator ---------- */
-export const OfflineIndicator: React.FC = () => {
-  const isOnline = useOnlineStatus();
-
-  if (isOnline) return null;
-
-  return (
-    <div
-      role="status"
-      className="fixed bottom-4 left-4 z-[95] flex items-center gap-2 rounded-lg border border-[#e3b25f]/60 bg-[#2c1609]/95 px-3 py-1.5 text-xs font-medium text-[#ffe8bd] shadow-xl backdrop-blur-sm"
-    >
-      <WifiOff className="w-3.5 h-3.5 text-[#f0b95c]" />
-      <span>Modo sin conexión — Usando datos locales del cuaderno</span>
-    </div>
   );
 };
