@@ -68,6 +68,10 @@ export function playGuitarNote(
   playAcousticGuitarNote(context, frequency, attack, start, options);
 }
 
+const MIN_GUITAR_ZOOM = 0.8;
+const MAX_GUITAR_ZOOM = 8.0;
+const FINE_ZOOM_STEP = 0.1;
+
 export function TarotGuitar({ onClose }: { onClose: () => void }) {
   const [scoreOpen, setScoreOpen] = useState(false);
   const [tonePreset, setTonePreset] = useState<GuitarTonePreset>('arpa-eco');
@@ -89,7 +93,24 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
   const [zoom, setZoom] = useState(1);
   const [guitarLocked, setGuitarLocked] = useState(false);
   const [position, setPosition] = useState({ x: 0, y: 0 });
+  const [isDraggingStage, setIsDraggingStage] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; startX: number; startY: number } | null>(null);
+  const stagePointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startZoom: number;
+    startPosX: number;
+    startPosY: number;
+    startMidX: number;
+    startMidY: number;
+  } | null>(null);
+  const zoomRef = useRef(zoom);
+  const posRef = useRef(position);
+  const lockedRef = useRef(guitarLocked);
+  zoomRef.current = zoom;
+  posRef.current = position;
+  lockedRef.current = guitarLocked;
   const grain = useId();
   const stageRef = useRef<HTMLDivElement>(null);
   const [flashes, setFlashes] = useState<{ note: number; frequency: number; x: number; y: number; id: number }[]>([]);
@@ -110,38 +131,75 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  function adjustZoom(factor: number, from?: { x: number; y: number }, to = from) {
+  function clampZoom(value: number) {
+    return Math.max(MIN_GUITAR_ZOOM, Math.min(MAX_GUITAR_ZOOM, Number(value.toFixed(2))));
+  }
+
+  function applyZoomTo(targetZoom: number, from?: { x: number; y: number }, to = from) {
     const bounds = stageRef.current?.getBoundingClientRect();
-    if (!bounds) return;
+    const currentZoom = zoomRef.current;
+    const currentPos = posRef.current;
+    const nextZoom = clampZoom(targetZoom);
+    if (!bounds) {
+      zoomRef.current = nextZoom;
+      setZoom(nextZoom);
+      return;
+    }
     const center = { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
     const anchor = from ?? center;
     const target = to ?? center;
-    const nextZoom = Math.max(1, Math.min(5, zoom * factor));
-    const ratio = nextZoom / zoom;
+    const ratio = nextZoom / currentZoom;
     moveInstrument(
-      target.x - center.x + (position.x - anchor.x + center.x) * ratio,
-      target.y - center.y + (position.y - anchor.y + center.y) * ratio,
+      target.x - center.x + (currentPos.x - anchor.x + center.x) * ratio,
+      target.y - center.y + (currentPos.y - anchor.y + center.y) * ratio,
       nextZoom,
     );
+    zoomRef.current = nextZoom;
     setZoom(nextZoom);
   }
 
+  function stepZoom(delta: number, from?: { x: number; y: number }) {
+    applyZoomTo(zoomRef.current + delta, from);
+  }
+
   function resetView() {
+    zoomRef.current = 1;
+    posRef.current = { x: 0, y: 0 };
     setZoom(1);
     setPosition({ x: 0, y: 0 });
   }
 
-  function moveInstrument(x: number, y: number, scale = zoom) {
+  function moveInstrument(x: number, y: number, scale = zoomRef.current) {
     const stage = stageRef.current;
     const instrument = board.current;
     if (!stage || !instrument) return;
-    const limitX = Math.max(0, (stage.clientWidth + instrument.clientWidth * scale) / 2 - 60);
-    const limitY = Math.max(0, (stage.clientHeight + instrument.clientHeight * scale) / 2 - 60);
-    setPosition({
+    const limitX = Math.max(0, (stage.clientWidth + instrument.clientWidth * scale) / 2 - 48);
+    const limitY = Math.max(0, (stage.clientHeight + instrument.clientHeight * scale) / 2 - 48);
+    const nextPos = {
       x: Math.max(-limitX, Math.min(limitX, x)),
       y: Math.max(-limitY, Math.min(limitY, y)),
-    });
+    };
+    posRef.current = nextPos;
+    setPosition(nextPos);
   }
+
+  // Smooth, delicate mouse-wheel / trackpad zoom centered on pointer (disabled while locked)
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (lockedRef.current) return;
+      event.preventDefault();
+      const step = event.ctrlKey || event.metaKey ? 0.06 : 0.08;
+      const delta = event.deltaY > 0 ? -step : step;
+      applyZoomTo(zoomRef.current + delta * Math.max(1, zoomRef.current * 0.45), {
+        x: event.clientX,
+        y: event.clientY,
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   function heldFret(index: number) {
     let fret = 0;
@@ -222,10 +280,13 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
     playGuitarNote(context, frequency, attack, context.currentTime, getPlayOptions());
   }
 
+  // Pixel-exact SVG coordinate mapping using getBoundingClientRect() (immune to Chromium/Windows
+  // getScreenCTM() drift under CSS transform scale/translate and Windows display DPI scaling!).
   function strumPoint(clientX: number, clientY: number, time: number) {
-    const transform = board.current?.getScreenCTM();
-    if (!transform) return;
-    const { x, y } = new DOMPoint(clientX, clientY).matrixTransform(transform.inverse());
+    const rect = board.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+    const x = ((clientX - rect.left) / rect.width) * 1000;
+    const y = ((clientY - rect.top) / rect.height) * 360;
     let string = 0;
     while (string < notes.length - 1 &&
       y > (stringPosition(string, x) + stringPosition(string + 1, x)) / 2) string++;
@@ -234,40 +295,132 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <section className="tarot-full-guitar" aria-label="Guitarra verde"
+    <section
+      className="tarot-full-guitar"
+      data-locked={guitarLocked}
+      aria-label="Guitarra verde"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
+          if (guitarLocked) {
+            setGuitarLocked(false);
+            return;
+          }
           onClose();
         }
-      }}>
-      <div className="tarot-guitar-controls" role="group" aria-label="Afinador y metrónomo">
-        <GuitarTuner hz={hz} onChange={setHz} lastPluck={lastPluck} openStrings={activeMidi} onString={(index) => pluck(index, .35, 0)} />
-        <GuitarMetronome tempo={tempo} onTempoChange={setTempo} />
-      </div>
-      <CircleOfFifths onChord={playChord} playStyle={chordStyle} onChangePlayStyle={setChordStyle} />
+      }}
+    >
+      {guitarLocked && (
+        <button
+          type="button"
+          className="tarot-guitar-unlock-fab"
+          aria-label="Desbloquear guitarra y mostrar controles"
+          title="Desbloquear guitarra y mostrar controles (Esc)"
+          onClick={() => {
+            drag.current = null;
+            setIsDraggingStage(false);
+            setGuitarLocked(false);
+          }}
+        >
+          <Lock size={15} aria-hidden="true" />
+          <span>Desbloquear</span>
+        </button>
+      )}
+      {!guitarLocked && (
+        <div className="tarot-guitar-controls" role="group" aria-label="Afinador y metrónomo">
+          <GuitarTuner hz={hz} onChange={setHz} lastPluck={lastPluck} openStrings={activeMidi} onString={(index) => pluck(index, .35, 0)} />
+          <GuitarMetronome tempo={tempo} onTempoChange={setTempo} />
+        </div>
+      )}
+      {!guitarLocked && (
+        <CircleOfFifths onChord={playChord} playStyle={chordStyle} onChangePlayStyle={setChordStyle} />
+      )}
       <div ref={stageRef} className="tarot-full-guitar-stage" hidden={touchRange !== null}
-        data-dragging={drag.current !== null} data-locked={guitarLocked}
+        data-dragging={isDraggingStage} data-locked={guitarLocked}
         onPointerDown={(event) => {
-          if (guitarLocked || event.button !== 0 || drag.current ||
-            (event.target instanceof Element && event.target.closest('button, [role="button"], .tarot-full-guitar-strings'))) return;
-          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: position.x, startY: position.y };
-          event.currentTarget.setPointerCapture(event.pointerId);
+          if (guitarLocked) return;
+          if (event.pointerType === 'mouse' && event.button !== 0) return;
+          if (event.target instanceof Element && event.target.closest('button, [role="button"], .tarot-full-guitar-strings')) return;
+
+          stagePointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // ignore
+          }
+
+          // Two-finger delicate pinch-to-zoom on stage background (never steals string touches!)
+          if (stagePointers.current.size === 2) {
+            const pts = Array.from(stagePointers.current.values());
+            const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+            drag.current = null;
+            pinchRef.current = {
+              active: true,
+              startDist: Math.max(12, dist),
+              startZoom: zoomRef.current,
+              startPosX: posRef.current.x,
+              startPosY: posRef.current.y,
+              startMidX: (pts[0].x + pts[1].x) / 2,
+              startMidY: (pts[0].y + pts[1].y) / 2,
+            };
+            setIsDraggingStage(true);
+            return;
+          }
+
+          if (drag.current) return;
+          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: posRef.current.x, startY: posRef.current.y };
+          setIsDraggingStage(true);
         }}
         onPointerMove={(event) => {
+          if (stagePointers.current.has(event.pointerId)) {
+            stagePointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          }
+
+          if (pinchRef.current?.active && stagePointers.current.size >= 2) {
+            const pts = Array.from(stagePointers.current.values());
+            const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+            const midX = (pts[0].x + pts[1].x) / 2;
+            const midY = (pts[0].y + pts[1].y) / 2;
+            const ratio = dist / pinchRef.current.startDist;
+            const nextZoom = clampZoom(pinchRef.current.startZoom * ratio);
+            const bounds = stageRef.current?.getBoundingClientRect();
+            if (bounds) {
+              const centerX = bounds.left + bounds.width / 2;
+              const centerY = bounds.top + bounds.height / 2;
+              const zoomScale = nextZoom / pinchRef.current.startZoom;
+              moveInstrument(
+                midX - centerX + (pinchRef.current.startPosX - pinchRef.current.startMidX + centerX) * zoomScale,
+                midY - centerY + (pinchRef.current.startPosY - pinchRef.current.startMidY + centerY) * zoomScale,
+                nextZoom,
+              );
+            }
+            zoomRef.current = nextZoom;
+            setZoom(nextZoom);
+            return;
+          }
+
           const contact = drag.current;
           if (!contact || contact.id !== event.pointerId) return;
           moveInstrument(contact.startX + event.clientX - contact.x, contact.startY + event.clientY - contact.y);
         }}
         onPointerUp={(event) => {
+          stagePointers.current.delete(event.pointerId);
+          if (stagePointers.current.size < 2) pinchRef.current = null;
           if (drag.current?.id === event.pointerId) drag.current = null;
+          if (stagePointers.current.size === 0 && !drag.current) setIsDraggingStage(false);
         }}
         onPointerCancel={(event) => {
+          stagePointers.current.delete(event.pointerId);
+          if (stagePointers.current.size < 2) pinchRef.current = null;
           if (drag.current?.id === event.pointerId) drag.current = null;
+          if (stagePointers.current.size === 0 && !drag.current) setIsDraggingStage(false);
         }}
         onLostPointerCapture={(event) => {
+          stagePointers.current.delete(event.pointerId);
+          if (stagePointers.current.size < 2) pinchRef.current = null;
           if (drag.current?.id === event.pointerId) drag.current = null;
+          if (stagePointers.current.size === 0 && !drag.current) setIsDraggingStage(false);
         }}>
           <div className="tarot-full-guitar-board" style={{ transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})` }}>
             <svg ref={board} viewBox="0 0 1000 360" preserveAspectRatio="none"
@@ -353,15 +506,28 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
                 ))}
               </g>
             </svg>
+            {/* Generous multi-touch string & fretboard hit zone (covers bridge, soundhole, all 19 frets & nut cleanly for fingers) */}
             <div className="tarot-full-guitar-strings" role="group"
-              style={{ clipPath: `polygon(${bridgeX / 10}% ${(bridgeY(0) - 8) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(0) - 8) / 3.6}%, ${nutX / 10}% ${(nutY(0) - 4) / 3.6}%, ${nutX / 10}% ${(nutY(5) + 4) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(5) + 8) / 3.6}%, ${bridgeX / 10}% ${(bridgeY(5) + 8) / 3.6}%)` }} aria-label="Cuerdas de guitarra"
+              style={{
+                clipPath: `polygon(${(bridgeX - 24) / 10}% ${(bridgeY(0) - 28) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(0) - 26) / 3.6}%, ${(nutX + 26) / 10}% ${(nutY(0) - 22) / 3.6}%, ${(nutX + 26) / 10}% ${(nutY(5) + 22) / 3.6}%, ${neckJoinX / 10}% ${(bridgeY(5) + 26) / 3.6}%, ${(bridgeX - 24) / 10}% ${(bridgeY(5) + 28) / 3.6}%)`,
+              }}
+              aria-label="Cuerdas de guitarra"
               onPointerDown={(event) => {
-                if (event.button !== 0) return;
+                if (event.pointerType === 'mouse' && event.button !== 0) return;
+                event.stopPropagation();
                 const point = strumPoint(event.clientX, event.clientY, event.timeStamp);
                 if (!point) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
+                try {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                } catch {
+                  // Allow multi-touch even if capture fails on a secondary touch point
+                }
                 pointers.current.set(event.pointerId, { contact: point, fretting: point.fret > 0 });
-                pluck(point.string, event.pointerType === 'pen' ? event.pressure : .22, undefined, point.x);
+                const attack =
+                  event.pointerType === 'pen' && event.pressure > 0
+                    ? Math.max(0.24, Math.min(1, event.pressure))
+                    : 0.34;
+                pluck(point.string, attack, undefined, point.x);
               }}
               onPointerMove={(event) => {
                 const finger = pointers.current.get(event.pointerId);
@@ -371,9 +537,11 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
                 if (!next) return;
                 finger.contact = next;
                 const speed = Math.hypot(next.x - previous.x, next.y - previous.y) / Math.max(1, next.time - previous.time);
-                const attack = Math.min(1, .16 + speed / 2);
+                const attack = Math.max(0.22, Math.min(1, .20 + speed / 2));
                 if (finger.fretting) {
-                  if (next.string !== previous.string || next.fret !== previous.fret) pluck(next.string, attack, undefined, next.x);
+                  if (next.string !== previous.string || next.fret !== previous.fret) {
+                    pluck(next.string, attack, undefined, next.x);
+                  }
                   return;
                 }
                 if (previous.string === next.string) return;
@@ -382,7 +550,16 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
                   pluck(index, attack, undefined, next.x);
                 }
               }}
-              onPointerUp={(event) => pointers.current.delete(event.pointerId)}
+              onPointerUp={(event) => {
+                pointers.current.delete(event.pointerId);
+                try {
+                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                    event.currentTarget.releasePointerCapture(event.pointerId);
+                  }
+                } catch {
+                  // ignore
+                }
+              }}
               onPointerCancel={(event) => pointers.current.delete(event.pointerId)}
               onLostPointerCapture={(event) => pointers.current.delete(event.pointerId)}>
               {activeStringLabels.map((note, index) => (
@@ -434,6 +611,7 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       )}
+      {!guitarLocked && (
       <div className="tarot-full-guitar-actions">
         <button
           type="button"
@@ -498,25 +676,64 @@ export function TarotGuitar({ onClose }: { onClose: () => void }) {
           {touchRange === null ? 'Trastes táctiles' : 'Volver a la guitarra'}
         </button>
         {touchRange === null && <>
-        <button type="button" aria-label="Alejar guitarra" onClick={() => adjustZoom(1 / 1.35)}>−</button>
-        <button type="button" aria-label="Centrar guitarra y restablecer zoom" onClick={resetView}>{Math.round(zoom * 100)}%</button>
-        <button type="button" aria-label="Acercar guitarra" onClick={() => adjustZoom(1.35)}>+</button>
+        <div className="tarot-guitar-zoom-group" role="group" aria-label="Zoom preciso de la guitarra (80% a 800%)">
+          <button
+            type="button"
+            aria-label="Alejar guitarra (-10%)"
+            title="Alejar guitarra (-10%)"
+            onClick={() => stepZoom(-FINE_ZOOM_STEP)}
+          >
+            −
+          </button>
+          <input
+            type="range"
+            min={Math.round(MIN_GUITAR_ZOOM * 100)}
+            max={Math.round(MAX_GUITAR_ZOOM * 100)}
+            step={5}
+            value={Math.round(zoom * 100)}
+            aria-label="Porcentaje de zoom de la guitarra"
+            title="Desliza para un zoom fino de 80% a 800%"
+            onChange={(event) => applyZoomTo(Number(event.target.value) / 100)}
+          />
+          <button
+            type="button"
+            aria-label="Acercar guitarra (+10%)"
+            title="Acercar guitarra (+10%)"
+            onClick={() => stepZoom(FINE_ZOOM_STEP)}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="tarot-guitar-zoom-pct"
+            aria-label="Centrar guitarra y restablecer zoom al 100%"
+            title="Restablecer zoom al 100% y centrar"
+            onClick={resetView}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+        </div>
         <button type="button" className="tarot-guitar-lock"
           aria-pressed={guitarLocked}
-          aria-label={guitarLocked ? 'Desbloquear guitarra para moverla' : 'Bloquear guitarra para evitar que se mueva'}
-          title={guitarLocked ? 'Desbloquear guitarra' : 'Bloquear guitarra'}
+          aria-label="Bloquear pantalla y mostrar solo la guitarra"
+          title="Bloquear posición y dejar únicamente la guitarra en pantalla"
           onClick={() => {
             drag.current = null;
-            setGuitarLocked((locked) => !locked);
+            setIsDraggingStage(false);
+            setTouchRange(null);
+            setGuitarLocked(true);
           }}>
-          {guitarLocked ? <Lock size={16} aria-hidden="true" /> : <Unlock size={16} aria-hidden="true" />}
-          <span>{guitarLocked ? 'Bloqueada' : 'Bloquear'}</span>
+          <Unlock size={16} aria-hidden="true" />
+          <span>Bloquear</span>
         </button>
         </>}
         <button ref={close} type="button" onClick={onClose}>Volver a la lectura</button>
       </div>
-      <button type="button" className="tarot-guitar-add-score" aria-label="Abrir lector de partituras" title="Abrir lector de partituras"
-        onClick={() => setScoreOpen(true)}>+</button>
+      )}
+      {!guitarLocked && (
+        <button type="button" className="tarot-guitar-add-score" aria-label="Abrir lector de partituras" title="Abrir lector de partituras"
+          onClick={() => setScoreOpen(true)}>+</button>
+      )}
       {scoreOpen && (
         <GuitarScore
           hz={hz}

@@ -750,9 +750,39 @@
   inset: 0;
   z-index: 25;
   overflow: hidden;
+  touch-action: none;
   background: linear-gradient(transparent, #43250588), url('./fondo-arbol-tejido.webp') center / cover #a6742f;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
+}
+.tarot-full-guitar[data-locked='true'] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.tarot-guitar-unlock-fab {
+  position: fixed;
+  top: max(.6rem, env(safe-area-inset-top));
+  right: max(.6rem, env(safe-area-inset-right));
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  min-height: 38px;
+  padding: .35rem .8rem;
+  border: 1px solid rgba(226, 187, 114, .72);
+  border-radius: 999px;
+  background: rgba(24, 43, 32, .84);
+  color: #ffefc8;
+  font-size: .82rem;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .38);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+.tarot-guitar-unlock-fab:hover {
+  background: rgba(34, 62, 46, .94);
+  transform: scale(1.03);
 }
 
 .tarot-full-guitar-stage {
@@ -760,6 +790,8 @@
   place-items: center;
   container-type: size;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .tarot-full-guitar-stage[data-locked='false'] { cursor: grab; }
 .tarot-full-guitar-stage[data-locked='false'][data-dragging='true'] { cursor: grabbing; }
@@ -769,17 +801,23 @@
   width: min(calc(100% - 1.25rem), 1400px, calc((100cqh - 1.25rem) * 1000 / 360));
   aspect-ratio: 1000 / 360;
   transform-origin: center;
-  transition: transform 820ms cubic-bezier(.35, 0, .2, 1);
+  touch-action: none;
+  transition: transform 130ms cubic-bezier(.22, 1, .36, 1);
+}
+.tarot-full-guitar-stage[data-dragging='true'] .tarot-full-guitar-board {
+  transition: none;
 }
 .tarot-full-guitar-board.is-at-tuners { width: min(90vw, 420px); height: 100%; min-height: 0; }
-.tarot-full-guitar-board svg { display: block; width: 100%; height: 100%; font: 700 13px system-ui, sans-serif; }
+.tarot-full-guitar-board svg { display: block; width: 100%; height: 100%; font: 700 13px system-ui, sans-serif; touch-action: none; }
 .tarot-full-guitar-strings {
   position: absolute;
   inset: 0;
-  clip-path: polygon(20% 34%, 89% 41%, 100% 41%, 100% 59%, 89% 59%, 20% 64%);
+  z-index: 4;
   touch-action: none;
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .tarot-full-guitar-strings button {
   position: absolute;
@@ -824,6 +862,39 @@
   align-items: center;
   justify-content: center;
   gap: .35rem;
+}
+.tarot-guitar-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: .28rem;
+  min-height: 44px;
+  padding: .2rem .45rem;
+  border: 1px solid #cfaa67;
+  border-radius: 999px;
+  background: #182b20;
+  color: #ffebbd;
+}
+.tarot-guitar-zoom-group button {
+  min-height: 32px;
+  min-width: 30px;
+  padding: .2rem .45rem;
+  border: 1px solid rgba(207, 170, 103, .5);
+  background: rgba(255, 235, 189, .08);
+  font-weight: 700;
+  line-height: 1;
+}
+.tarot-guitar-zoom-group button:hover {
+  background: rgba(255, 235, 189, .18);
+}
+.tarot-guitar-zoom-group input[type="range"] {
+  width: 6.2rem;
+  accent-color: #f3c86c;
+  cursor: pointer;
+}
+.tarot-guitar-zoom-group .tarot-guitar-zoom-pct {
+  min-width: 3.35rem;
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
 }
 .tarot-guitar-echo {
   display: inline-flex;
