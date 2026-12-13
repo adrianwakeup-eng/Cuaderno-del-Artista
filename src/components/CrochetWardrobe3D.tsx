@@ -701,18 +701,6 @@ export const CrochetWardrobe3D: React.FC<CrochetWardrobe3DProps> = ({
                       className="relative z-10 w-full h-full object-fill"
                     />
 
-                    {/* Subtle Gold Season Crest Pill on Hover */}
-                    <motion.span
-                      aria-hidden="true"
-                      animate={{
-                        opacity: hoveredDoor === 'primavera' && phase === 'closed' ? 1 : 0.78,
-                      }}
-                      transition={{ duration: 0.22 }}
-                      className="pointer-events-none absolute z-20 bottom-[3.2%] left-[47%] -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#241104]/85 border border-[#f2ca74]/75 font-display text-[9px] sm:text-[10px] tracking-[0.14em] uppercase text-[#fff1cb] shadow-md whitespace-nowrap"
-                    >
-                      I · Primavera
-                    </motion.span>
-
                     {/* Natural directional shading as door turns outward */}
                     <motion.div
                       aria-hidden="true"
@@ -800,18 +788,6 @@ export const CrochetWardrobe3D: React.FC<CrochetWardrobe3DProps> = ({
                       draggable={false}
                       className="relative z-10 w-full h-full object-fill"
                     />
-
-                    {/* Subtle Gold Season Crest Pill on Hover */}
-                    <motion.span
-                      aria-hidden="true"
-                      animate={{
-                        opacity: hoveredDoor === 'verano' && phase === 'closed' ? 1 : 0.78,
-                      }}
-                      transition={{ duration: 0.22 }}
-                      className="pointer-events-none absolute z-20 bottom-[3.2%] left-[52%] -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#241104]/85 border border-[#f2ca74]/75 font-display text-[9px] sm:text-[10px] tracking-[0.14em] uppercase text-[#fff1cb] shadow-md whitespace-nowrap"
-                    >
-                      II · Verano
-                    </motion.span>
 
                     {/* Natural directional shading as door turns outward */}
                     <motion.div
