@@ -114,138 +114,145 @@ export const CatalogDesignCard: React.FC<CatalogDesignCardProps> = React.memo(
           </div>
         )}
 
-        {/* Active worn checkmark */}
+        {/* Active worn badge (crystal clear!) */}
         {isWorn && (
           <span
             aria-label="Diseño puesto en el modelo"
-            className="absolute top-1.5 right-1.5 z-20 w-6 h-6 rounded-full bg-gradient-to-b from-[#ffe06b] to-[#df9112] border-2 border-[#fff8de] text-[#452106] shadow flex items-center justify-center"
+            className="absolute top-1.5 left-1.5 z-20 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-gradient-to-b from-[#ffe06b] to-[#df9112] border border-[#fff8de] text-[#452106] text-[9px] font-extrabold shadow"
           >
-            <Check className="w-3.5 h-3.5" strokeWidth={3} />
+            <Check className="w-2.5 h-2.5" strokeWidth={3} />
+            <span>Puesta</span>
           </span>
         )}
 
-        {/* Favorite indicator / button */}
-        <button
-          type="button"
-          title={garment.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite();
-          }}
-          className={`absolute ${
-            isWorn ? 'top-8 right-1.5' : 'top-1.5 right-1.5'
-          } z-20 w-6 h-6 rounded-full flex items-center justify-center shadow cursor-pointer transition-all ${
-            garment.favorite
-              ? 'bg-[#b32645] text-white border border-[#ffd0da] opacity-100'
-              : 'bg-[#fff7ea]/90 text-[#8a4c2a] border border-[#d6ab77] opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-white'
-          }`}
-        >
-          <Heart className={`w-3 h-3 ${garment.favorite ? 'fill-current' : ''}`} />
-        </button>
-
-        {/* Quiet model-photo count indicator */}
-        {modelViewCount > 0 && (
+        {/* Quiet multi-view indicator ONLY when garment has 2+ angles */}
+        {!isWorn && modelViewCount > 1 && (
           <span
-            title={`${modelViewCount} ${modelViewCount === 1 ? 'vista' : 'vistas'} del modelo asociadas`}
-            className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#2e6b48]/90 text-[#effdf4] text-[8.5px] font-bold shadow group-hover:opacity-0 transition-opacity"
+            title={`${modelViewCount} vistas fotográficas del modelo`}
+            className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#2e6b48]/90 text-[#effdf4] text-[8.5px] font-bold shadow"
           >
             <Camera className="w-2.5 h-2.5" />
             <span className="font-mono-tab">{modelViewCount}v</span>
           </span>
         )}
 
-        {/* Hover Action Toolbar: Inspect, Edit, Duplicate, Pin, Delete */}
-        <div className="absolute top-1.5 left-1.5 z-20 flex flex-wrap items-center gap-1 max-w-[78%] opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-          <button
-            type="button"
-            title="Ver detalles y ficha técnica"
-            onClick={(e) => {
-              e.stopPropagation();
-              onInspect();
-            }}
-            className="w-6 h-6 rounded-full bg-[#3f5e36]/95 hover:bg-[#4e7543] border border-[#ccebd0] text-white flex items-center justify-center shadow cursor-pointer"
-          >
-            <Eye className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            title="Editar diseño y fotos"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEdit();
-            }}
-            className="w-6 h-6 rounded-full bg-[#5f3419]/95 hover:bg-[#824722] border border-[#f5d59c] text-[#fff4db] flex items-center justify-center shadow cursor-pointer"
-          >
-            <Pencil className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            title="Duplicar diseño"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDuplicate();
-            }}
-            className="w-6 h-6 rounded-full bg-[#5f3419]/95 hover:bg-[#824722] border border-[#f5d59c] text-[#fff4db] flex items-center justify-center shadow cursor-pointer"
-          >
-            <Copy className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            title="Llevar al cuaderno"
-            onClick={(e) => {
-              e.stopPropagation();
-              onPin();
-            }}
-            className="w-6 h-6 rounded-full bg-[#5f3419]/95 hover:bg-[#824722] border border-[#f5d59c] text-[#fff4db] flex items-center justify-center shadow cursor-pointer"
-          >
-            <Pin className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            title="Mover a la papelera"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete();
-            }}
-            className="w-6 h-6 rounded-full bg-[#8f2032]/95 hover:bg-[#b5273e] border border-[#ffc8d0] text-white flex items-center justify-center shadow cursor-pointer"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
-        </div>
+        {/* Favorite indicator / button */}
+        <button
+          type="button"
+          title={garment.favorite ? 'Quitar de favoritos' : 'Guardar en favoritos'}
+          aria-label={garment.favorite ? 'Quitar de favoritos' : 'Guardar en favoritos'}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFavorite();
+          }}
+          className={`absolute top-1.5 right-1.5 z-20 w-6 h-6 rounded-full flex items-center justify-center shadow cursor-pointer transition-all ${
+            garment.favorite
+              ? 'bg-[#b32645] text-white border border-[#ffd0da] opacity-100 scale-100'
+              : 'bg-[#fff7ea]/92 text-[#8a4c2a] border border-[#d6ab77] opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-white hover:scale-110'
+          }`}
+        >
+          <Heart className={`w-3 h-3 ${garment.favorite ? 'fill-current' : ''}`} />
+        </button>
 
-        {/* Accessible Reorder Arrows (appear cleanly on hover right above title bar) */}
-        {(canMoveLeft || canMoveRight) && (
-          <div className="absolute bottom-[42px] inset-x-1.5 z-20 flex items-center justify-between opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity pointer-events-none">
+        {/* Clean Floating Hover Action Bar (anchored above footer — never blocks garment details) */}
+        <div className="absolute bottom-[40px] inset-x-1 z-20 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-all duration-150 translate-y-1 group-hover:translate-y-0">
+          <div className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#3f200e]/90 border border-[#e7be82]/75 shadow-lg backdrop-blur-xs">
             <button
               type="button"
-              disabled={!canMoveLeft}
-              title="Mover antes"
+              title="Ver ficha y detalles"
+              aria-label="Ver detalles"
               onClick={(e) => {
                 e.stopPropagation();
-                onMove(-1);
+                onInspect();
               }}
-              className={`pointer-events-auto w-5 h-5 rounded-full bg-[#fff8eb]/92 border border-[#c8965d] text-[#5a2f16] flex items-center justify-center shadow cursor-pointer ${
-                !canMoveLeft ? 'opacity-30 cursor-default' : 'hover:bg-white'
-              }`}
+              className="w-5 h-5 rounded-full hover:bg-white/20 text-[#fff3d6] flex items-center justify-center cursor-pointer transition-colors"
             >
-              <ChevronLeft className="w-3 h-3" />
+              <Eye className="w-3 h-3" />
             </button>
             <button
               type="button"
-              disabled={!canMoveRight}
-              title="Mover después"
+              title="Enviar al Cuaderno"
+              aria-label="Enviar al Cuaderno"
               onClick={(e) => {
                 e.stopPropagation();
-                onMove(1);
+                onPin();
               }}
-              className={`pointer-events-auto w-5 h-5 rounded-full bg-[#fff8eb]/92 border border-[#c8965d] text-[#5a2f16] flex items-center justify-center shadow cursor-pointer ${
-                !canMoveRight ? 'opacity-30 cursor-default' : 'hover:bg-white'
-              }`}
+              className="w-5 h-5 rounded-full hover:bg-white/20 text-[#ffe17d] flex items-center justify-center cursor-pointer transition-colors"
             >
-              <ChevronRight className="w-3 h-3" />
+              <Pin className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              title="Editar prenda y fotos"
+              aria-label="Editar prenda"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit();
+              }}
+              className="w-5 h-5 rounded-full hover:bg-white/20 text-[#fff3d6] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <Pencil className="w-2.5 h-2.5" />
+            </button>
+            <button
+              type="button"
+              title="Duplicar diseño"
+              aria-label="Duplicar diseño"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDuplicate();
+              }}
+              className="w-5 h-5 rounded-full hover:bg-white/20 text-[#fff3d6] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <Copy className="w-2.5 h-2.5" />
+            </button>
+            {(canMoveLeft || canMoveRight) && (
+              <>
+                <button
+                  type="button"
+                  disabled={!canMoveLeft}
+                  title="Mover antes"
+                  aria-label="Mover antes"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMove(-1);
+                  }}
+                  className={`w-4 h-5 rounded-full hover:bg-white/20 text-[#f5d7a3] flex items-center justify-center cursor-pointer transition-colors ${
+                    !canMoveLeft ? 'opacity-25 cursor-default' : ''
+                  }`}
+                >
+                  <ChevronLeft className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!canMoveRight}
+                  title="Mover después"
+                  aria-label="Mover después"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMove(1);
+                  }}
+                  className={`w-4 h-5 rounded-full hover:bg-white/20 text-[#f5d7a3] flex items-center justify-center cursor-pointer transition-colors ${
+                    !canMoveRight ? 'opacity-25 cursor-default' : ''
+                  }`}
+                >
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              title="Mover a la papelera"
+              aria-label="Eliminar prenda"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+              className="w-5 h-5 rounded-full hover:bg-[#b5273e] text-[#ffccd4] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <Trash2 className="w-2.5 h-2.5" />
             </button>
           </div>
-        )}
+        </div>
 
         {/* Quiet Metadata Footer */}
         <div className="absolute inset-x-0 bottom-0 px-2 py-1.5 bg-[#f7e5cb]/95 border-t border-[#e0be93]">

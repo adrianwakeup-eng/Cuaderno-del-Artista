@@ -1554,22 +1554,36 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
             <div className="flex flex-col gap-1 p-1 rounded-2xl bg-[#fff7ea]/92 border border-[#cfa064]/85 shadow-md backdrop-blur-xs">
               {(
                 [
-                  { id: 'full', label: 'Todo' },
-                  { id: 'head', label: 'Rostro' },
-                  { id: 'torso', label: 'Torso' },
-                  { id: 'feet', label: 'Pies' },
+                  { id: 'full', label: 'Todo', tip: 'Ver cuerpo completo (100%)' },
+                  { id: 'head', label: 'Rostro', tip: 'Acercar a rostro y cuello' },
+                  { id: 'torso', label: 'Torso', tip: 'Acercar al tejido del torso' },
+                  { id: 'feet', label: 'Pies', tip: 'Acercar a pantalones, calzado y alfombra' },
                 ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => focusBodyZone(item.id)}
-                  title={`Enfocar: ${item.label}`}
-                  className="px-2 py-0.5 rounded-full text-[9.5px] font-bold text-[#52280f] hover:bg-[#f2d6a6] transition-colors cursor-pointer text-center"
-                >
-                  {item.label}
-                </button>
-              ))}
+              ).map((item) => {
+                const isZoneActive =
+                  item.id === 'full'
+                    ? zoom <= 1.12 && Math.abs(pan.y) <= 20
+                    : item.id === 'head'
+                      ? zoom > 1.12 && pan.y > 120
+                      : item.id === 'feet'
+                        ? zoom > 1.12 && pan.y < -100
+                        : zoom > 1.12 && pan.y >= -100 && pan.y <= 120;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => focusBodyZone(item.id)}
+                    title={item.tip}
+                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold transition-all cursor-pointer text-center ${
+                      isZoneActive
+                        ? 'bg-gradient-to-b from-[#ffe273] to-[#e69e18] text-[#3d1b05] shadow-xs'
+                        : 'text-[#52280f] hover:bg-[#f2d6a6]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
 
               {/* Vertical Head-to-Toe Pan Slider + Clickable Up/Down Nudge Buttons */}
               <div className="flex flex-col items-center pt-1 pb-0.5 border-t border-[#d8b07b]/55">

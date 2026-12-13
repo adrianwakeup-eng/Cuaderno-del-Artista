@@ -1,18 +1,30 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { requestConfirm } from '../utils/confirmDialog';
 import {
   ArrowLeft,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
+  Heart,
+  History,
   Layers,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
+  Pin,
   Play,
   Plus,
+  RotateCcw,
+  Search,
+  Shirt,
+  Shuffle,
+  SlidersHorizontal,
   Sparkles,
+  Sun,
   User,
   X,
 } from 'lucide-react';
@@ -149,7 +161,14 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
   const [rightPanelTab, setRightPanelTab] = useState<'prendas' | 'poses'>('prendas');
   const [activeCategory, setActiveCategory] = useState<DressingRoomCategory | 'Todas'>('Todas');
   const [activeRunwayId, setActiveRunwayId] = useState<string>('todas');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
+  const [catalogCollapsed, setCatalogCollapsed] = useState<boolean>(false);
+  const [studioMenuOpen, setStudioMenuOpen] = useState<boolean>(false);
+  const [skinMenuOpen, setSkinMenuOpen] = useState<boolean>(false);
   const [visibleCount, setVisibleCount] = useState<number>(200);
+  const studioMenuRef = useRef<HTMLDivElement>(null);
+  const skinMenuRef = useRef<HTMLDivElement>(null);
   const [activePose2DId, setActivePose2DId] = useState<string>('frontal-pasarela');
   const [modelScale, setModelScale] = useState<number>(1.0);
   const [copyingTransparent, setCopyingTransparent] = useState<boolean>(false);
@@ -369,10 +388,17 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     [activePose2DId]
   );
 
-  // Unified catalog filtered cleanly by category & runway house (no seasonal split)
+  const favoriteCount = useMemo(
+    () => catalogDesigns.filter((d) => d.favorite).length,
+    [catalogDesigns]
+  );
+
+  // Unified catalog filtered cleanly by category, runway house, favorites & live search
   const categoryDesigns = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return catalogDesigns
       .filter((item) => {
+        if (favoritesOnly && !item.favorite) return false;
         if (activeCategory !== 'Todas') {
           if (activeCategory === 'Pulóveres') {
             if (item.category !== 'Pulóveres' && item.category !== 'Suéteres') return false;
@@ -384,10 +410,24 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
           const itemRunway = item.runwayHouseId ?? 'original';
           if (itemRunway !== activeRunwayId) return false;
         }
+        if (q) {
+          const haystack = [
+            item.name,
+            item.category,
+            item.subtitle,
+            item.fiber,
+            item.stitchNote,
+            ...(item.tags ?? []),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
         return true;
       })
       .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999));
-  }, [catalogDesigns, activeCategory, activeRunwayId]);
+  }, [catalogDesigns, activeCategory, activeRunwayId, favoritesOnly, searchQuery]);
 
   const rawCategoryCount = categoryDesigns.length;
   const displayedDesigns = useMemo(
@@ -395,10 +435,36 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     [categoryDesigns, visibleCount]
   );
 
-  // Reset pagination cleanly when changing category or runway
+  // Reset pagination cleanly when changing filters
   useEffect(() => {
     setVisibleCount(200);
-  }, [activeCategory, activeRunwayId]);
+  }, [activeCategory, activeRunwayId, favoritesOnly, searchQuery]);
+
+  // Close floating popovers on outside click or Escape
+  useEffect(() => {
+    if (!studioMenuOpen && !skinMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (studioMenuOpen && studioMenuRef.current && target && !studioMenuRef.current.contains(target)) {
+        setStudioMenuOpen(false);
+      }
+      if (skinMenuOpen && skinMenuRef.current && target && !skinMenuRef.current.contains(target)) {
+        setSkinMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setStudioMenuOpen(false);
+        setSkinMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [studioMenuOpen, skinMenuOpen]);
 
   const handleCopyTransparentModelWithRug = useCallback(async () => {
     if (copyingTransparent) return;
@@ -809,37 +875,109 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
     reader.readAsText(file);
   };
 
-  const handleWearGarment = (garment: DressingRoomGarment) => {
-    playSfx('click');
-    setShowClothing(true);
-    setCustomStudioPhotoName(null);
-    viewer3DRef.current?.clearCustomPhoto();
-    // Ensure selecting a garment shows it immediately if the active angle photo isn't available on this garment
-    const activeAngle = activePose2D?.viewAngle;
-    if (activeAngle && activeAngle !== 'front' && !garment.modelViews?.[activeAngle]) {
-      setActivePose2DId('frontal-pasarela');
-    }
-    const hasPhotographedModelView = Boolean(
-      garment.modelViews && Object.values(garment.modelViews).some(Boolean)
-    );
-    if (garment.garmentSlot === 'bottom') {
-      setBottomColorOverride(null);
-      const nextId = selectedBottomId === garment.id ? null : garment.id;
-      setSelectedBottomId(nextId);
-      if (nextId && hasPhotographedModelView) {
-        setSelectedTopId(null);
-        setTopColorOverride(null);
+  const handleWearGarment = useCallback(
+    (garment: DressingRoomGarment, forceWear = false) => {
+      playSfx('click');
+      setShowClothing(true);
+      setCustomStudioPhotoName(null);
+      viewer3DRef.current?.clearCustomPhoto();
+      // Ensure selecting a garment shows it immediately if the active angle photo isn't available on this garment
+      const activeAngle = activePose2D?.viewAngle;
+      if (activeAngle && activeAngle !== 'front' && !garment.modelViews?.[activeAngle]) {
+        setActivePose2DId('frontal-pasarela');
       }
-    } else {
-      setTopColorOverride(null);
-      const nextId = selectedTopId === garment.id ? null : garment.id;
-      setSelectedTopId(nextId);
-      if (nextId && hasPhotographedModelView) {
-        setSelectedBottomId(null);
+      const hasPhotographedModelView = Boolean(
+        garment.modelViews && Object.values(garment.modelViews).some(Boolean)
+      );
+      if (garment.garmentSlot === 'bottom') {
         setBottomColorOverride(null);
+        const nextId = !forceWear && selectedBottomId === garment.id ? null : garment.id;
+        setSelectedBottomId(nextId);
+        if (nextId && hasPhotographedModelView) {
+          setSelectedTopId(null);
+          setTopColorOverride(null);
+        }
+      } else {
+        setTopColorOverride(null);
+        const nextId = !forceWear && selectedTopId === garment.id ? null : garment.id;
+        setSelectedTopId(nextId);
+        if (nextId && hasPhotographedModelView) {
+          setSelectedBottomId(null);
+          setBottomColorOverride(null);
+        }
       }
-    }
-  };
+    },
+    [playSfx, activePose2D?.viewAngle, selectedBottomId, selectedTopId]
+  );
+
+  // Instant Prev/Next runway outfit cycling directly on the model stage
+  const handleStepCatalogGarment = useCallback(
+    (direction: -1 | 1) => {
+      const list = categoryDesigns.length > 0 ? categoryDesigns : catalogDesigns;
+      if (list.length === 0) return;
+      const activeId = selectedTopId ?? selectedBottomId;
+      const currentIdx = activeId ? list.findIndex((g) => g.id === activeId) : -1;
+      const nextIdx =
+        currentIdx < 0
+          ? direction > 0
+            ? 0
+            : list.length - 1
+          : (currentIdx + direction + list.length) % list.length;
+      const nextGarment = list[nextIdx];
+      handleWearGarment(nextGarment, true);
+      onNotify(`${nextGarment.name} (${nextIdx + 1}/${list.length})`);
+    },
+    [categoryDesigns, catalogDesigns, selectedTopId, selectedBottomId, handleWearGarment, onNotify]
+  );
+
+  // Smart 1-click stylist: tries on a fresh curated look from the active collection
+  const handleSurpriseOutfit = useCallback(() => {
+    const pool = categoryDesigns.length > 0 ? categoryDesigns : catalogDesigns;
+    if (pool.length === 0) return;
+    const activeId = selectedTopId ?? selectedBottomId;
+    const candidates = pool.length > 1 ? pool.filter((g) => g.id !== activeId) : pool;
+    const pick = candidates[Math.floor(Math.random() * candidates.length)];
+    if (!pick) return;
+    handleWearGarment(pick, true);
+    onNotify(`Look sugerido: ${pick.name}`);
+  }, [categoryDesigns, catalogDesigns, selectedTopId, selectedBottomId, handleWearGarment, onNotify]);
+
+  // Keyboard ArrowLeft / ArrowRight runway outfit switching (disabled when typing or in modals)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        cleanPhotoMode ||
+        decorEditMode ||
+        editorModalOpen ||
+        comparisonOpen ||
+        detailInspectorOpen ||
+        historyDrawerOpen ||
+        settingsDrawerOpen
+      ) {
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleStepCatalogGarment(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleStepCatalogGarment(-1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    cleanPhotoMode,
+    decorEditMode,
+    editorModalOpen,
+    comparisonOpen,
+    detailInspectorOpen,
+    historyDrawerOpen,
+    settingsDrawerOpen,
+    handleStepCatalogGarment,
+  ]);
 
   const handleSelectYarnBall = (option: YarnBallColorOption) => {
     playSfx('pluck');
@@ -1027,16 +1165,16 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
 
       {/* =====================================================================
           INTUITIVE 2-COLUMN STATIC 2D ATELIER WORKSPACE (FULL-HEIGHT MODEL STAGE)
-          Left/Center: Maximized 2D Model + Crochet Rug + 1-Click Transparent Copy
-          Right: Sleek High-Fashion Runway Catalog (Prendas & Poses) + Studio Tools
+          Left/Center: Maximized 2D Model + Dynamic Stage Controls + Unified Studio Dock
+          Right: Collapsible Smart Catalog (Search, Favorites, Prendas & Poses) + Estudio Menu
       ===================================================================== */}
       <div className="relative z-20 flex-1 flex flex-col lg:flex-row gap-2 px-1.5 sm:px-2.5 lg:px-3 xl:px-4 pb-1.5 pt-1 min-h-0 overflow-y-auto lg:overflow-hidden">
-        {/* 1. CENTRAL STATIC 2D MODEL STAGE + TRANSPARENT CUTOUT ACTION BAR */}
+        {/* 1. CENTRAL STATIC 2D MODEL STAGE + UNIFIED SMART STUDIO DOCK */}
         <main className="relative flex-1 flex flex-col min-w-0 min-h-[500px] lg:min-h-0 overflow-hidden">
-          <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-            {/* Discreet Floating Navigation Pill (zero vertical header height consumed) */}
+          <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden group/modelstage">
+            {/* Discreet Top-Left Floating Bar (Cuaderno · Armario · Catálogo toggle) */}
             {!cleanPhotoMode && (
-              <div className="pointer-events-auto absolute top-2 left-2 z-30 flex items-center gap-1.5">
+              <div className="pointer-events-auto absolute top-2 left-2 z-30 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -1044,7 +1182,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                     onBackToNotebook();
                   }}
                   title="Volver al Cuaderno del Artista"
-                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#4a2611]/88 hover:bg-[#623318] border border-[#e3b97a]/80 text-[#fff4dc] text-[11px] font-bold shadow-md backdrop-blur-sm cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#4a2611]/88 hover:bg-[#623318] border border-[#e3b97a]/80 text-[#fff4dc] text-[11px] font-bold shadow-md backdrop-blur-sm cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98]"
                 >
                   <ArrowLeft className="w-3 h-3 shrink-0" />
                   <span>Cuaderno</span>
@@ -1057,11 +1195,103 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                       onBackToWardrobe();
                     }}
                     title="Volver al Armario Victoriano Clásico"
-                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#4a2611]/85 hover:bg-[#623318] border border-[#e3b97a]/75 text-[#ffecc2] text-[11px] font-bold shadow-md backdrop-blur-sm cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#4a2611]/85 hover:bg-[#623318] border border-[#e3b97a]/75 text-[#ffecc2] text-[11px] font-bold shadow-md backdrop-blur-sm cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98]"
                   >
                     <span>Armario</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx('click');
+                    setCatalogCollapsed((prev) => !prev);
+                  }}
+                  title={
+                    catalogCollapsed
+                      ? 'Abrir panel de prendas y poses'
+                      : 'Ocultar catálogo para ver el modelo a pantalla completa'
+                  }
+                  className={`hidden lg:inline-flex items-center gap-1 h-7 px-2.5 rounded-full border text-[11px] font-bold shadow-md backdrop-blur-sm cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] ${
+                    catalogCollapsed
+                      ? 'bg-gradient-to-b from-[#ffe26b] to-[#e49d1a] border-[#9e6108] text-[#3d1b05]'
+                      : 'bg-[#fff6e6]/88 hover:bg-white border-[#cfa16a]/90 text-[#4f260e]'
+                  }`}
+                >
+                  {catalogCollapsed ? (
+                    <>
+                      <PanelRightOpen className="w-3.5 h-3.5 shrink-0" />
+                      <span>Catálogo</span>
+                    </>
+                  ) : (
+                    <>
+                      <PanelRightClose className="w-3.5 h-3.5 shrink-0" />
+                      <span>Ampliar</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {/* Dynamic Runway Prev / Next Arrows (flip outfits live on the model · ← / → keys) */}
+            {!cleanPhotoMode && !decorEditMode && catalogDesigns.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleStepCatalogGarment(-1)}
+                  title="Prenda anterior (flecha izquierda ←)"
+                  aria-label="Prenda anterior"
+                  className="pointer-events-auto absolute left-2 top-1/2 -translate-y-1/2 z-30 w-8 h-12 rounded-full bg-[#fff7ea]/72 hover:bg-[#fff9ef] border border-[#cfa16a]/80 text-[#4f260e] flex items-center justify-center shadow-md backdrop-blur-xs opacity-65 group-hover/modelstage:opacity-100 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                >
+                  <ChevronLeft className="w-5 h-5" strokeWidth={2.5} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStepCatalogGarment(1)}
+                  title="Siguiente prenda (flecha derecha →)"
+                  aria-label="Siguiente prenda"
+                  className="pointer-events-auto absolute right-14 top-1/2 -translate-y-1/2 z-30 w-8 h-12 rounded-full bg-[#fff7ea]/72 hover:bg-[#fff9ef] border border-[#cfa16a]/80 text-[#4f260e] flex items-center justify-center shadow-md backdrop-blur-xs opacity-65 group-hover/modelstage:opacity-100 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                >
+                  <ChevronRight className="w-5 h-5" strokeWidth={2.5} />
+                </button>
+              </>
+            )}
+
+            {/* Quick 4-Angle Turn Pill directly on Stage (Frente · Izq · Espalda · Der) */}
+            {!cleanPhotoMode && !decorEditMode && (
+              <div
+                title="Cambiar ángulo de vista del modelo en un clic"
+                className="pointer-events-auto absolute bottom-2 left-2 z-30 inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[#fff7ea]/88 border border-[#cfa16a]/85 shadow-md backdrop-blur-xs"
+              >
+                {(
+                  [
+                    { id: 'frontal-pasarela', label: 'Frente' },
+                    { id: 'perfil-izquierdo', label: 'Izq.' },
+                    { id: 'espalda-editorial', label: 'Espalda' },
+                    { id: 'perfil-derecho', label: 'Der.' },
+                  ] as const
+                ).map((angleBtn) => {
+                  const isActive =
+                    angleBtn.id === 'frontal-pasarela'
+                      ? activePose2D?.viewAngle === 'front' || !activePose2D?.viewAngle
+                      : activePose2DId === angleBtn.id;
+                  return (
+                    <button
+                      key={angleBtn.id}
+                      type="button"
+                      onClick={() => {
+                        playSfx('click');
+                        setActivePose2DId(angleBtn.id);
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-gradient-to-b from-[#ffe273] to-[#e69e18] text-[#3d1b05] shadow-xs'
+                          : 'text-[#5c2f12] hover:bg-[#f3dfc0]'
+                      }`}
+                    >
+                      {angleBtn.label}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -1139,54 +1369,18 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
             />
           </div>
 
-          {/* 1-CLICK SKIN TONE PALETTE + TRANSPARENT FIGURE + RUG COPY / DOWNLOAD + FREE MODEL RESIZE BAR */}
+          {/* UNIFIED SINGLE-ROW FLOATING STUDIO DOCK (Compact, Self-Explanatory & Contextual) */}
           {!cleanPhotoMode && (
-            <div className="relative z-30 flex flex-col items-center gap-1 pt-0.5 pb-0 shrink-0">
-              {/* Hyperrealistic Skin Tone Palette Selector */}
+            <div className="relative z-30 flex flex-wrap items-center justify-center gap-1.5 pt-1 pb-0.5 shrink-0">
+              {/* 1. Compact Zoom Pill */}
               <div
-                title="Cambiar tono de piel hiperrealista del modelo"
-                className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#fff7ea]/94 border border-[#cfa16a] text-[#4f260e] shadow-sm"
-              >
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#6e3a19] mr-0.5">
-                  Tono de piel:
-                </span>
-                {MODEL_SKIN_TONES.map((tone) => {
-                  const selected = tone.id === activeSkinTone.id;
-                  return (
-                    <button
-                      key={tone.id}
-                      type="button"
-                      onClick={() => {
-                        playSfx('click');
-                        setActiveSkinToneId(tone.id);
-                      }}
-                      title={`Piel: ${tone.name}`}
-                      aria-label={`Tono de piel ${tone.name}`}
-                      className={`w-4 h-4 rounded-full border-2 transition-transform cursor-pointer ${
-                        selected
-                          ? 'scale-115 border-[#5a2b0d] ring-2 ring-[#f3be4e] shadow'
-                          : 'border-[#8a5b36]/55 hover:scale-110'
-                      }`}
-                      style={{
-                        background: `radial-gradient(circle at 35% 30%, #ffffff55 0%, ${tone.swatchHex} 58%, #00000028 100%)`,
-                      }}
-                    />
-                  );
-                })}
-                <span className="text-[10px] font-semibold text-[#75401d] ml-0.5">
-                  {activeSkinTone.name}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {/* Free Model Resize Control (55% - 340% head-to-toe inspection) */}
-              <div
-                title="Aumenta el cuerpo del modelo hasta 340% y arrastra o usa la barra lateral para verlo desde la cabeza hasta los pies"
-                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#fff6e6]/95 border-2 border-[#cfa16a] text-[#4f260e] shadow-sm"
+                title="Ajusta el tamaño del modelo (55% – 340%). Haz clic en el porcentaje para restablecer a 100%"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#fff7ea]/95 border border-[#cfa16a] text-[#4f260e] shadow-sm"
               >
                 <button
                   type="button"
-                  aria-label="Reducir tamaño del modelo"
+                  aria-label="Alejar modelo"
+                  title="Alejar"
                   onClick={() => setModelScale((s) => Math.max(0.55, Number((s - 0.15).toFixed(2))))}
                   className="w-5 h-5 rounded-full bg-[#f3dfc2] hover:bg-[#e7c697] text-[#4f260e] text-xs font-extrabold flex items-center justify-center cursor-pointer"
                 >
@@ -1199,12 +1393,13 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                   step={5}
                   value={Math.round(modelScale * 100)}
                   onChange={(e) => setModelScale(Number(e.target.value) / 100)}
-                  aria-label="Tamaño del modelo"
-                  className="w-20 sm:w-24 accent-[#c78016] cursor-pointer h-1.5"
+                  aria-label="Zoom del modelo"
+                  className="w-16 sm:w-20 accent-[#c78016] cursor-pointer h-1.5"
                 />
                 <button
                   type="button"
-                  aria-label="Aumentar tamaño del modelo"
+                  aria-label="Acercar modelo"
+                  title="Acercar"
                   onClick={() => setModelScale((s) => Math.min(3.4, Number((s + 0.15).toFixed(2))))}
                   className="w-5 h-5 rounded-full bg-[#f3dfc2] hover:bg-[#e7c697] text-[#4f260e] text-xs font-extrabold flex items-center justify-center cursor-pointer"
                 >
@@ -1216,19 +1411,102 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                     setModelScale(1.0);
                     viewer3DRef.current?.resetCamera();
                   }}
-                  title="Restablecer tamaño al 100%"
+                  title="Restablecer al 100%"
                   className="text-[10.5px] font-extrabold font-mono-tab px-1.5 py-0.5 rounded-full hover:bg-[#f3dfc2] cursor-pointer"
                 >
                   {Math.round(modelScale * 100)}%
                 </button>
               </div>
 
+              {/* 2. Smart Skin Tone Popover Trigger */}
+              <div ref={skinMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx('click');
+                    setStudioMenuOpen(false);
+                    setSkinMenuOpen((prev) => !prev);
+                  }}
+                  title={`Tono de piel actual: ${activeSkinTone.name} (clic para cambiar)`}
+                  className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full border text-xs font-bold shadow-sm cursor-pointer transition-all ${
+                    skinMenuOpen
+                      ? 'bg-[#ffe9a8] border-[#b87412] text-[#3d1b05]'
+                      : 'bg-[#fff7ea]/95 hover:bg-white border-[#cfa16a] text-[#4f260e]'
+                  }`}
+                >
+                  <span
+                    className="w-4 h-4 rounded-full border border-[#6e3a19]/60 shrink-0 shadow-inner"
+                    style={{
+                      background: `radial-gradient(circle at 35% 30%, #ffffff55 0%, ${activeSkinTone.swatchHex} 58%, #00000028 100%)`,
+                    }}
+                  />
+                  <span>Piel</span>
+                </button>
+
+                <AnimatePresence>
+                  {skinMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                      transition={{ duration: 0.14 }}
+                      className="absolute bottom-10 left-1/2 -translate-x-1/2 z-50 w-[236px] rounded-2xl bg-[#fffaf0]/98 border-2 border-[#cfa16a] shadow-[0_14px_34px_rgba(62,28,12,0.34)] p-2.5 backdrop-blur-md"
+                    >
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#784520] mb-2 px-1">
+                        Tono de piel · {activeSkinTone.name}
+                      </p>
+                      <div className="grid grid-cols-2 gap-1">
+                        {MODEL_SKIN_TONES.map((tone) => {
+                          const selected = tone.id === activeSkinTone.id;
+                          return (
+                            <button
+                              key={tone.id}
+                              type="button"
+                              onClick={() => {
+                                playSfx('click');
+                                setActiveSkinToneId(tone.id);
+                                setSkinMenuOpen(false);
+                              }}
+                              className={`flex items-center gap-2 px-2 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                                selected
+                                  ? 'bg-[#ffe699] text-[#3d1b05] ring-1 ring-[#c2800c]'
+                                  : 'hover:bg-[#f4e2c8] text-[#552b11]'
+                              }`}
+                            >
+                              <span
+                                className="w-4 h-4 rounded-full border border-[#6e3a19]/50 shrink-0"
+                                style={{
+                                  background: `radial-gradient(circle at 35% 30%, #ffffff55 0%, ${tone.swatchHex} 58%, #00000028 100%)`,
+                                }}
+                              />
+                              <span className="truncate">{tone.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* 3. Smart 1-Click Stylist ("Sorpréndeme") */}
+              <button
+                type="button"
+                onClick={handleSurpriseOutfit}
+                title="Probar una prenda aleatoria de la colección actual"
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-[#fff7ea]/95 hover:bg-white border border-[#cfa16a] text-[#4f260e] text-xs font-bold shadow-sm cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98]"
+              >
+                <Shuffle className="w-3.5 h-3.5 text-[#b56a12]" />
+                <span>Sorpréndeme</span>
+              </button>
+
+              {/* 4. Primary Gold Action: Copy Transparent PNG */}
               <button
                 type="button"
                 disabled={copyingTransparent}
                 onClick={() => void handleCopyTransparentModelWithRug()}
-                title="Copia SOLO el modelo y la alfombra a sus pies con fondo 100% transparente (PNG 2K)"
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border-2 text-xs font-extrabold shadow-md cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 ${
+                title="Copiar modelo + alfombra sin fondo en PNG 2K al portapapeles (listo para pegar)"
+                className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full border-2 text-xs font-extrabold shadow-md cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 ${
                   justCopiedTransparent
                     ? 'bg-[#2c7a4b] border-[#a5e3be] text-white'
                     : 'bg-gradient-to-b from-[#ffe478] via-[#f5bd2c] to-[#dc9410] border-[#9e6208] text-[#3d1b05]'
@@ -1241,47 +1519,67 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                 )}
                 <span>
                   {justCopiedTransparent
-                    ? '¡Copiado 2K!'
+                    ? '¡Copiado!'
                     : copyingTransparent
-                      ? 'Renderizando 2K...'
-                      : 'Copiar figura + alfombra (sin fondo)'}
+                      ? 'Preparando...'
+                      : 'Copiar PNG'}
                 </span>
               </button>
 
+              {/* 5. Secondary Save 2K Button */}
               <button
                 type="button"
                 disabled={copyingTransparent}
                 onClick={() => void handleDownloadTransparentModelWithRug()}
-                title="Descargar PNG 2K HD (2560 px) ligero y nítido con fondo transparente (solo el modelo y la alfombra)"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#fff6e6]/95 hover:bg-white border-2 border-[#cfa16a] text-[#4f260e] text-xs font-bold shadow-sm cursor-pointer transition-colors disabled:opacity-60"
+                title="Guardar imagen PNG 2K transparente (solo modelo y alfombra)"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#fff7ea]/95 hover:bg-white border border-[#cfa16a] text-[#4f260e] text-xs font-bold shadow-sm cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Descargar 2K</span>
+                <span>Guardar 2K</span>
               </button>
 
+              {/* 6. Contextual Actions when Wearing a Garment */}
               {(selectedTop || selectedBottom) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    playSfx('click');
-                    setSelectedTopId(null);
-                    setSelectedBottomId(null);
-                    setTopColorOverride(null);
-                    setBottomColorOverride(null);
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#fff6e6]/88 hover:bg-white border border-[#d6ac7a] text-[#6a3a1a] text-xs font-bold shadow-sm cursor-pointer transition-colors"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Modelo base</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const activeItem = selectedTop ?? selectedBottom;
+                      if (!activeItem) return;
+                      playSfx('save');
+                      onPinGarmentToNotebook(activeItem);
+                      onNotify(`Enviado al cuaderno: ${activeItem.name}`);
+                    }}
+                    title="Llevar esta prenda directamente a una hoja del Cuaderno"
+                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-[#5b3117]/92 hover:bg-[#723d1d] border border-[#e3b878] text-[#fff2d6] text-xs font-bold shadow-sm cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98]"
+                  >
+                    <Pin className="w-3 h-3 text-[#ffd96b]" />
+                    <span>Al cuaderno</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      setSelectedTopId(null);
+                      setSelectedBottomId(null);
+                      setTopColorOverride(null);
+                      setBottomColorOverride(null);
+                    }}
+                    title="Quitar prenda y volver al modelo base"
+                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-[#fff6e6]/90 hover:bg-white border border-[#d6ac7a] text-[#6a3a1a] text-xs font-bold shadow-sm cursor-pointer transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Quitar ropa</span>
+                  </button>
+                </>
               )}
-              </div>
             </div>
           )}
         </main>
 
-        {/* 2. RIGHT INTUITIVE HIGH-FASHION RUNWAY & POSES PANEL */}
-        {!cleanPhotoMode && (
+        {/* 2. RIGHT COLLAPSIBLE SMART CATALOG PANEL (Prendas & Poses + Estudio Menu) */}
+        {!cleanPhotoMode && !catalogCollapsed && (
           <section className="flex flex-col lg:w-[390px] xl:w-[430px] 2xl:w-[470px] shrink-0 min-h-0">
             <div
               style={PINK_PANEL_STYLE}
@@ -1301,7 +1599,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
               }}
               className="flex-1 flex flex-col min-h-0 p-2 overflow-hidden"
             >
-              {/* CLEAN TOP SWITCH + COMPACT STUDIO UTILITIES */}
+              {/* CLEAN TOP ROW: PRENDAS / POSES SWITCH + CRYSTAL-CLEAR ESTUDIO MENU & SUBIR */}
               <div className="flex items-center justify-between gap-1.5 mb-1.5 shrink-0">
                 <div className="inline-flex items-center p-0.5 rounded-2xl bg-[#f4e0c8]/90 border border-[#d2a574] shadow-inner shrink-0">
                   <button
@@ -1310,13 +1608,14 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                       playSfx('click');
                       setRightPanelTab('prendas');
                     }}
-                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                       rightPanelTab === 'prendas'
                         ? 'bg-gradient-to-b from-[#ffe273] to-[#e69e18] text-[#3d1b05] shadow-sm'
                         : 'text-[#673718] hover:text-[#3d1b05]'
                     }`}
                   >
-                    Prendas ({rawCategoryCount})
+                    <Shirt className="w-3 h-3" />
+                    <span>Prendas ({rawCategoryCount})</span>
                   </button>
                   <button
                     type="button"
@@ -1335,106 +1634,249 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                   </button>
                 </div>
 
-                {/* Compact Studio Controls (Curtains, Sewing, Decor, Add) */}
+                {/* Intuitive Studio Popover + Clear Upload Button (zero cryptic icon-only buttons) */}
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx(curtainsOpen ? 'toggleOff' : 'toggleOn');
-                      setCurtainsOpen((prev) => !prev);
-                      onNotify(
-                        curtainsOpen
-                          ? `Cortina «${activeCurtain.name}» cerrada`
-                          : `Cortina «${activeCurtain.name}» abierta`
-                      );
-                    }}
-                    title={curtainsOpen ? 'Cerrar cortinas del atelier' : 'Abrir cortinas del atelier'}
-                    aria-label={curtainsOpen ? 'Cerrar cortina' : 'Abrir cortina'}
-                    className={`w-7 h-7 rounded-full border flex items-center justify-center shadow-sm cursor-pointer transition-colors ${
-                      !curtainsOpen
-                        ? 'bg-[#f8c432] border-[#9c6108] text-[#421f07]'
-                        : 'bg-[#fff5e4]/95 hover:bg-white border-[#c8945e] text-[#5c2f12]'
-                    }`}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                  </button>
+                  <div ref={studioMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSfx('click');
+                        setSkinMenuOpen(false);
+                        setStudioMenuOpen((prev) => !prev);
+                      }}
+                      title="Opciones del estudio: cortinas, luz, decoraciones y foto limpia"
+                      className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full border text-[11px] font-bold shadow-sm cursor-pointer transition-colors ${
+                        studioMenuOpen || decorEditMode
+                          ? 'bg-[#ffe494] border-[#a86a08] text-[#3d1b05]'
+                          : 'bg-[#fff6e6]/95 hover:bg-white border-[#c8945e] text-[#5c2f12]'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3 h-3 shrink-0" />
+                      <span>Estudio</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={copyingCurtain}
-                    onClick={() => void handleCopyActiveCurtain()}
-                    title={`Copiar imagen transparente de la cortina «${activeCurtain.name}»`}
-                    aria-label="Copiar cortina"
-                    className="w-7 h-7 rounded-full border bg-[#fff5e4]/95 hover:bg-white border-[#c8945e] text-[#5c2f12] flex items-center justify-center shadow-sm cursor-pointer transition-colors disabled:opacity-60"
-                  >
-                    <Copy className="w-3 h-3" />
-                  </button>
+                    <AnimatePresence>
+                      {studioMenuOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                          transition={{ duration: 0.14 }}
+                          className="absolute right-0 top-8 z-50 w-[238px] rounded-2xl bg-[#fffaf0]/98 border-2 border-[#cfa16a] shadow-[0_16px_38px_rgba(62,28,12,0.34)] p-1.5 backdrop-blur-md space-y-0.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSfx(curtainsOpen ? 'toggleOff' : 'toggleOn');
+                              setCurtainsOpen((prev) => !prev);
+                              onNotify(
+                                curtainsOpen
+                                  ? `Cortina «${activeCurtain.name}» cerrada`
+                                  : `Cortina «${activeCurtain.name}» abierta`
+                              );
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-[#f4e2c8] text-left text-[11.5px] font-bold text-[#4a2610] cursor-pointer transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Sparkles className="w-3.5 h-3.5 text-[#b56a12]" />
+                              <span>Cortinas del taller</span>
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${
+                                curtainsOpen
+                                  ? 'bg-[#dff4e7] text-[#1f5e39]'
+                                  : 'bg-[#fde9b2] text-[#7a4508]'
+                              }`}
+                            >
+                              {curtainsOpen ? 'Abiertas' : 'Cerradas'}
+                            </span>
+                          </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx(sewingPaused ? 'toggleOn' : 'toggleOff');
-                      setSewingPaused((prev) => !prev);
-                      onNotify(
-                        sewingPaused
-                          ? 'Máquina de coser vintage activada'
-                          : 'Máquina de coser vintage en pausa'
-                      );
-                    }}
-                    title={
-                      sewingPaused
-                        ? 'Reanudar animación de la máquina de coser'
-                        : 'Pausar animación de la máquina de coser'
-                    }
-                    aria-label={sewingPaused ? 'Reanudar máquina de coser' : 'Pausar máquina de coser'}
-                    className={`w-7 h-7 rounded-full border flex items-center justify-center shadow-sm cursor-pointer transition-colors ${
-                      sewingPaused
-                        ? 'bg-[#e8d2b2] border-[#a87545] text-[#6b3f1e]'
-                        : 'bg-[#fff5e4]/92 hover:bg-white border-[#c8945e] text-[#683718]'
-                    }`}
-                  >
-                    {sewingPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
-                  </button>
+                          <button
+                            type="button"
+                            disabled={copyingCurtain}
+                            onClick={() => {
+                              setStudioMenuOpen(false);
+                              void handleCopyActiveCurtain();
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-[#f4e2c8] text-left text-[11.5px] font-bold text-[#4a2610] cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Copy className="w-3.5 h-3.5 text-[#8a4d1e]" />
+                              <span>Copiar cortina PNG</span>
+                            </span>
+                          </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('click');
-                      setPoseDrawerOpen(false);
-                      setSettingsDrawerOpen(false);
-                      setDecorEditMode((prev) => !prev);
-                    }}
-                    title={
-                      decorEditMode
-                        ? 'Finalizar edición de decoraciones'
-                        : 'Editar decoraciones del vestidor'
-                    }
-                    aria-label="Editar decoraciones del vestidor"
-                    className={`w-7 h-7 rounded-full border flex items-center justify-center shadow-sm cursor-pointer transition-colors ${
-                      decorEditMode
-                        ? 'bg-[#f8c432] border-[#9c6108] text-[#421f07] ring-2 ring-[#ffe99e]'
-                        : 'bg-[#fff5e4]/92 hover:bg-white border-[#c8945e] text-[#683718]'
-                    }`}
-                  >
-                    <Layers className="w-3.5 h-3.5" />
-                  </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSfx(sewingPaused ? 'toggleOn' : 'toggleOff');
+                              setSewingPaused((prev) => !prev);
+                              onNotify(
+                                sewingPaused
+                                  ? 'Máquina de coser vintage activada'
+                                  : 'Máquina de coser vintage en pausa'
+                              );
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-[#f4e2c8] text-left text-[11.5px] font-bold text-[#4a2610] cursor-pointer transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              {sewingPaused ? (
+                                <Play className="w-3.5 h-3.5 text-[#8a4d1e]" />
+                              ) : (
+                                <Pause className="w-3.5 h-3.5 text-[#8a4d1e]" />
+                              )}
+                              <span>Máquina de coser</span>
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${
+                                !sewingPaused
+                                  ? 'bg-[#dff4e7] text-[#1f5e39]'
+                                  : 'bg-[#eee1cf] text-[#784b26]'
+                              }`}
+                            >
+                              {sewingPaused ? 'Pausa' : 'Activa'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSfx('click');
+                              setPoseDrawerOpen(false);
+                              setSettingsDrawerOpen(false);
+                              setDecorEditMode((prev) => !prev);
+                              setStudioMenuOpen(false);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-[#f4e2c8] text-left text-[11.5px] font-bold text-[#4a2610] cursor-pointer transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Layers className="w-3.5 h-3.5 text-[#8a4d1e]" />
+                              <span>Editar decoraciones</span>
+                            </span>
+                            {decorEditMode && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#ffe078] text-[#421f07] text-[9.5px] font-extrabold">
+                                Activo
+                              </span>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={handleCycleLight}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-[#f4e2c8] text-left text-[11.5px] font-bold text-[#4a2610] cursor-pointer transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Sun className="w-3.5 h-3.5 text-[#c78016]" />
+                              <span>Iluminación</span>
+                            </span>
+                            <span className="text-[10px] font-semibold text-[#85512a] truncate max-w-[92px]">
+                              {STUDIO_LIGHT_PRESETS[lightPreset]?.label ?? lightPreset}
+                            </span>
+                          </button>
+
+                          <div className="my-1 border-t border-[#e4c8a2]" />
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSfx('click');
+                              setStudioMenuOpen(false);
+                              setCleanPhotoMode(true);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-[#f4e2c8] text-left text-[11.5px] font-bold text-[#4a2610] cursor-pointer transition-colors"
+                          >
+                            <Camera className="w-3.5 h-3.5 text-[#8a4d1e]" />
+                            <span>Modo foto limpia</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSfx('click');
+                              setStudioMenuOpen(false);
+                              setHistoryDrawerOpen(true);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-[#f4e2c8] text-left text-[11.5px] font-bold text-[#4a2610] cursor-pointer transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <History className="w-3.5 h-3.5 text-[#8a4d1e]" />
+                              <span>Historial y papelera</span>
+                            </span>
+                            {trashDesigns.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#f4dfbf] text-[#6d3b18] text-[9.5px] font-extrabold font-mono-tab">
+                                {trashDesigns.length}
+                              </span>
+                            )}
+                          </button>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
 
                   <button
                     type="button"
                     onClick={handleOpenAddDesign}
-                    title="Subir prenda personalizada"
-                    aria-label="Añadir diseño propio"
-                    className="inline-flex items-center gap-0.5 h-7 px-2 rounded-full bg-gradient-to-b from-[#ffe26b] via-[#f6be2a] to-[#df9710] hover:brightness-105 border border-[#a86a08] text-[#421f07] text-[10.5px] font-extrabold shadow-sm cursor-pointer transition-all"
+                    title="Subir prenda personalizada desde tu equipo"
+                    aria-label="Subir prenda propia"
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-gradient-to-b from-[#ffe26b] via-[#f6be2a] to-[#df9710] hover:brightness-105 border border-[#a86a08] text-[#421f07] text-[11px] font-extrabold shadow-sm cursor-pointer transition-all"
                   >
-                    <Plus className="w-3 h-3" strokeWidth={2.8} />
-                    <span className="hidden xl:inline">Añadir</span>
+                    <Plus className="w-3.5 h-3.5" strokeWidth={2.8} />
+                    <span>Subir</span>
                   </button>
                 </div>
               </div>
 
               {rightPanelTab === 'prendas' ? (
                 <>
-                  {/* CLEAN INTUITIVE CATEGORY PILLS (no clunky wood strip, no white borders) */}
+                  {/* SMART LIVE SEARCH + 1-CLICK FAVORITES FILTER */}
+                  <div className="flex items-center gap-1.5 mb-1.5 shrink-0">
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#8b572e]" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Buscar prenda, estilo o tejido..."
+                        aria-label="Buscar prendas"
+                        className="w-full h-7 pl-7 pr-6 rounded-full bg-[#fff9ef]/92 border border-[#d6ac7a] focus:border-[#b56a12] focus:bg-white text-[11.5px] font-medium text-[#4a2610] placeholder:text-[#966842] outline-none shadow-inner transition-colors"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          title="Borrar búsqueda"
+                          aria-label="Borrar búsqueda"
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-[#e6c89d] hover:bg-[#d7b07b] text-[#4a2610] flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSfx('click');
+                        setFavoritesOnly((prev) => !prev);
+                      }}
+                      title={
+                        favoritesOnly
+                          ? 'Mostrar todas las prendas'
+                          : 'Filtrar solo tus prendas favoritas'
+                      }
+                      className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full border text-[11px] font-extrabold whitespace-nowrap cursor-pointer transition-all shrink-0 ${
+                        favoritesOnly
+                          ? 'bg-[#b32645] border-[#ffbccb] text-white shadow-sm'
+                          : 'bg-[#fff7ea]/90 hover:bg-white border-[#d6ac7a] text-[#6d3818]'
+                      }`}
+                    >
+                      <Heart className={`w-3 h-3 ${favoritesOnly ? 'fill-current' : ''}`} />
+                      <span className="font-mono-tab">{favoriteCount}</span>
+                    </button>
+                  </div>
+
+                  {/* CLEAN INTUITIVE CATEGORY PILLS */}
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1.5 shrink-0">
                     {(['Todas', ...NEW_CATALOG_CATEGORIES.map((c) => c.id)] as const).map(
                       (catId) => {
@@ -1460,7 +1902,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                     )}
                   </div>
 
-                  {/* HIGH-FASHION RUNWAY HOUSES PILLS (Milán, París, Amalfi, Florencia, NY, Montecarlo...) */}
+                  {/* HIGH-FASHION RUNWAY HOUSES PILLS */}
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 shrink-0">
                     <button
                       type="button"
@@ -1518,17 +1960,19 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                         }`}
                       >
                         <p className="text-xs font-bold text-[#5a2f16]">
-                          No hay prendas en esta combinación de categoría y pasarela.
+                          No hay prendas que coincidan con los filtros activos.
                         </p>
                         <button
                           type="button"
                           onClick={() => {
                             setActiveCategory('Todas');
                             setActiveRunwayId('todas');
+                            setFavoritesOnly(false);
+                            setSearchQuery('');
                           }}
                           className="mt-2.5 px-3.5 py-1.5 rounded-full bg-[#5c2e14] text-[#fff2d4] text-xs font-bold cursor-pointer"
                         >
-                          Ver toda la colección
+                          Limpiar filtros y ver todo
                         </button>
                       </div>
                     ) : (
