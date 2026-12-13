@@ -1219,8 +1219,8 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
       const RUG_ASPECT = 2.85;
       const RUG_WIDTH_RATIO = 0.62;
       const RUG_LANDING_FRAC = 0.48;
-      const padTop = 8;
-      const rugBottom = 6;
+      const padTop = 4;
+      const rugBottom = 4;
       const availW = Math.max(240, stageBox.w);
       const availH = Math.max(240, stageBox.h - padTop - rugBottom);
       const safeAspect = Math.max(0.28, Math.min(1.6, modelMetrics.aspect));
@@ -1359,10 +1359,10 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
             flat underneath the model's shoes across all garments, poses & zoom.
         ================================================================= */}
         <div
-          className={`relative z-20 w-full flex-1 min-h-0 flex items-end justify-center pointer-events-none px-2 sm:px-3 ${
+          className={`relative z-20 w-full flex-1 min-h-0 flex items-end justify-center pointer-events-none px-1.5 sm:px-2 ${
             hideBottomSpinBadge
-              ? 'pt-5 sm:pt-6 pb-1 sm:pb-2'
-              : 'pt-5 sm:pt-6 pb-[48px] sm:pb-[52px]'
+              ? 'pt-1.5 sm:pt-2 pb-0.5 sm:pb-1'
+              : 'pt-2 sm:pt-3 pb-[48px] sm:pb-[52px]'
           }`}
           style={{
             transform: hasStageZoomOrPan
@@ -1375,7 +1375,7 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
           {/* Adaptive Stage Assembly locking Rug, Contact Shadow & Model Feet Anchor */}
           <div
             ref={stageAssemblyRef}
-            className="relative w-full h-full min-h-0 max-w-[540px]"
+            className="relative w-full h-full min-h-0 max-w-[780px]"
           >
             {/* UNIFIED FIGURE + RUG UNIT: Both rug and model scale together across all poses */}
             <div
@@ -1569,7 +1569,11 @@ export const PhotographicAvatarViewer25D = React.forwardRef<
 
         {/* LAYER 4A: Active Garment Chips Top-Left (hidden in Clean Stage Mode) */}
         {!cleanStageMode && (selectedTop || selectedBottom || customPhoto) && (
-          <div className="pointer-events-none absolute top-2 left-2.5 right-32 z-30 flex flex-wrap items-center gap-1.5">
+          <div
+            className={`pointer-events-none absolute ${
+              static2DMode ? 'top-11 left-2' : 'top-2 left-2.5'
+            } right-32 z-30 flex flex-wrap items-center gap-1.5`}
+          >
             {customPhoto && (
               <span className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#5b3319]/90 border border-[#f2d08b] text-[#fff6e5] text-[10.5px] font-semibold shadow">
                 <span className="truncate max-w-[140px]">{customPhoto.label}</span>

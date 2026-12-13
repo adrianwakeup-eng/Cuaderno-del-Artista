@@ -56,11 +56,7 @@ import {
   type VestidorManifestBundle,
 } from '../data/vestidorPhotoManifest';
 import { VitruvianMan3D, type VitruvianMan3DHandle } from './VitruvianMan3D';
-import {
-  ArtisanCrochetCornerDecor,
-  ArtisanYarnBallSwatch,
-  ArtisanYarnHooksEmblem,
-} from './ArtisanCrochetDecorations';
+import { ArtisanYarnBallSwatch } from './ArtisanCrochetDecorations';
 import { DesignEditorModal, NEW_CATALOG_CATEGORIES } from './DesignEditorModal';
 import { CatalogDesignCard } from './CatalogPanelWidgets';
 import { OutfitComparisonModal } from './OutfitComparisonModal';
@@ -90,23 +86,13 @@ const DEFAULT_MEASUREMENTS: BodyMeasurements = {
   height: 1.0,
 };
 
-/* Reusable high-resolution 9-slice crochet & wood material styles */
-const WOOD_PLAQUE_STYLE: React.CSSProperties = {
-  borderStyle: 'solid',
-  borderWidth: '14px 26px',
-  borderImageSource: "url('/vestidor/artisan/wood-plaque.png')",
-  borderImageSlice: '145 250 145 250 fill',
-  borderImageWidth: '16px 30px',
-  borderImageRepeat: 'stretch',
-  filter: 'drop-shadow(0 7px 14px rgba(56, 24, 8, 0.42))',
-};
-
+/* Reusable high-resolution 9-slice crochet frame style */
 const PINK_PANEL_STYLE: React.CSSProperties = {
   borderStyle: 'solid',
-  borderWidth: '24px',
+  borderWidth: '16px',
   borderImageSource: "url('/vestidor/artisan/pink-panel.png')",
   borderImageSlice: '142 142 142 142 fill',
-  borderImageWidth: '26px',
+  borderImageWidth: '18px',
   borderImageRepeat: 'round',
   filter: 'drop-shadow(0 12px 24px rgba(72, 30, 20, 0.32))',
 };
@@ -165,7 +151,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
   const [activeRunwayId, setActiveRunwayId] = useState<string>('todas');
   const [visibleCount, setVisibleCount] = useState<number>(200);
   const [activePose2DId, setActivePose2DId] = useState<string>('frontal-pasarela');
-  const [modelScale, setModelScale] = useState<number>(1.12);
+  const [modelScale, setModelScale] = useState<number>(1.0);
   const [copyingTransparent, setCopyingTransparent] = useState<boolean>(false);
   const [justCopiedTransparent, setJustCopiedTransparent] = useState<boolean>(false);
 
@@ -1019,179 +1005,6 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
         }}
       />
 
-      {/* Photorealistic 3D Artisan Crochet Corner Decorations (hidden in Clean Photo Mode) */}
-      {!cleanPhotoMode && (
-        <ArtisanCrochetCornerDecor animateDecorations={!effectiveReducedMotion} />
-      )}
-
-      {/* =====================================================================
-          TOP CARVED WALNUT WOOD HEADER (hidden in Clean Photo Mode)
-      ===================================================================== */}
-      {!cleanPhotoMode && (
-        <header className="relative z-30 flex items-center justify-between gap-2 px-3 sm:px-5 lg:px-6 xl:px-12 pt-1.5 pb-1 shrink-0">
-          {/* Left Carved Wood Plaque: Back to Cuaderno & Royal 4-Season Wardrobe */}
-          <div className="flex items-center gap-1.5 sm:ml-10 lg:ml-12 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('doorClose');
-                onBackToNotebook();
-              }}
-              title="Volver al Cuaderno del Artista"
-              style={WOOD_PLAQUE_STYLE}
-              className="group relative flex items-center gap-2 px-2 sm:px-3 py-0.5 cursor-pointer transition-transform hover:scale-[1.02] focus:outline-none shrink-0"
-            >
-              <span className="w-5 h-5 rounded-full bg-[#361808]/75 group-hover:bg-[#8a4d24] border border-[#f5d28c]/75 flex items-center justify-center text-[#ffe9b4] shrink-0 transition-colors">
-                <ArrowLeft className="w-3 h-3" />
-              </span>
-              <div className="leading-tight text-left">
-                <p className="font-editorial italic text-xs sm:text-sm lg:text-[15px] font-bold text-[#fff4dc] group-hover:text-white whitespace-nowrap drop-shadow-[0_2px_4px_rgba(20,8,2,0.85)]">
-                  Cuaderno del Artista
-                </p>
-                <p className="font-editorial italic text-[11px] sm:text-xs text-[#f7dbb0] -mt-0.5 text-center drop-shadow-[0_1px_3px_rgba(20,8,2,0.85)]">
-                  Crochet
-                </p>
-              </div>
-            </button>
-
-            {onBackToWardrobe && (
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx('doorClose');
-                  onBackToWardrobe();
-                }}
-                title="Volver al Armario Victoriano Clásico"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border-2 border-[#c8945e] bg-[#4a2611]/92 hover:bg-[#623318] text-[#ffecc2] text-[11px] font-bold shadow-md cursor-pointer transition-colors whitespace-nowrap"
-              >
-                <span>Armario</span>
-              </button>
-            )}
-          </div>
-
-          {/* Center Carved Wood Plaque: El Vestidor Dorado / Colección Crochet Fuentes Nazco */}
-          <div
-            style={WOOD_PLAQUE_STYLE}
-            className="relative flex items-center gap-2.5 sm:gap-3.5 px-3 sm:px-6 py-0.5 mx-auto"
-          >
-            <ArtisanYarnHooksEmblem className="w-9 h-9 sm:w-11 sm:h-11" />
-            <div className="text-center sm:text-left leading-none">
-              <h1
-                className="font-display text-lg sm:text-2xl lg:text-[31px] font-extrabold tracking-[0.03em] bg-clip-text text-transparent drop-shadow-[0_2px_5px_rgba(18,7,2,0.85)] whitespace-nowrap"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(180deg, #fff7c8 0%, #ffda66 50%, #df981c 100%)',
-                }}
-              >
-                El Vestidor Dorado
-              </h1>
-              <p className="mt-0.5 font-editorial italic text-[11px] sm:text-xs lg:text-[14px] text-[#f9e7ca] tracking-wide whitespace-nowrap drop-shadow-[0_1px_3px_rgba(18,7,2,0.85)]">
-                Colección Crochet Fuentes Nazco
-              </p>
-            </div>
-          </div>
-
-          {/* Clean Studio Controls: Luxury Curtains (Open/Close, Designs, Copy), Sewing & Add */}
-          <div className="relative flex items-center gap-1.5 shrink-0 md:mr-44 lg:mr-56 xl:mr-64">
-            <button
-              type="button"
-              onClick={() => {
-                playSfx(curtainsOpen ? 'toggleOff' : 'toggleOn');
-                setCurtainsOpen((prev) => !prev);
-                onNotify(
-                  curtainsOpen
-                    ? `Cortina «${activeCurtain.name}» cerrada`
-                    : `Cortina «${activeCurtain.name}» abierta`
-                );
-              }}
-              title={curtainsOpen ? 'Cerrar cortinas del atelier' : 'Abrir cortinas del atelier'}
-              className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-full border-2 text-[11px] font-bold shadow-md cursor-pointer transition-colors whitespace-nowrap ${
-                !curtainsOpen
-                  ? 'bg-[#f8c432] border-[#9c6108] text-[#421f07]'
-                  : 'bg-[#fff5e4]/95 hover:bg-white border-[#c8945e] text-[#5c2f12]'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">
-                {curtainsOpen ? 'Cerrar cortina' : 'Abrir cortina'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={copyingCurtain}
-              onClick={() => void handleCopyActiveCurtain()}
-              title={`Copiar imagen transparente de la cortina «${activeCurtain.name}»`}
-              className="hidden sm:inline-flex items-center gap-1 h-8 px-2.5 rounded-full border-2 bg-[#fff5e4]/95 hover:bg-white border-[#c8945e] text-[#5c2f12] text-[11px] font-bold shadow-md cursor-pointer transition-colors whitespace-nowrap disabled:opacity-60"
-            >
-              <Copy className="w-3 h-3 shrink-0" />
-              <span className="hidden lg:inline">Copiar cortina</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playSfx(sewingPaused ? 'toggleOn' : 'toggleOff');
-                setSewingPaused((prev) => !prev);
-                onNotify(
-                  sewingPaused
-                    ? 'Máquina de coser vintage activada'
-                    : 'Máquina de coser vintage en pausa'
-                );
-              }}
-              title={
-                sewingPaused
-                  ? 'Reanudar animación de la máquina de coser'
-                  : 'Pausar animación de la máquina de coser'
-              }
-              aria-label={
-                sewingPaused
-                  ? 'Reanudar máquina de coser'
-                  : 'Pausar máquina de coser'
-              }
-              className={`hidden md:flex w-8 h-8 rounded-full border-2 items-center justify-center shadow-md cursor-pointer transition-colors ${
-                sewingPaused
-                  ? 'bg-[#e8d2b2] border-[#a87545] text-[#6b3f1e]'
-                  : 'bg-[#fff5e4]/92 hover:bg-white border-[#c8945e] text-[#683718]'
-              }`}
-            >
-              {sewingPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('click');
-                setPoseDrawerOpen(false);
-                setSettingsDrawerOpen(false);
-                setDecorEditMode((prev) => !prev);
-              }}
-              title={
-                decorEditMode
-                  ? 'Finalizar edición de decoraciones'
-                  : 'Editar decoraciones del vestidor'
-              }
-              aria-label="Editar decoraciones del vestidor"
-              className={`w-8 h-8 rounded-full border-2 flex items-center justify-center shadow-md cursor-pointer transition-colors ${
-                decorEditMode
-                  ? 'bg-[#f8c432] border-[#9c6108] text-[#421f07] ring-2 ring-[#ffe99e]'
-                  : 'bg-[#fff5e4]/92 hover:bg-white border-[#c8945e] text-[#683718]'
-              }`}
-            >
-              <Layers className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenAddDesign}
-              title="Subir prenda personalizada"
-              aria-label="Añadir diseño propio"
-              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-gradient-to-b from-[#ffe26b] via-[#f6be2a] to-[#df9710] hover:brightness-105 border-2 border-[#a86a08] text-[#421f07] text-[11px] font-extrabold shadow-md cursor-pointer transition-all"
-            >
-              <Plus className="w-3.5 h-3.5" strokeWidth={2.8} />
-              <span className="hidden sm:inline">Añadir</span>
-            </button>
-          </div>
-        </header>
-      )}
-
       {/* =====================================================================
           CLEAN PHOTO MODE FLOATING ACTION BAR (Sin interfaz)
       ===================================================================== */}
@@ -1217,14 +1030,45 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
       )}
 
       {/* =====================================================================
-          INTUITIVE 2-COLUMN STATIC 2D ATELIER WORKSPACE
-          Left/Center: Static 2D Model + Crochet Rug + 1-Click Transparent Copy
-          Right: Clean High-Fashion Runway Catalog (Prendas & Poses)
+          INTUITIVE 2-COLUMN STATIC 2D ATELIER WORKSPACE (FULL-HEIGHT MODEL STAGE)
+          Left/Center: Maximized 2D Model + Crochet Rug + 1-Click Transparent Copy
+          Right: Sleek High-Fashion Runway Catalog (Prendas & Poses) + Studio Tools
       ===================================================================== */}
-      <div className="relative z-20 flex-1 flex flex-col lg:flex-row gap-3 px-2.5 sm:px-4 lg:px-6 xl:px-12 pb-3 pt-1 min-h-0 overflow-y-auto lg:overflow-hidden">
+      <div className="relative z-20 flex-1 flex flex-col lg:flex-row gap-2 px-1.5 sm:px-2.5 lg:px-3 xl:px-4 pb-1.5 pt-1 min-h-0 overflow-y-auto lg:overflow-hidden">
         {/* 1. CENTRAL STATIC 2D MODEL STAGE + TRANSPARENT CUTOUT ACTION BAR */}
-        <main className="relative flex-1 flex flex-col min-w-0 min-h-[460px] lg:min-h-0 overflow-hidden">
+        <main className="relative flex-1 flex flex-col min-w-0 min-h-[500px] lg:min-h-0 overflow-hidden">
           <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+            {/* Discreet Floating Navigation Pill (zero vertical header height consumed) */}
+            {!cleanPhotoMode && (
+              <div className="pointer-events-auto absolute top-2 left-2 z-30 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx('doorClose');
+                    onBackToNotebook();
+                  }}
+                  title="Volver al Cuaderno del Artista"
+                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#4a2611]/88 hover:bg-[#623318] border border-[#e3b97a]/80 text-[#fff4dc] text-[11px] font-bold shadow-md backdrop-blur-sm cursor-pointer transition-colors"
+                >
+                  <ArrowLeft className="w-3 h-3 shrink-0" />
+                  <span>Cuaderno</span>
+                </button>
+                {onBackToWardrobe && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('doorClose');
+                      onBackToWardrobe();
+                    }}
+                    title="Volver al Armario Victoriano Clásico"
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#4a2611]/85 hover:bg-[#623318] border border-[#e3b97a]/75 text-[#ffecc2] text-[11px] font-bold shadow-md backdrop-blur-sm cursor-pointer transition-colors"
+                  >
+                    <span>Armario</span>
+                  </button>
+                )}
+              </div>
+            )}
+
             <VitruvianMan3D
               ref={viewer3DRef}
               selectedTop={selectedTop}
@@ -1301,11 +1145,11 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
 
           {/* 1-CLICK SKIN TONE PALETTE + TRANSPARENT FIGURE + RUG COPY / DOWNLOAD + FREE MODEL RESIZE BAR */}
           {!cleanPhotoMode && (
-            <div className="relative z-30 flex flex-col items-center gap-1.5 pt-1 pb-0.5 shrink-0">
+            <div className="relative z-30 flex flex-col items-center gap-1 pt-0.5 pb-0 shrink-0">
               {/* Hyperrealistic Skin Tone Palette Selector */}
               <div
                 title="Cambiar tono de piel hiperrealista del modelo"
-                className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-[#fff7ea]/95 border border-[#cfa16a] text-[#4f260e] shadow-sm"
+                className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#fff7ea]/94 border border-[#cfa16a] text-[#4f260e] shadow-sm"
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#6e3a19] mr-0.5">
                   Tono de piel:
@@ -1322,7 +1166,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                       }}
                       title={`Piel: ${tone.name}`}
                       aria-label={`Tono de piel ${tone.name}`}
-                      className={`w-5 h-5 rounded-full border-2 transition-transform cursor-pointer ${
+                      className={`w-4 h-4 rounded-full border-2 transition-transform cursor-pointer ${
                         selected
                           ? 'scale-115 border-[#5a2b0d] ring-2 ring-[#f3be4e] shadow'
                           : 'border-[#8a5b36]/55 hover:scale-110'
@@ -1338,11 +1182,11 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
               {/* Free Model Resize Control (55% - 340% head-to-toe inspection) */}
               <div
                 title="Aumenta el cuerpo del modelo hasta 340% y arrastra o usa la barra lateral para verlo desde la cabeza hasta los pies"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#fff6e6]/95 border-2 border-[#cfa16a] text-[#4f260e] shadow-sm"
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#fff6e6]/95 border-2 border-[#cfa16a] text-[#4f260e] shadow-sm"
               >
                 <button
                   type="button"
@@ -1360,7 +1204,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                   value={Math.round(modelScale * 100)}
                   onChange={(e) => setModelScale(Number(e.target.value) / 100)}
                   aria-label="Tamaño del modelo"
-                  className="w-20 sm:w-28 accent-[#c78016] cursor-pointer h-1.5"
+                  className="w-20 sm:w-24 accent-[#c78016] cursor-pointer h-1.5"
                 />
                 <button
                   type="button"
@@ -1388,16 +1232,16 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                 disabled={copyingTransparent}
                 onClick={() => void handleCopyTransparentModelWithRug()}
                 title="Copia SOLO el modelo y la alfombra a sus pies con fondo 100% transparente (PNG 2K)"
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border-2 text-xs sm:text-[13px] font-extrabold shadow-md cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border-2 text-xs font-extrabold shadow-md cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60 ${
                   justCopiedTransparent
                     ? 'bg-[#2c7a4b] border-[#a5e3be] text-white'
                     : 'bg-gradient-to-b from-[#ffe478] via-[#f5bd2c] to-[#dc9410] border-[#9e6208] text-[#3d1b05]'
                 }`}
               >
                 {justCopiedTransparent ? (
-                  <Check className="w-4 h-4" strokeWidth={2.8} />
+                  <Check className="w-3.5 h-3.5" strokeWidth={2.8} />
                 ) : (
-                  <Copy className="w-4 h-4" strokeWidth={2.4} />
+                  <Copy className="w-3.5 h-3.5" strokeWidth={2.4} />
                 )}
                 <span>
                   {justCopiedTransparent
@@ -1413,7 +1257,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                 disabled={copyingTransparent}
                 onClick={() => void handleDownloadTransparentModelWithRug()}
                 title="Descargar PNG 2K HD (2560 px) ligero y nítido con fondo transparente (solo el modelo y la alfombra)"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#fff6e6]/95 hover:bg-white border-2 border-[#cfa16a] text-[#4f260e] text-xs font-bold shadow-sm cursor-pointer transition-colors disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#fff6e6]/95 hover:bg-white border-2 border-[#cfa16a] text-[#4f260e] text-xs font-bold shadow-sm cursor-pointer transition-colors disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Descargar 2K</span>
@@ -1429,7 +1273,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                     setTopColorOverride(null);
                     setBottomColorOverride(null);
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#fff6e6]/88 hover:bg-white border border-[#d6ac7a] text-[#6a3a1a] text-xs font-bold shadow-sm cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#fff6e6]/88 hover:bg-white border border-[#d6ac7a] text-[#6a3a1a] text-xs font-bold shadow-sm cursor-pointer transition-colors"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Modelo base</span>
@@ -1442,7 +1286,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
 
         {/* 2. RIGHT INTUITIVE HIGH-FASHION RUNWAY & POSES PANEL */}
         {!cleanPhotoMode && (
-          <section className="flex flex-col lg:w-[490px] xl:w-[565px] 2xl:w-[620px] shrink-0 min-h-0">
+          <section className="flex flex-col lg:w-[390px] xl:w-[430px] 2xl:w-[470px] shrink-0 min-h-0">
             <div
               style={PINK_PANEL_STYLE}
               onDragOver={(e) => {
@@ -1459,24 +1303,24 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                   void handleBatchCreateFromFiles(e.dataTransfer.files);
                 }
               }}
-              className="flex-1 flex flex-col min-h-0 p-2 sm:p-2.5 overflow-hidden"
+              className="flex-1 flex flex-col min-h-0 p-2 overflow-hidden"
             >
-              {/* CLEAN TOP SWITCH: PRENDAS DE PASARELA vs POSES DEL MODELO */}
-              <div className="flex items-center justify-between gap-2 mb-2 shrink-0">
-                <div className="inline-flex items-center p-1 rounded-2xl bg-[#f4e0c8]/90 border border-[#d2a574] shadow-inner">
+              {/* CLEAN TOP SWITCH + COMPACT STUDIO UTILITIES */}
+              <div className="flex items-center justify-between gap-1.5 mb-1.5 shrink-0">
+                <div className="inline-flex items-center p-0.5 rounded-2xl bg-[#f4e0c8]/90 border border-[#d2a574] shadow-inner shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       playSfx('click');
                       setRightPanelTab('prendas');
                     }}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                       rightPanelTab === 'prendas'
                         ? 'bg-gradient-to-b from-[#ffe273] to-[#e69e18] text-[#3d1b05] shadow-sm'
                         : 'text-[#673718] hover:text-[#3d1b05]'
                     }`}
                   >
-                    Prendas ({catalogDesigns.length})
+                    Prendas ({rawCategoryCount})
                   </button>
                   <button
                     type="button"
@@ -1484,22 +1328,112 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                       playSfx('click');
                       setRightPanelTab('poses');
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                       rightPanelTab === 'poses'
                         ? 'bg-gradient-to-b from-[#ffe273] to-[#e69e18] text-[#3d1b05] shadow-sm'
                         : 'text-[#673718] hover:text-[#3d1b05]'
                     }`}
                   >
-                    <User className="w-3.5 h-3.5" />
+                    <User className="w-3 h-3" />
                     <span>Poses ({RUNWAY_MODEL_POSES.length})</span>
                   </button>
                 </div>
 
-                {rightPanelTab === 'prendas' && (
-                  <span className="text-[11px] font-bold text-[#6e3d1d] font-mono-tab pr-1">
-                    {rawCategoryCount} diseños
-                  </span>
-                )}
+                {/* Compact Studio Controls (Curtains, Sewing, Decor, Add) */}
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx(curtainsOpen ? 'toggleOff' : 'toggleOn');
+                      setCurtainsOpen((prev) => !prev);
+                      onNotify(
+                        curtainsOpen
+                          ? `Cortina «${activeCurtain.name}» cerrada`
+                          : `Cortina «${activeCurtain.name}» abierta`
+                      );
+                    }}
+                    title={curtainsOpen ? 'Cerrar cortinas del atelier' : 'Abrir cortinas del atelier'}
+                    aria-label={curtainsOpen ? 'Cerrar cortina' : 'Abrir cortina'}
+                    className={`w-7 h-7 rounded-full border flex items-center justify-center shadow-sm cursor-pointer transition-colors ${
+                      !curtainsOpen
+                        ? 'bg-[#f8c432] border-[#9c6108] text-[#421f07]'
+                        : 'bg-[#fff5e4]/95 hover:bg-white border-[#c8945e] text-[#5c2f12]'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={copyingCurtain}
+                    onClick={() => void handleCopyActiveCurtain()}
+                    title={`Copiar imagen transparente de la cortina «${activeCurtain.name}»`}
+                    aria-label="Copiar cortina"
+                    className="w-7 h-7 rounded-full border bg-[#fff5e4]/95 hover:bg-white border-[#c8945e] text-[#5c2f12] flex items-center justify-center shadow-sm cursor-pointer transition-colors disabled:opacity-60"
+                  >
+                    <Copy className="w-3 h-3" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx(sewingPaused ? 'toggleOn' : 'toggleOff');
+                      setSewingPaused((prev) => !prev);
+                      onNotify(
+                        sewingPaused
+                          ? 'Máquina de coser vintage activada'
+                          : 'Máquina de coser vintage en pausa'
+                      );
+                    }}
+                    title={
+                      sewingPaused
+                        ? 'Reanudar animación de la máquina de coser'
+                        : 'Pausar animación de la máquina de coser'
+                    }
+                    aria-label={sewingPaused ? 'Reanudar máquina de coser' : 'Pausar máquina de coser'}
+                    className={`w-7 h-7 rounded-full border flex items-center justify-center shadow-sm cursor-pointer transition-colors ${
+                      sewingPaused
+                        ? 'bg-[#e8d2b2] border-[#a87545] text-[#6b3f1e]'
+                        : 'bg-[#fff5e4]/92 hover:bg-white border-[#c8945e] text-[#683718]'
+                    }`}
+                  >
+                    {sewingPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      setPoseDrawerOpen(false);
+                      setSettingsDrawerOpen(false);
+                      setDecorEditMode((prev) => !prev);
+                    }}
+                    title={
+                      decorEditMode
+                        ? 'Finalizar edición de decoraciones'
+                        : 'Editar decoraciones del vestidor'
+                    }
+                    aria-label="Editar decoraciones del vestidor"
+                    className={`w-7 h-7 rounded-full border flex items-center justify-center shadow-sm cursor-pointer transition-colors ${
+                      decorEditMode
+                        ? 'bg-[#f8c432] border-[#9c6108] text-[#421f07] ring-2 ring-[#ffe99e]'
+                        : 'bg-[#fff5e4]/92 hover:bg-white border-[#c8945e] text-[#683718]'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenAddDesign}
+                    title="Subir prenda personalizada"
+                    aria-label="Añadir diseño propio"
+                    className="inline-flex items-center gap-0.5 h-7 px-2 rounded-full bg-gradient-to-b from-[#ffe26b] via-[#f6be2a] to-[#df9710] hover:brightness-105 border border-[#a86a08] text-[#421f07] text-[10.5px] font-extrabold shadow-sm cursor-pointer transition-all"
+                  >
+                    <Plus className="w-3 h-3" strokeWidth={2.8} />
+                    <span className="hidden xl:inline">Añadir</span>
+                  </button>
+                </div>
               </div>
 
               {rightPanelTab === 'prendas' ? (
@@ -1603,7 +1537,7 @@ export const GoldenDressingRoomView: React.FC<GoldenDressingRoomViewProps> = ({
                       </div>
                     ) : (
                       <>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pb-2">
+                        <div className="grid grid-cols-2 xl:grid-cols-3 gap-2 pb-2">
                           {displayedDesigns.map((garment, idx) => {
                             const isWorn =
                               showClothing &&
